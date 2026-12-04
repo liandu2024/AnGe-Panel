@@ -104,6 +104,8 @@
       "pickWallpaperHint": "点击任意壁纸立即应用",
       "pickWallpaperModalTitle": "选择已上传壁纸",
       "publicVisitModeShow": "公开模式允许显示",
+      "radiusPresetMax": "极大 30px",
+      "radiusPresetRound": "圆润 24px",
       "radiusPresetSharp": "精致 8px",
       "radiusPresetSoft": "柔和 16px",
       "radiusPresetSquare": "直角 0px",

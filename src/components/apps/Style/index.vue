@@ -91,6 +91,8 @@ const radiusPresets = computed(() => [
   { label: t('apps.baseSettings.radiusPresetSharp'), value: 8 },
   { label: t('apps.baseSettings.radiusPresetStandard'), value: 12 },
   { label: t('apps.baseSettings.radiusPresetSoft'), value: 16 },
+  { label: t('apps.baseSettings.radiusPresetRound'), value: 24 },
+  { label: t('apps.baseSettings.radiusPresetMax'), value: 30 },
 ])
 
 const iconTypeOptions = computed(() => [
@@ -278,7 +280,48 @@ onBeforeUnmount(() => {
             :class="{ 'is-active': appStore.theme === mode.value }"
             @click="appStore.setTheme(mode.value)"
           >
-            {{ mode.label }}
+            <svg
+              v-if="mode.value === 'auto'"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-segment-icon"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
+              <path d="M8.5 20.5h7M12 16.5v4" />
+            </svg>
+            <svg
+              v-else-if="mode.value === 'light'"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-segment-icon"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" />
+            </svg>
+            <svg
+              v-else
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-segment-icon"
+              aria-hidden="true"
+            >
+              <path d="M20.4 13.4A8.5 8.5 0 1 1 10.6 3.6a6.6 6.6 0 0 0 9.8 9.8Z" />
+            </svg>
+            <span>{{ mode.label }}</span>
           </button>
         </div>
       </div>
@@ -303,7 +346,7 @@ onBeforeUnmount(() => {
             <NSlider
               v-model:value="panelState.panelConfig.globalRadiusPx"
               :min="0"
-              :max="24"
+              :max="30"
               :step="1"
               :disabled="panelState.panelConfig.globalRadiusEnabled === false"
               class="flex-1"
@@ -718,7 +761,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-section:first-child {
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 .sp-section-head {
@@ -734,11 +777,13 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--sp-ink);
 }
 
 .sp-section-desc {
   font-size: 12px;
+  line-height: 1.45;
   color: var(--sp-ink-muted);
 }
 
@@ -759,18 +804,20 @@ onBeforeUnmount(() => {
 .sp-row-label {
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.45;
   color: var(--sp-ink);
 }
 
 .sp-row-hint {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--sp-ink-muted);
 }
 
 .sp-value-chip {
-  font-size: 11px;
-  padding: 2px 7px;
+  font-size: 11.5px;
+  padding: 2px 10px;
   border-radius: var(--sp-ui-radius-pill);
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
@@ -784,36 +831,46 @@ onBeforeUnmount(() => {
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-segment-group:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
 .sp-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
   border: none;
   background: transparent;
-  padding: 5px 12px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-xs);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--sp-ink-secondary);
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-segment-icon {
+  width: 13.5px;
+  height: 13.5px;
+  flex-shrink: 0;
+  opacity: 0.86;
 }
 
 .sp-segment-btn.is-active {
   background-color: var(--sp-surface);
   color: var(--sp-accent);
-  box-shadow: var(--sp-shadow-sm);
 }
 
 .sp-radius-panel {
-  margin-top: 8px;
-  padding: 12px 14px;
+  margin-top: 12px;
+  padding: 12px 16px;
   border-radius: var(--sp-ui-radius);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
@@ -823,7 +880,7 @@ onBeforeUnmount(() => {
   margin-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   transition: opacity var(--sp-dur-fast) var(--sp-ease);
 }
 
@@ -834,26 +891,28 @@ onBeforeUnmount(() => {
 .sp-preset-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .sp-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
   border: 1px solid var(--sp-border);
   background-color: var(--sp-surface);
   color: var(--sp-ink-secondary);
-  font-size: 12px;
-  padding: 4px 10px;
+  font-size: 12.5px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-xs);
   cursor: pointer;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-preset-btn:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 
@@ -928,32 +987,32 @@ onBeforeUnmount(() => {
 .sp-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 18px;
+  gap: 12px 16px;
 }
 
 .sp-compact-switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 8px 12px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
   font-size: 12.5px;
+  line-height: 1.4;
   color: var(--sp-ink);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-compact-switch:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
 .sp-field-label {
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--sp-ink-secondary);
   margin-bottom: 6px;
 }
@@ -961,13 +1020,13 @@ onBeforeUnmount(() => {
 .sp-sliders-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 20px;
+  gap: 12px 16px;
 }
 
 .sp-slider-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .sp-slider-label {
@@ -1002,13 +1061,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background-color: var(--sp-surface);
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               transform var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-wall-card:hover {
   border-color: var(--sp-accent);
-  box-shadow: 0 0 12px var(--sp-hover-ring);
   transform: translateY(-1px);
 }
 

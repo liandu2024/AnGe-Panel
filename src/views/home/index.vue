@@ -1938,13 +1938,12 @@ onUnmounted(() => {
 
 .sp-wallpaper-layer {
   position: absolute;
-  inset: -80px;
+  inset: -160px;
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center;
   transform: translateZ(0);
   will-change: transform;
-  contain: strict;
   pointer-events: none;
 }
 
@@ -2083,7 +2082,7 @@ onUnmounted(() => {
   background-color: var(--sp-search-surface-bg);
   color: var(--sp-search-surface-ink);
   backdrop-filter: var(--sp-search-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2116,7 +2115,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-search-surface-bg);
   backdrop-filter: var(--sp-search-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   box-sizing: border-box;
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease);
@@ -2164,7 +2163,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-tabs-surface-bg);
   backdrop-filter: var(--sp-tabs-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   box-sizing: border-box;
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease);
@@ -2269,7 +2268,7 @@ onUnmounted(() => {
   border-radius: var(--sp-ui-radius-pill);
   background-color: var(--sp-control-bg);
   border: none;
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   color: var(--sp-control-ink-secondary);
 }
 
@@ -2362,6 +2361,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-icon-surface-bg);
   backdrop-filter: var(--sp-icon-surface-blur);
+  box-shadow: var(--sp-control-rest-shadow, none);
   color: var(--sp-icon-surface-ink-secondary);
   display: flex;
   align-items: center;
@@ -2388,6 +2388,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-icon-surface-bg);
   backdrop-filter: var(--sp-icon-surface-blur);
+  box-shadow: var(--sp-control-rest-shadow, none);
   color: var(--sp-icon-surface-ink-secondary);
   display: flex;
   align-items: center;
@@ -2435,7 +2436,7 @@ onUnmounted(() => {
   background-color: var(--sp-icon-surface-bg);
   color: var(--sp-icon-surface-ink);
   backdrop-filter: var(--sp-icon-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   flex-shrink: 0;
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
@@ -2561,6 +2562,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-icon-surface-bg);
   backdrop-filter: var(--sp-icon-surface-blur);
+  box-shadow: var(--sp-control-rest-shadow, none);
   color: var(--sp-icon-surface-ink-secondary);
   display: inline-flex;
   align-items: center;
@@ -2658,7 +2660,7 @@ onUnmounted(() => {
   color: var(--sp-control-ink);
   border: none;
   backdrop-filter: var(--sp-control-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   border-radius: var(--sp-ui-radius-sm);
   padding: 4px 10px;
   font-size: 12px;
@@ -2721,7 +2723,7 @@ onUnmounted(() => {
   border: none;
   background-color: var(--sp-search-surface-bg);
   backdrop-filter: var(--sp-search-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   border-radius: var(--sp-ui-radius);
 }
 
@@ -2736,12 +2738,12 @@ onUnmounted(() => {
   .sp-top-tool-group:hover,
   .sp-backtop-btn:hover {
     background-color: var(--sp-search-surface-bg);
-    box-shadow: none;
+    box-shadow: var(--sp-control-rest-shadow, none);
   }
 
   .sp-mode-switcher:hover {
     background-color: var(--sp-tabs-surface-bg);
-    box-shadow: none;
+    box-shadow: var(--sp-control-rest-shadow, none);
   }
 
   .sp-empty-add-card:hover,
@@ -2749,7 +2751,7 @@ onUnmounted(() => {
   .sp-empty-add-row:hover,
   .sp-webpage-row:hover {
     background-color: var(--sp-icon-surface-bg);
-    box-shadow: none;
+    box-shadow: var(--sp-control-rest-shadow, none);
   }
 
   .sp-group-add-btn:hover,

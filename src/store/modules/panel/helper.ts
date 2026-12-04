@@ -91,7 +91,7 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   if (typeof merged.globalRadiusEnabled !== 'boolean')
     merged.globalRadiusEnabled = true
   const rawRadius = Number(merged.globalRadiusPx)
-  merged.globalRadiusPx = Number.isFinite(rawRadius) ? Math.max(0, Math.min(24, Math.round(rawRadius))) : 16
+  merged.globalRadiusPx = Number.isFinite(rawRadius) ? Math.max(0, Math.min(30, Math.round(rawRadius))) : 16
   if (typeof merged.cleanCanvasMode !== 'boolean')
     merged.cleanCanvasMode = false
   merged.backgroundImageSrc = resolveBackgroundImageSrc(merged.backgroundImageSrc)

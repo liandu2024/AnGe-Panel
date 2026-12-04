@@ -128,7 +128,7 @@ export const usePanelState = defineStore('panel', {
       if (typeof appearance.globalRadiusEnabled === 'boolean')
         this.panelConfig.globalRadiusEnabled = appearance.globalRadiusEnabled
       if (typeof appearance.globalRadiusPx === 'number' && Number.isFinite(appearance.globalRadiusPx))
-        this.panelConfig.globalRadiusPx = Math.max(0, Math.min(24, Math.round(appearance.globalRadiusPx)))
+        this.panelConfig.globalRadiusPx = Math.max(0, Math.min(30, Math.round(appearance.globalRadiusPx)))
       if (typeof appearance.controlBgOpacity === 'number' && Number.isFinite(appearance.controlBgOpacity))
         this.panelConfig.controlBgOpacity = clampControlBgOpacity(appearance.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
     },

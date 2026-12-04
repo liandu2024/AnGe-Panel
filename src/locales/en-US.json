@@ -104,6 +104,8 @@
       "pickWallpaperHint": "Click any wallpaper to apply immediately",
       "pickWallpaperModalTitle": "Choose Uploaded Wallpaper",
       "publicVisitModeShow": "Allow public mode display",
+      "radiusPresetMax": "Full 30px",
+      "radiusPresetRound": "Round 24px",
       "radiusPresetSharp": "Subtle 8px",
       "radiusPresetSoft": "Soft 16px",
       "radiusPresetSquare": "Square 0px",

@@ -162,7 +162,7 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 	if gotUnsafe.BackgroundImageSrc != "" {
 		t.Fatalf("expected unsafe backgroundImageSrc stripped, got %q", gotUnsafe.BackgroundImageSrc)
 	}
-	if gotUnsafe.BackgroundBlur != 40 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 24 || gotUnsafe.ControlBgOpacity != 100 {
+	if gotUnsafe.BackgroundBlur != 40 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 30 || gotUnsafe.ControlBgOpacity != 100 {
 		t.Fatalf("expected clamped appearance values, got %+v", gotUnsafe)
 	}
 }

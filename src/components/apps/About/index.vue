@@ -3,7 +3,7 @@ import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
 
-const versionName = '2.12'
+const versionName = '2.13'
 </script>
 
 <template>
@@ -117,7 +117,7 @@ const versionName = '2.12'
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 8px 12px;
+  padding: 16px 8px;
   text-align: center;
 }
 
@@ -152,7 +152,7 @@ const versionName = '2.12'
 }
 
 .sp-version-pill {
-  padding: 2px 9px;
+  padding: 3px 11px;
   border-radius: var(--sp-ui-radius-pill);
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
@@ -165,7 +165,7 @@ const versionName = '2.12'
   width: 100%;
   height: 1px;
   background-color: var(--sp-border);
-  margin: 20px 0;
+  margin: 16px 0;
 }
 
 .sp-about-links {
@@ -179,7 +179,8 @@ const versionName = '2.12'
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
@@ -187,30 +188,28 @@ const versionName = '2.12'
   font-size: 13px;
   text-decoration: none;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-community-chip:hover {
   border-color: var(--sp-accent);
-  box-shadow: 0 0 10px var(--sp-hover-ring);
   color: var(--sp-accent);
 }
 
 .sp-about-cta-row {
-  margin-top: 18px;
+  margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .sp-ai-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 38px;
+  padding: 0 18px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   font-size: 13px;
@@ -218,7 +217,6 @@ const versionName = '2.12'
   text-decoration: none;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
@@ -230,7 +228,6 @@ const versionName = '2.12'
 
 .sp-ai-btn.is-primary:hover {
   border-color: var(--sp-accent);
-  box-shadow: 0 0 10px var(--sp-hover-ring);
 }
 
 .sp-about-credit {

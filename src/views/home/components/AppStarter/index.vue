@@ -155,14 +155,13 @@ onUnmounted(() => {
     content-style="padding: 0;"
   >
     <template #header>
-      <div class="sp-starter-header">
+      <div class="sp-starter-header" data-sp-no-tooltip="true">
         <button
           v-if="isCompact"
           type="button"
           class="sp-starter-menu-toggle"
           :aria-expanded="mobileMenuOpen"
           :aria-label="$t('appLauncher.title')"
-          :title="$t('appLauncher.title')"
           @click="mobileMenuOpen = !mobileMenuOpen"
         >
           <SvgIcon icon="lucide:menu" class="text-[17px]" />
@@ -175,7 +174,7 @@ onUnmounted(() => {
       </div>
     </template>
 
-    <div class="sp-starter-shell" :class="{ 'is-compact': isCompact }">
+    <div class="sp-starter-shell" :class="{ 'is-compact': isCompact }" data-sp-no-tooltip="true">
       <!-- 左侧导航栏 -->
       <aside v-show="!isCompact || mobileMenuOpen" class="sp-starter-rail">
         <nav class="sp-starter-nav" :aria-label="$t('appLauncher.title')">
@@ -209,7 +208,6 @@ onUnmounted(() => {
             type="button"
             class="sp-user-logout-btn"
             :disabled="loggingOut"
-            :title="$t('settingUserInfo.logout')"
             :aria-label="$t('settingUserInfo.logout')"
             @click="handleLogout"
           >
@@ -257,13 +255,11 @@ onUnmounted(() => {
   justify-content: center;
   cursor: pointer;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-starter-menu-toggle:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-accent);
 }
 
@@ -346,14 +342,12 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-nav-item:hover {
   background-color: var(--sp-surface);
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 
@@ -361,12 +355,10 @@ onUnmounted(() => {
   background-color: var(--sp-surface);
   border-color: var(--sp-border);
   color: var(--sp-accent);
-  box-shadow: var(--sp-shadow-sm);
 }
 
 .sp-nav-item.is-active:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-accent);
 }
 
@@ -418,28 +410,27 @@ onUnmounted(() => {
 .sp-user-logout-btn {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex-shrink: 0;
-  padding: 4px 6px;
+  min-height: 30px;
+  padding: 0 10px 0 11px;
   border: 1px solid transparent;
   border-radius: var(--sp-ui-radius-xs);
   background: transparent;
   color: var(--sp-ink-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-user-logout-btn:hover:not(:disabled) {
   background-color: var(--sp-surface);
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-accent);
 }
 

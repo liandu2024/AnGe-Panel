@@ -451,7 +451,7 @@ onMounted(() => {
 .sp-file-manager {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .sp-fm-header {
@@ -472,9 +472,13 @@ onMounted(() => {
 }
 
 .sp-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
   border: none;
   background: transparent;
-  padding: 5px 14px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-xs);
   font-size: 12.5px;
   font-weight: 500;
@@ -485,7 +489,6 @@ onMounted(() => {
 .sp-segment-btn.is-active {
   background-color: var(--sp-surface);
   color: var(--sp-accent);
-  box-shadow: var(--sp-shadow-sm);
 }
 
 .sp-fm-toolbar {
@@ -506,25 +509,23 @@ onMounted(() => {
 .sp-fm-filter-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-xs);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-surface);
   color: var(--sp-ink-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-fm-filter-pill:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 
@@ -631,16 +632,12 @@ onMounted(() => {
   position: absolute;
   top: 6px;
   left: 6px;
-  font-size: 10px;
-  line-height: 1;
-  padding: 3px 6px;
+  font-size: 11px;
+  line-height: 1.1;
+  padding: 3px 9px;
   border-radius: var(--sp-ui-radius-pill);
-  background-color: var(--sp-accent);
-  color: #FFFFFF;
-}
-
-.dark .sp-fm-use-badge {
-  color: #0B0C0E;
+  background-color: #0f766e;
+  color: #f4f4f5;
 }
 
 .sp-fm-meta {
@@ -659,8 +656,8 @@ onMounted(() => {
 }
 
 .sp-fm-btn {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--sp-ui-radius-xs);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);

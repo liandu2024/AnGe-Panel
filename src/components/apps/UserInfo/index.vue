@@ -9,6 +9,7 @@ import { logout } from '@/api'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { updateInfo, updatePassword } from '@/api/system/user'
 import { isImeComposing, updateLocalUserInfo } from '@/utils/cmn'
+import { renderLanguageSelectLabel, renderThemeSelectLabel } from '@/utils/choiceIcons'
 import { t } from '@/locales'
 
 const userStore = useUserStore()
@@ -212,8 +213,14 @@ function handleChangeTheme(value: Theme) {
             {{ $t('apps.userInfo.languageHint') }}
           </div>
         </div>
-        <div class="w-[160px]">
-          <NSelect v-model:value="languageValue" size="small" :options="languageSelectOptions" @update:value="handleChangeLanguage" />
+        <div class="w-[188px]">
+          <NSelect
+            v-model:value="languageValue"
+            size="small"
+            :options="languageSelectOptions"
+            :render-label="renderLanguageSelectLabel"
+            @update:value="handleChangeLanguage"
+          />
         </div>
       </div>
 
@@ -226,8 +233,14 @@ function handleChangeTheme(value: Theme) {
             {{ $t('apps.userInfo.themeHint') }}
           </div>
         </div>
-        <div class="w-[160px]">
-          <NSelect v-model:value="themeValue" size="small" :options="themeOptions" @update:value="handleChangeTheme" />
+        <div class="w-[188px]">
+          <NSelect
+            v-model:value="themeValue"
+            size="small"
+            :options="themeOptions"
+            :render-label="renderThemeSelectLabel"
+            @update:value="handleChangeTheme"
+          />
         </div>
       </div>
     </section>
@@ -305,7 +318,7 @@ function handleChangeTheme(value: Theme) {
 .sp-userinfo-wrap {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .sp-ui-section {
@@ -318,29 +331,32 @@ function handleChangeTheme(value: Theme) {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 13px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--sp-border);
   flex-wrap: wrap;
 }
 
 .sp-ui-row:first-child {
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 .sp-ui-label {
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.45;
   color: var(--sp-ink);
 }
 
 .sp-ui-hint {
   font-size: 12px;
+  line-height: 1.5;
   color: var(--sp-ink-muted);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .sp-ui-value {
   font-size: 13.5px;
+  line-height: 1.45;
   color: var(--sp-ink-secondary);
 }
 
@@ -349,6 +365,6 @@ function handleChangeTheme(value: Theme) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 4px;
+  padding-top: 0;
 }
 </style>

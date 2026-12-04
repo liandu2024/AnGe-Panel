@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
   background-color: var(--sp-search-surface-bg);
   color: var(--sp-search-surface-ink);
   backdrop-filter: var(--sp-search-surface-blur);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease);
 }
 
@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
 @media (hover: none) {
   .sp-search-bar:hover {
     background-color: var(--sp-search-surface-bg);
-    box-shadow: none;
+    box-shadow: var(--sp-control-rest-shadow, none);
   }
 
   .sp-search-bar.is-focused {
@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
 }
 
 .sp-engine-option {

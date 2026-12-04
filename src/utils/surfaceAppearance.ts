@@ -48,6 +48,7 @@ export interface ComputedSurfaceCssVars {
   '--sp-control-ink': string
   '--sp-control-ink-secondary': string
   '--sp-control-subtle': string
+  '--sp-control-rest-shadow': string
   '--sp-control-hover-glow': string
   '--sp-control-focus-glow': string
   '--sp-hover-border-color': string
@@ -94,14 +95,24 @@ export function computeControlSurfaceCssVars(
   isDarkBackground = isDark,
 ): ComputedSurfaceCssVars {
   const opacity = clampControlBgOpacity(opacityPercent)
-  const alpha = opacity / 100
-  const bg = controlBgRgba(isDark, opacity)
-  const bgHover = controlBgRgba(isDark, Math.min(100, opacity + HOVER_OPACITY_BOOST))
+  // 纯净画布模式无背景图，低不透明度叠在纯色画布上会导致前景与背景难以区分；
+  // 非全透档位在纯净画布下平滑映射到 78%–100% 实感表面，保留全透 (0) 选项与顺滑可调性
+  const effectiveOpacity = (isCleanCanvas && opacity > 0)
+    ? Math.round(78 + (opacity / 100) * 22)
+    : opacity
+  const alpha = effectiveOpacity / 100
+  const hoverEffectiveOpacity = Math.min(100, effectiveOpacity + HOVER_OPACITY_BOOST)
+  const bg = (isCleanCanvas && isDark)
+    ? `rgba(34, 42, 56, ${formatAlpha(alpha)})`
+    : controlBgRgba(isDark, effectiveOpacity)
+  const bgHover = (isCleanCanvas && isDark)
+    ? `rgba(42, 52, 68, ${formatAlpha(hoverEffectiveOpacity / 100)})`
+    : controlBgRgba(isDark, hoverEffectiveOpacity)
   // 纯净画布模式为纯色背景，开启 backdrop-filter 无视觉增益却消耗大量 GPU 合成层；仅壁纸态半透明时启用模糊
   const blur = (!isCleanCanvas && opacity > 0 && opacity < 100) ? 'blur(12px)' : 'none'
 
   // 高透明（低不透明度）时以底层画布明暗决定前景色；中高不透明度下浅色配深字、深色(#1E2530)配浅字
-  const useLightSurfaceText = opacity < 35
+  const useLightSurfaceText = effectiveOpacity < 35
     ? !isDarkBackground
     : !isDark
 
@@ -121,15 +132,17 @@ export function computeControlSurfaceCssVars(
     tabsActiveInk = ink
   }
   else if (isDark) {
-    tabsActiveBg = `rgba(255, 255, 255, ${formatAlpha(alpha * 0.24)})`
+    tabsActiveBg = isCleanCanvas
+      ? `rgba(255, 255, 255, ${formatAlpha(Math.max(0.14, alpha * 0.16))})`
+      : `rgba(255, 255, 255, ${formatAlpha(alpha * 0.24)})`
     tabsActiveInk = '#FFFFFF'
   }
-  else if (opacity >= 85) {
-    // 浅色接近不透明纯白外轨时，使用极淡冷灰胶囊凸显选中态，避免白叠白不可见
-    tabsActiveBg = `rgba(15, 23, 42, ${formatAlpha(alpha * 0.10)})`
+  else if (effectiveOpacity >= 78) {
+    // 浅色接近不透明纯白外轨时，使用淡冷灰胶囊凸显选中态，避免白叠白不可见
+    tabsActiveBg = `rgba(15, 23, 42, ${formatAlpha(Math.max(0.075, alpha * 0.09))})`
     tabsActiveInk = '#111827'
   }
-  else if (opacity < 35 && !isCleanCanvas && isDarkBackground) {
+  else if (effectiveOpacity < 35 && !isCleanCanvas && isDarkBackground) {
     tabsActiveBg = `rgba(255, 255, 255, ${formatAlpha(alpha * 0.9)})`
     tabsActiveInk = '#FFFFFF'
   }
@@ -162,6 +175,9 @@ export function computeControlSurfaceCssVars(
 
   const hoverGlow = `inset 0 0 0 1px ${hoverBorderColor}, ${hoverHalo}`
   const focusGlow = `inset 0 0 0 1px ${hoverBorderColor}, ${focusHalo}`
+  const restShadow = (isCleanCanvas && opacity > 0)
+    ? (isDark ? 'inset 0 0 0 1px rgba(255, 255, 255, 0.09)' : 'inset 0 0 0 1px rgba(15, 23, 42, 0.08)')
+    : 'none'
   const hoverTextOnBg = isDarkBackground ? HOVER_SOFT_YELLOW : HOVER_DEEP_TEAL
   const hoverTextGlow = isDarkBackground
     ? '0 0 9px rgba(254, 243, 199, 0.42)'
@@ -183,6 +199,7 @@ export function computeControlSurfaceCssVars(
     '--sp-control-ink': ink,
     '--sp-control-ink-secondary': inkSecondary,
     '--sp-control-subtle': subtle,
+    '--sp-control-rest-shadow': restShadow,
     '--sp-control-hover-glow': hoverGlow,
     '--sp-control-focus-glow': focusGlow,
     '--sp-hover-border-color': hoverBorderColor,

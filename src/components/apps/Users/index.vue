@@ -278,15 +278,16 @@ onMounted(() => {
 .sp-users-wrap {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .sp-users-notice {
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
   font-size: 12.5px;
+  line-height: 1.5;
   color: var(--sp-ink-secondary);
 }
 
@@ -294,7 +295,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 </style>

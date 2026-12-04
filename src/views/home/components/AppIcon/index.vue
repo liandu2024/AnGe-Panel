@@ -136,7 +136,7 @@ const customTitleStyle = computed(() => {
   border: none;
   background-color: var(--sp-icon-surface-bg);
   color: var(--sp-icon-surface-ink);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   box-sizing: border-box;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               box-shadow var(--sp-dur-fast) var(--sp-ease);
@@ -200,7 +200,7 @@ const customTitleStyle = computed(() => {
   border-radius: var(--sp-ui-radius);
   border: none;
   background-color: var(--sp-icon-surface-bg);
-  box-shadow: none;
+  box-shadow: var(--sp-control-rest-shadow, none);
   overflow: visible;
   display: inline-flex;
   align-items: center;
@@ -233,7 +233,7 @@ const customTitleStyle = computed(() => {
   .sp-detail-card:hover,
   .sp-compact-tile:hover .sp-compact-box {
     background-color: var(--sp-icon-surface-bg);
-    box-shadow: none;
+    box-shadow: var(--sp-control-rest-shadow, none);
   }
 
   .sp-detail-card:hover .sp-detail-title {

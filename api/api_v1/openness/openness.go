@@ -180,8 +180,8 @@ func loadLoginAppearance() LoginAppearance {
 	radius := int(math.Round(toFloat64(panelMap["globalRadiusPx"], float64(appearance.GlobalRadiusPx))))
 	if radius < 0 {
 		radius = 0
-	} else if radius > 24 {
-		radius = 24
+	} else if radius > 30 {
+		radius = 30
 	}
 	appearance.GlobalRadiusPx = radius
 

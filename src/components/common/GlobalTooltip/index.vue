@@ -65,6 +65,12 @@ function attachDescribedBy(target: Element, text: string) {
   describedEl = target
 }
 
+function isTooltipSuppressed(el: Element | null): boolean {
+  if (!el)
+    return false
+  return Boolean(el.closest('[data-sp-no-tooltip], .n-modal.n-card:has(.sp-starter-shell)'))
+}
+
 function absorbElementTitle(el: Element) {
   if (IGNORED_TAGS.has(el.tagName))
     return
@@ -74,6 +80,16 @@ function absorbElementTitle(el: Element) {
   el.removeAttribute('title')
   const isInteractive = el.tagName === 'BUTTON' || el.tagName === 'A'
   const hasAutoAria = el.getAttribute('data-sp-auto-aria') === '1'
+  if (isTooltipSuppressed(el)) {
+    el.removeAttribute('data-sp-tip')
+    if (raw && isInteractive && !normalizeLabel(el.textContent) && (!el.hasAttribute('aria-label') || hasAutoAria)) {
+      el.setAttribute('aria-label', raw)
+      el.setAttribute('data-sp-auto-aria', '1')
+    }
+    if (el === activeEl)
+      hideTooltip()
+    return
+  }
   if (raw) {
     el.setAttribute('data-sp-tip', raw)
     if (isInteractive && !normalizeLabel(el.textContent) && (!el.hasAttribute('aria-label') || hasAutoAria)) {
@@ -100,19 +116,20 @@ function absorbElementTitle(el: Element) {
 }
 
 function absorbAncestorTitles(startEl: Element): Element | null {
+  const suppressed = isTooltipSuppressed(startEl)
   let curr: Element | null = startEl
   let nearest: Element | null = null
   while (curr && curr !== document.body && curr !== document.documentElement) {
     if (curr.hasAttribute('title'))
       absorbElementTitle(curr)
-    if (!nearest) {
+    if (!suppressed && !nearest) {
       const tip = (curr.getAttribute('data-sp-tip') || '').trim()
       if (tip)
         nearest = curr
     }
     curr = curr.parentElement
   }
-  return nearest
+  return suppressed ? null : nearest
 }
 
 function updatePosition(target: Element): boolean {

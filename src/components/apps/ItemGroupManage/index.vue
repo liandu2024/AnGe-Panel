@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, useDialog, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -20,8 +20,9 @@ const formRef = ref<FormInst | null>(null)
 const ms = useMessage()
 const dialog = useDialog()
 const panelState = usePanelState()
-const sortStatus = ref(false)
 const saving = ref(false)
+const dragging = ref(false)
+let sortSeq = 0
 
 function createDefaultGroup(groupType: 'website' | 'webpage'): Panel.ItemIconGroup {
   return {
@@ -65,31 +66,49 @@ function handleEditGroup(groupInfo: Panel.ItemIconGroup) {
 function handleSwitchGroupType(groupType: 'website' | 'webpage') {
   if (currentGroupType.value === groupType)
     return
-  sortStatus.value = false
   currentGroupType.value = groupType
   refreshList()
 }
 
-function handleToggleSort(next: boolean) {
-  sortStatus.value = next
-  if (!next)
-    refreshList()
+function handleDragStart() {
+  dragging.value = true
 }
 
-function handleSaveSort() {
-  const saveItems: Common.SortItemRequest[] = groups.value.map((el, i) => ({
-    id: el.id as number,
-    sort: i + 1,
-  }))
-  saveSort(saveItems).then(({ code, msg }) => {
-    if (code === 0) {
-      ms.success(t('common.saveSuccess'))
-      sortStatus.value = false
-      panelState.bumpGroupsVersion()
-    }
-    else {
-      ms.error(`${t('common.saveFail')}: ${msg}`)
-    }
+function handleDragEnd() {
+  dragging.value = false
+}
+
+function handleDragSortUpdate() {
+  const reqSeq = ++sortSeq
+  const reqType = currentGroupType.value
+  nextTick(() => {
+    if (reqSeq !== sortSeq || reqType !== currentGroupType.value)
+      return
+    const saveItems: Common.SortItemRequest[] = groups.value
+      .filter(el => typeof el.id === 'number')
+      .map((el, i) => ({
+        id: el.id as number,
+        sort: i + 1,
+      }))
+    if (saveItems.length === 0)
+      return
+    saveSort(saveItems).then(({ code, msg }) => {
+      if (reqSeq !== sortSeq)
+        return
+      if (code === 0) {
+        ms.success(t('common.saveSuccess'))
+        panelState.bumpGroupsVersion()
+      }
+      else {
+        ms.error(`${t('common.saveFail')}: ${msg || ''}`)
+        refreshList()
+      }
+    }).catch(() => {
+      if (reqSeq !== sortSeq)
+        return
+      ms.error(t('common.networkError'))
+      refreshList()
+    })
   })
 }
 
@@ -197,45 +216,51 @@ onMounted(() => {
           </template>
           {{ $t('common.add') }}
         </NButton>
-
-        <NButton v-if="!sortStatus" size="small" secondary @click="handleToggleSort(true)">
-          <template #icon>
-            <SvgIcon icon="lucide:arrow-up-down" />
-          </template>
-          {{ $t('common.sort') }}
-        </NButton>
-
-        <template v-else>
-          <NButton size="small" secondary @click="handleToggleSort(false)">
-            {{ $t('common.cancel') }}
-          </NButton>
-          <NButton type="warning" size="small" @click="handleSaveSort">
-            {{ $t('common.saveSort') }}
-          </NButton>
-        </template>
       </div>
     </div>
 
-    <div class="sp-gm-list-wrap" :class="{ 'is-sorting': sortStatus }">
+    <div class="sp-gm-list-wrap" :class="{ 'is-dragging': dragging }">
       <VueDraggable
         v-model="groups"
         item-key="id"
-        :animation="240"
-        :delay="220"
-        :delay-on-touch-only="true"
-        :touch-start-threshold="6"
-        :disabled="!sortStatus"
+        handle=".sp-gm-drag-handle"
+        ghost-class="sp-gm-row-ghost"
+        chosen-class="sp-gm-row-chosen"
+        :animation="220"
         class="sp-gm-list"
+        @start="handleDragStart"
+        @end="handleDragEnd"
+        @update="handleDragSortUpdate"
       >
         <div
           v-for="item in groups"
           :key="item.id"
           class="sp-gm-row"
-          :class="{ 'cursor-move': sortStatus }"
         >
           <div class="flex items-center gap-2.5 min-w-0">
+            <span
+              class="sp-gm-drag-handle"
+              role="button"
+              tabindex="-1"
+              :aria-label="$t('common.sort')"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="15"
+                height="15"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="5.5" cy="3.5" r="1.2" />
+                <circle cx="10.5" cy="3.5" r="1.2" />
+                <circle cx="5.5" cy="8" r="1.2" />
+                <circle cx="10.5" cy="8" r="1.2" />
+                <circle cx="5.5" cy="12.5" r="1.2" />
+                <circle cx="10.5" cy="12.5" r="1.2" />
+              </svg>
+            </span>
             <SvgIcon
-              :icon="sortStatus ? 'lucide:grip-vertical' : 'lucide:folder'"
+              icon="lucide:folder"
               class="text-[16px] shrink-0"
               style="color: var(--sp-ink-muted);"
             />
@@ -244,7 +269,7 @@ onMounted(() => {
             </span>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-2 shrink-0">
             <NButton size="tiny" secondary @click="handleEditGroup(item)">
               <template #icon>
                 <SvgIcon icon="lucide:square-pen" />
@@ -255,7 +280,6 @@ onMounted(() => {
               size="tiny"
               secondary
               type="error"
-              :title="$t('common.delete')"
               :aria-label="$t('common.delete')"
               @click="handleDelete(item)"
             >
@@ -307,14 +331,14 @@ onMounted(() => {
 .sp-group-manage {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .sp-gm-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -328,9 +352,13 @@ onMounted(() => {
 }
 
 .sp-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
   border: none;
   background: transparent;
-  padding: 5px 14px;
+  padding: 0 14px;
   border-radius: var(--sp-ui-radius-xs);
   font-size: 12.5px;
   font-weight: 500;
@@ -342,7 +370,6 @@ onMounted(() => {
 .sp-segment-btn.is-active {
   background-color: var(--sp-surface);
   color: var(--sp-accent);
-  box-shadow: var(--sp-shadow-sm);
 }
 
 .sp-gm-list-wrap {
@@ -352,10 +379,8 @@ onMounted(() => {
   padding: 10px;
 }
 
-.sp-gm-list-wrap.is-sorting {
-  border-style: dashed;
-  border-color: var(--sp-accent);
-  background-color: var(--sp-accent-tint);
+.sp-gm-list-wrap.is-dragging {
+  border-color: var(--sp-hover-border);
 }
 
 .sp-gm-list {
@@ -369,16 +394,52 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 10px 14px 10px 10px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-surface);
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease);
+              background-color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-gm-row:hover {
   border-color: var(--sp-hover-border);
-  box-shadow: 0 0 10px var(--sp-hover-ring);
+}
+
+.sp-gm-drag-handle {
+  width: 24px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sp-ink-muted);
+  border-radius: var(--sp-ui-radius-xs);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-gm-drag-handle:hover {
+  color: var(--sp-ink);
+  background-color: var(--sp-subtle);
+}
+
+.sp-gm-drag-handle:active {
+  cursor: grabbing;
+  color: var(--sp-accent);
+}
+
+.sp-gm-row-chosen {
+  border-color: var(--sp-accent);
+}
+
+.sp-gm-row-ghost {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
 }
 </style>
