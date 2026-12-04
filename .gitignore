@@ -9,7 +9,7 @@ lerna-debug.log*
 
 node_modules
 .DS_Store
-dist
+# dist/ is intentionally committed so Docker & release packaging ship the full 3005 frontend bundle
 dist-ssr
 coverage
 *.local
