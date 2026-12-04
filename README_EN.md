@@ -14,6 +14,13 @@
 
 **A modern, lightweight, self-hosted website navigation & webpage bookmarks panel.**
 
+<p align="center">
+  <a href="https://blog.angeworld.cc/market"><b>AnGe Market (VPS / Residential IP / Accounts)</b></a> &nbsp;·&nbsp;
+  <a href="https://ai.opendoor.sbs"><b>OPENDOOR (Pay-as-you-go AI API)</b></a> &nbsp;·&nbsp;
+  <a href="https://downman.sbs"><b>DownMan High-Speed Downloader</b></a> &nbsp;·&nbsp;
+  <a href="https://topip.sbs"><b>TOPIP Clean Residential IP</b></a>
+</p>
+
 </div>
 
 ---
@@ -139,7 +146,7 @@
 
 ### 7) Security & Performance Hardening
 
-- **Security**: `bcrypt` password hashing (with seamless auto-upgrade for legacy MD5 accounts), IP + account brute-force rate limiting, 7-day absolute session cap, `encoding/xml`-based SVG sanitization, SSRF/CGNAT protection, untrusted proxy header blocking by default (`trusted_proxies` configurable in `conf.ini`), same-origin `iframe` isolation, and full security headers (`CSP`, `COOP`, `CORP`, `X-Frame-Options`, `Permissions-Policy`).
+- **Security**: `bcrypt` password hashing (with seamless auto-upgrade for legacy MD5 accounts), IP + account brute-force rate limiting, persistent sessions (revoked immediately on logout or password change), `encoding/xml`-based SVG sanitization, SSRF/CGNAT protection, untrusted proxy header blocking by default (`trusted_proxies` configurable in `conf.ini`), same-origin `iframe` isolation, and full security headers (`CSP`, `COOP`, `CORP`, `X-Frame-Options`, `Permissions-Policy`).
 - **Performance**: Route & modal code splitting, strong `ETag` `304` validation on HTML entry with `bfcache` support, and automatic stale cache cleanup across upgrades.
 
 ---

@@ -1626,10 +1626,11 @@ onUnmounted(() => {
                   v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
                   type="button"
                   class="sp-empty-add-row mt-2"
+                  :title="$t('common.add')"
+                  :aria-label="$t('common.add')"
                   @click="handleAddItem(itemGroup.id)"
                 >
-                  <SvgIcon icon="lucide:plus" class="text-[15px]" />
-                  <span>{{ $t('common.add') }}</span>
+                  <SvgIcon icon="lucide:plus" class="text-[16px]" />
                 </button>
               </div>
             </div>
@@ -2553,17 +2554,17 @@ onUnmounted(() => {
 }
 
 .sp-empty-add-row {
+  width: 44px;
   height: 44px;
+  padding: 0;
   border-radius: var(--sp-ui-radius-sm);
   border: none;
   background-color: var(--sp-icon-surface-bg);
   backdrop-filter: var(--sp-icon-surface-blur);
   color: var(--sp-icon-surface-ink-secondary);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  font-size: 13px;
   cursor: pointer;
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),

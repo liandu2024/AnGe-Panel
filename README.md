@@ -16,6 +16,13 @@
 
 *A modern, lightweight website navigation & webpage bookmarks panel.*
 
+<p align="center">
+  <a href="https://blog.angeworld.cc/market"><b>安格超市（VPS/住宅IP/账号等）</b></a> &nbsp;·&nbsp;
+  <a href="https://ai.opendoor.sbs"><b>OPENDOOR（按需付费 AI 接口）</b></a> &nbsp;·&nbsp;
+  <a href="https://downman.sbs"><b>DownMan 极速下载工具</b></a> &nbsp;·&nbsp;
+  <a href="https://topip.sbs"><b>TOPIP 纯净住宅 IP</b></a>
+</p>
+
 </div>
 
 ---
@@ -141,7 +148,7 @@
 
 ### 7) 性能与全栈安全加固
 
-- **安全防护**：账号密码全面升级 `bcrypt` 哈希（老版本三重 MD5 账号登录无感自动升级），具备 IP + 账号双维度防爆破限流、7 天会话上限、基于 `encoding/xml` 的严格 SVG 净化、内网/CGNAT SSRF 防护、默认不信任伪造反代头（支持 `conf.ini` 显式配置 `trusted_proxies`）、同源 `iframe` 隔离及全站安全响应头（`CSP` / `COOP` / `CORP` / `X-Frame-Options` / `Permissions-Policy`）。
+- **安全防护**：账号密码全面升级 `bcrypt` 哈希（老版本三重 MD5 账号登录无感自动升级），具备 IP + 账号双维度防爆破限流、持久化长会话（主动退出/改密即时失效）、基于 `encoding/xml` 的严格 SVG 净化、内网/CGNAT SSRF 防护、默认不信任伪造反代头（支持 `conf.ini` 显式配置 `trusted_proxies`）、同源 `iframe` 隔离及全站安全响应头（`CSP` / `COOP` / `CORP` / `X-Frame-Options` / `Permissions-Policy`）。
 - **加载与缓存**：前端按需异步分包懒加载，后端对入口 HTML 提供强 `ETag` `304` 协商缓存并保留 `bfcache`，升级部署后自动清理旧缓存避免白屏。
 
 ---

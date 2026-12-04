@@ -27,6 +27,7 @@ declare namespace Panel {
     interface ItemIconGroup extends Common.InfoBase {
         icon?: string
         title?: string
+        description?: string
         sort?: number
         groupType?: 'website' | 'webpage'
         items?: ItemInfo[]

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { UploadFileInfo } from 'naive-ui'
+import type { UploadFileInfo, UploadInst } from 'naive-ui'
 import { NAlert, NButton, NCheckbox, NCheckboxGroup, NDivider, NSpace, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import type { IconGroup, ImportJsonResult } from '@/utils/jsonImportExport'
@@ -9,6 +9,7 @@ import { edit as addGroup, getList as getGroupList } from '@/api/panel/itemIconG
 import type { ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
 import { addMultiple as addMultipleIcons, getListByGroupId, importOverwrite } from '@/api/panel/itemIcon'
 import { usePanelState } from '@/store'
+import { normalizeNavigationUrl } from '@/utils/cmn'
 import { t } from '@/locales'
 
 interface ItemGroup extends Panel.ItemIconGroup {
@@ -18,13 +19,15 @@ interface ItemGroup extends Panel.ItemIconGroup {
 const ms = useMessage()
 const panelState = usePanelState()
 
+const appendUploadRef = ref<UploadInst | null>(null)
+const overwriteUploadRef = ref<UploadInst | null>(null)
 const jsonData = ref<string | null>(null)
 const importWarning = ref<string[]>([])
 const importRoundModalShow = ref(false)
 const exportRoundModalShow = ref(false)
 const loading = ref(false)
 const uploadLoading = ref(false)
-const version = ref('1.00')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.12')
 
 const importObj = ref<ImportJsonResult | null>(null)
 const importItems = ref<string[]>(['icons'])
@@ -46,29 +49,49 @@ function handleOverwriteUpload(options: { file: UploadFileInfo; fileList: Array<
 
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 
+function normalizeImportedUrl(raw?: string): string {
+  const s = (raw || '').trim()
+  if (!s)
+    return ''
+  return normalizeNavigationUrl(s)
+}
+
+function normalizeImportedExtraLinks(links?: Panel.ItemExtraLink[]): Panel.ItemExtraLink[] | undefined {
+  if (!Array.isArray(links))
+    return undefined
+  return links
+    .filter(lk => Boolean(lk && (lk.url || '').trim()))
+    .map(lk => ({
+      title: (lk.title || '').trim(),
+      url: normalizeImportedUrl(lk.url),
+    }))
+}
+
 async function importIcons(): Promise<string | null> {
   const groups = importObj.value?.geticons()
   const batchSize = 50
 
-  if (!groups)
-    return null
+  if (!groups || groups.length === 0)
+    return t('apps.exportImport.errorConfigFileFormat')
 
   // 覆盖模式：通过后端单事务原子接口校验并替换全部数据，失败时整批回滚不丢失用户原有数据
   if (importMode.value === 'overwrite') {
     try {
       const payload: ImportOverwriteGroupPayload[] = groups.map((element, gIdx) => ({
-        title: element.title || '',
-        sort: typeof element.sort === 'number' ? element.sort : gIdx + 1,
+        title: (element.title || '').trim(),
+        icon: (element.icon || '').trim(),
+        description: (element.description || '').trim(),
+        sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : gIdx + 1,
         groupType: element.groupType || 'website',
         items: Array.isArray(element.children)
           ? element.children.map((iconElement, iIdx) => ({
             title: iconElement.title,
-            sort: typeof iconElement.sort === 'number' ? iconElement.sort : iIdx + 1,
+            sort: (typeof iconElement.sort === 'number' && iconElement.sort > 0) ? iconElement.sort : iIdx + 1,
             icon: iconElement.icon,
-            url: iconElement.url,
+            url: normalizeImportedUrl(iconElement.url),
             urlTitle: iconElement.urlTitle || '',
-            lanUrl: iconElement.lanUrl || '',
-            extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : undefined,
+            lanUrl: normalizeImportedUrl(iconElement.lanUrl),
+            extraLinks: normalizeImportedExtraLinks(iconElement.extraLinks),
             description: iconElement.description || '',
             note: iconElement.note || '',
             openMethod: iconElement.openMethod || 2,
@@ -89,11 +112,19 @@ async function importIcons(): Promise<string | null> {
   }
 
   try {
+    // 写入前预检全部分组标题，避免追加模式中途报错产生部分写入
+    for (let i = 0; i < groups.length; i++) {
+      if (!(groups[i]?.title || '').trim())
+        return t('apps.exportImport.errorConfigFileFormat')
+    }
+
     for (let i = 0; i < groups.length; i++) {
       const element = groups[i]
       const createGroupResponse = await addGroup<Panel.ItemIconGroup>({
-        title: element.title,
-        sort: element.sort,
+        title: (element.title || '').trim(),
+        icon: (element.icon || '').trim() || undefined,
+        description: (element.description || '').trim() || undefined,
+        sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : i + 1,
         groupType: element.groupType || 'website',
       })
 
@@ -107,15 +138,15 @@ async function importIcons(): Promise<string | null> {
           const iconElement = element.children[iconI]
           addIcons.push({
             title: iconElement.title,
-            sort: iconElement.sort,
+            sort: (typeof iconElement.sort === 'number' && iconElement.sort > 0) ? iconElement.sort : iconI + 1,
             icon: iconElement.icon,
-            url: iconElement.url,
+            url: normalizeImportedUrl(iconElement.url),
             urlTitle: iconElement.urlTitle || '',
-            lanUrl: iconElement.lanUrl,
-            extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : undefined,
+            lanUrl: normalizeImportedUrl(iconElement.lanUrl),
+            extraLinks: normalizeImportedExtraLinks(iconElement.extraLinks),
             description: iconElement.description,
             note: iconElement.note || '',
-            openMethod: iconElement.openMethod,
+            openMethod: iconElement.openMethod || 2,
             pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
             itemIconGroupId: groupId,
           })
@@ -149,11 +180,21 @@ async function exportIcons(): Promise<IconGroup[]> {
   if (resWebpage.code !== 0)
     throw new Error(resWebpage.msg || t('common.failed'))
 
-  const allGroups: Array<ItemGroup & { groupType: 'website' | 'webpage' }> = []
-  if (resWebsite.data?.list)
-    allGroups.push(...resWebsite.data.list.map(g => ({ ...g, groupType: 'website' as const })))
-  if (resWebpage.data?.list)
-    allGroups.push(...resWebpage.data.list.map(g => ({ ...g, groupType: 'webpage' as const })))
+  const allGroups: Array<ItemGroup & { groupType: 'website' | 'webpage'; exportSort: number }> = []
+  if (resWebsite.data?.list) {
+    allGroups.push(...resWebsite.data.list.map((g, idx) => ({
+      ...g,
+      groupType: 'website' as const,
+      exportSort: idx + 1,
+    })))
+  }
+  if (resWebpage.data?.list) {
+    allGroups.push(...resWebpage.data.list.map((g, idx) => ({
+      ...g,
+      groupType: 'webpage' as const,
+      exportSort: idx + 1,
+    })))
+  }
 
   if (allGroups.length === 0)
     return []
@@ -163,9 +204,10 @@ async function exportIcons(): Promise<IconGroup[]> {
     if (res.code !== 0)
       throw new Error(res.msg || t('common.failed'))
 
-    const children = (res.data?.list || []).map(iconElement => ({
+    // 后端已按 pinned DESC, sort ASC, created_at DESC 排好最终展示顺序，导出为连续正整数避免同为 9999 导入后乱序
+    const children = (res.data?.list || []).map((iconElement, iIdx) => ({
       icon: iconElement.icon,
-      sort: iconElement.sort || 99999,
+      sort: iIdx + 1,
       title: iconElement.title,
       url: iconElement.url,
       urlTitle: iconElement.urlTitle || '',
@@ -173,23 +215,33 @@ async function exportIcons(): Promise<IconGroup[]> {
       extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : [],
       description: iconElement.description || '',
       note: iconElement.note || '',
-      openMethod: iconElement.openMethod || 1,
+      openMethod: iconElement.openMethod || 2,
       pinned: !!iconElement.pinned,
     }))
 
     return {
       title: element.title as string,
-      sort: (element.sort || 0) as number,
+      icon: element.icon || '',
+      description: element.description || '',
+      sort: element.exportSort,
       groupType: element.groupType,
       children,
     }
   }))
 }
 
+function clearUploadInputs() {
+  appendUploadRef.value?.clear()
+  overwriteUploadRef.value?.clear()
+}
+
 function handleFileChange(options: { file: UploadFileInfo; fileList: Array<UploadFileInfo> }) {
-  if (!options.file.file)
+  const rawFile = options.file.file
+  // 立即清空上传组件缓存列表，确保取消或完成后再次选择同一个备份文件也能正常触发 change
+  clearUploadInputs()
+  if (!rawFile)
     return
-  if (options.file.file.size > MAX_IMPORT_FILE_BYTES) {
+  if (rawFile.size > MAX_IMPORT_FILE_BYTES) {
     ms.error(t('apps.exportImport.errorConfigFileFormat'))
     return
   }
@@ -209,7 +261,7 @@ function handleFileChange(options: { file: UploadFileInfo; fileList: Array<Uploa
     ms.error(t('common.failed'))
     uploadLoading.value = false
   }
-  reader.readAsText(options.file.file)
+  reader.readAsText(rawFile)
 }
 
 function importCheck() {
@@ -248,8 +300,7 @@ async function handleStartExport() {
       const iconGroups = await exportIcons()
       exportResult.addIconsData(iconGroups)
     }
-    jsonData.value = exportResult.string()
-    exportResult.exportFile()
+    jsonData.value = exportResult.exportFile()
     exportRoundModalShow.value = false
     ms.success(t('common.exportSuccess'))
   }
@@ -289,10 +340,12 @@ async function handleStartImport() {
 
     <div class="sp-io-grid">
       <NUpload
-        accept=".sun-panel.json,.sunpanel.json,.json"
+        ref="appendUploadRef"
+        accept=".sun-panel.json,.sunpanel.json,.json,application/json"
         directory-dnd
         :default-upload="false"
         :show-file-list="false"
+        :file-list="[]"
         @change="handleAppendUpload"
       >
         <NUploadDragger class="sp-io-dragger">
@@ -312,10 +365,12 @@ async function handleStartImport() {
       </NUpload>
 
       <NUpload
-        accept=".sun-panel.json,.sunpanel.json,.json"
+        ref="overwriteUploadRef"
+        accept=".sun-panel.json,.sunpanel.json,.json,application/json"
         directory-dnd
         :default-upload="false"
         :show-file-list="false"
+        :file-list="[]"
         @change="handleOverwriteUpload"
       >
         <NUploadDragger class="sp-io-dragger">

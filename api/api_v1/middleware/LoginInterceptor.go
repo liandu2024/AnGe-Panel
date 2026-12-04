@@ -11,15 +11,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const sessionMaxLifetime = 7 * 24 * time.Hour
-
-// EncodeSessionValue 将持久化 bToken 与签发时间戳编码为会话缓存值，用于限制单次登录的绝对最长有效期（7 天）。
+// EncodeSessionValue 将持久化 bToken 与签发时间戳编码为会话缓存值（保留签发时间供审计，不设自动到期上限）。
 func EncodeSessionValue(bToken string, issuedAt time.Time) string {
 	return "v2|" + strconv.FormatInt(issuedAt.Unix(), 10) + "|" + bToken
 }
 
-// ParseSessionValue 解码会话缓存值；兼容旧版纯 bToken（未带签发时间），若超过绝对有效期则判定已过期。
-func ParseSessionValue(raw string, now time.Time) (bToken string, rawToKeep string, valid bool) {
+// ParseSessionValue 解码会话缓存值；兼容旧版纯 bToken 与 v2 编码格式，会话长期有效（直至主动退出、改密或账号停用）。
+func ParseSessionValue(raw string, _ time.Time) (bToken string, rawToKeep string, valid bool) {
 	if raw == "" {
 		return "", "", false
 	}
@@ -30,9 +28,6 @@ func ParseSessionValue(raw string, now time.Time) (bToken string, rawToKeep stri
 		}
 		ts, err := strconv.ParseInt(parts[1], 10, 64)
 		if err != nil || ts <= 0 {
-			return "", "", false
-		}
-		if now.Sub(time.Unix(ts, 0)) > sessionMaxLifetime {
 			return "", "", false
 		}
 		return parts[2], raw, true
@@ -87,7 +82,7 @@ func LoginInterceptor(c *gin.Context) {
 		c.Abort()
 		return
 	} else {
-		// 通过 设置当前用户信息（保留原始签发时间，禁止超过 7 天无限滑动续期）
+		// 通过 设置当前用户信息并保持会话缓存长期有效
 		info.Password = ""
 		global.UserToken.SetDefault(info.Token, info)
 		global.CUserToken.SetDefault(cToken, keepVal)

@@ -382,49 +382,53 @@ func (a *ItemIcon) AddMultiple(c *gin.Context) {
 	seenGroup := make(map[int]struct{})
 	for i := range req {
 		if req[i].ItemIconGroupId == 0 {
-			apiReturn.ErrorParamFomat(c, "Group is mandatory")
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: group is mandatory", i+1))
 			return
 		}
 		cleanURL, okURL := sanitizeNavigationURL(req[i].Url)
 		cleanLanURL, okLan := sanitizeNavigationURL(req[i].LanUrl)
 		if !okURL || !okLan {
-			apiReturn.ErrorParamFomat(c, "URL scheme must be http or https")
-			return
-		}
-		if !isSafeIconSrc(req[i].Icon.Src) {
-			apiReturn.ErrorParamFomat(c, "Invalid icon src URL")
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: URL scheme must be http or https", i+1))
 			return
 		}
 		req[i].Url = cleanURL
 		req[i].LanUrl = cleanLanURL
 		if err := normalizeAndSerializeExtraLinks(&req[i]); err != nil {
-			apiReturn.ErrorParamFomat(c, err.Error())
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: %v", i+1, err))
 			return
 		}
-		if _, ok := seenGroup[req[i].ItemIconGroupId]; !ok {
-			seenGroup[req[i].ItemIconGroupId] = struct{}{}
-			groupIDs = append(groupIDs, req[i].ItemIconGroupId)
-		}
-	}
-
-	for i := 0; i < len(req); i++ {
 		req[i].ID = 0
 		req[i].UserId = userInfo.ID
 		req[i].Title = truncateRunes(strings.TrimSpace(req[i].Title), 200)
 		req[i].UrlTitle = truncateRunes(strings.TrimSpace(req[i].UrlTitle), maxUrlTitleRunes)
 		req[i].Description = truncateRunes(strings.TrimSpace(req[i].Description), 1000)
 		req[i].Note = truncateRunes(req[i].Note, maxItemNoteRunes)
+		if req[i].OpenMethod == 0 {
+			req[i].OpenMethod = 2
+		}
+		if req[i].Sort == 0 {
+			req[i].Sort = i + 1
+		}
+		// 先清理切换图标类型残留的无效字段，再检查配置体积与 src 协议安全
 		req[i].Icon.NormalizeForSave()
 		j, err := json.Marshal(req[i].Icon)
 		if err != nil {
-			apiReturn.ErrorParamFomat(c, "Invalid icon configuration")
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: invalid icon configuration", i+1))
 			return
 		}
 		if len(j) > maxIconConfigJSONBytes {
-			apiReturn.ErrorParamFomat(c, "Icon configuration is too large")
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: icon configuration is too large", i+1))
+			return
+		}
+		if !isSafeIconSrc(req[i].Icon.Src) {
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: invalid icon src URL", i+1))
 			return
 		}
 		req[i].IconJson = string(j)
+		if _, ok := seenGroup[req[i].ItemIconGroupId]; !ok {
+			seenGroup[req[i].ItemIconGroupId] = struct{}{}
+			groupIDs = append(groupIDs, req[i].ItemIconGroupId)
+		}
 	}
 
 	noAccess := false
@@ -730,6 +734,7 @@ type importOverwriteReq struct {
 
 // ImportOverwrite 在单一事务内原子执行覆盖导入：先全量校验所有分组与条目合法性，校验全通过后再清空旧数据并写入新数据，任意失败整批回滚。
 func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10*1024*1024)
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	req := importOverwriteReq{}
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
@@ -792,10 +797,6 @@ func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
 				return
 			}
 			child.Icon.NormalizeForSave()
-			if !isSafeIconSrc(child.Icon.Src) {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid icon src", title, ii+1))
-				return
-			}
 			item := models.ItemIcon{
 				Title:       truncateRunes(strings.TrimSpace(child.Title), 200),
 				Url:         cleanURL,
@@ -810,6 +811,9 @@ func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
 				Icon:        child.Icon,
 				UserId:      userInfo.ID,
 			}
+			if item.OpenMethod == 0 {
+				item.OpenMethod = 2
+			}
 			if item.Sort == 0 {
 				item.Sort = ii + 1
 			}
@@ -820,6 +824,10 @@ func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
 			iconBytes, err := json.Marshal(item.Icon)
 			if err != nil || len(iconBytes) > maxIconConfigJSONBytes {
 				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid icon config", title, ii+1))
+				return
+			}
+			if !isSafeIconSrc(item.Icon.Src) {
+				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid icon src", title, ii+1))
 				return
 			}
 			item.IconJson = string(iconBytes)

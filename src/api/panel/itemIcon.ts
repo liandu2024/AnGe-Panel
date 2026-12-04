@@ -53,6 +53,7 @@ export function saveSortBatch<T>(groups: Panel.ItemIconSortRequest[]) {
 export interface ImportOverwriteGroupPayload {
   title: string
   icon?: string
+  description?: string
   groupType?: 'website' | 'webpage' | string
   sort?: number
   items: Panel.ItemInfo[]

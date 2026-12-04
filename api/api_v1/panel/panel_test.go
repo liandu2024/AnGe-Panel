@@ -1816,3 +1816,306 @@ func TestKeyedLockPoolConcurrentRace(t *testing.T) {
 		t.Fatalf("expected 0 leaked lock entries after release, got %d", remaining)
 	}
 }
+
+func TestExportAndImportRoundTripWithSeedDB(t *testing.T) {
+	seedSrcPath := filepath.Join("..", "..", "..", "seed", "database", "database.db")
+	seedBytes, err := os.ReadFile(seedSrcPath)
+	if err != nil {
+		t.Fatalf("read seed database failed: %v", err)
+	}
+
+	// 将种子库复制到临时目录只读提取，确保绝不修改仓库中的 seed/database/database.db
+	seedCopyPath := filepath.Join(t.TempDir(), "seed-copy.db")
+	if err := os.WriteFile(seedCopyPath, seedBytes, 0600); err != nil {
+		t.Fatalf("copy seed database failed: %v", err)
+	}
+	seedDB, err := gorm.Open(sqlite.Open(seedCopyPath), &gorm.Config{
+		NamingStrategy: schema.NamingStrategy{SingularTable: true},
+	})
+	if err != nil {
+		t.Fatalf("open copied seed db failed: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := seedDB.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	type exportedGroup struct {
+		Title       string            `json:"title"`
+		Icon        string            `json:"icon"`
+		Description string            `json:"description"`
+		Sort        int               `json:"sort"`
+		GroupType   string            `json:"groupType"`
+		Items       []models.ItemIcon `json:"items"`
+	}
+
+	var seedGroups []models.ItemIconGroup
+	if err := seedDB.Order("group_type DESC, sort ASC, created_at ASC").Find(&seedGroups).Error; err != nil {
+		t.Fatalf("query seed groups failed: %v", err)
+	}
+	if len(seedGroups) == 0 {
+		t.Fatalf("expected non-empty seed groups")
+	}
+
+	exported := make([]exportedGroup, 0, len(seedGroups))
+	totalSeedItems := 0
+	svgBase64Count := 0
+	sortByType := map[string]int{}
+	for _, g := range seedGroups {
+		gt := normalizeGroupType(g.GroupType)
+		sortByType[gt]++
+		var items []models.ItemIcon
+		if err := seedDB.Order("pinned DESC, sort ASC, created_at DESC").
+			Where("item_icon_group_id = ?", g.ID).
+			Find(&items).Error; err != nil {
+			t.Fatalf("query seed items for group %d failed: %v", g.ID, err)
+		}
+		decodeItemIcons(items)
+		for i := range items {
+			items[i].ID = 0
+			items[i].Sort = i + 1
+			if items[i].OpenMethod == 0 {
+				items[i].OpenMethod = 2
+			}
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(items[i].Icon.Src)), "data:image/svg+xml;base64,") {
+				svgBase64Count++
+			}
+		}
+		totalSeedItems += len(items)
+		exported = append(exported, exportedGroup{
+			Title:       g.Title,
+			Icon:        g.Icon,
+			Description: g.Description,
+			Sort:        sortByType[gt],
+			GroupType:   gt,
+			Items:       items,
+		})
+	}
+	if totalSeedItems == 0 || svgBase64Count == 0 {
+		t.Fatalf("expected seed db to contain items and svg base64 icon, got total=%d svgBase64=%d", totalSeedItems, svgBase64Count)
+	}
+
+	// 初始化全新隔离测试环境，模拟完整「覆盖导入 -> 读回校验 -> 追加导入 -> 边界校验」闭环
+	db, _ := setupPanelTestEnv(t)
+	user := models.User{Username: "io_roundtrip", Name: "IORoundTrip", Status: 1, Role: 1}
+	db.Create(&user)
+
+	iconAPI := ItemIcon{}
+	groupAPI := ItemIconGroup{}
+	r := newTestRouterWithUser(user)
+	r.POST("/importOverwrite", iconAPI.ImportOverwrite)
+	r.POST("/addMultiple", iconAPI.AddMultiple)
+	r.POST("/getListWithGroups", iconAPI.GetListWithGroups)
+	r.POST("/group/edit", groupAPI.Edit)
+
+	// 1. 覆盖导入全部种子库数据（9 分组 126 条目，含 SVG base64 图标）
+	overwriteBody, err := json.Marshal(map[string]any{"groups": exported})
+	if err != nil {
+		t.Fatalf("marshal overwrite payload failed: %v", err)
+	}
+	wOver := httptest.NewRecorder()
+	reqOver := httptest.NewRequest(http.MethodPost, "/importOverwrite", bytes.NewReader(overwriteBody))
+	reqOver.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wOver, reqOver)
+
+	var overResp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Groups int `json:"groups"`
+			Items  int `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wOver.Body.Bytes(), &overResp); err != nil || overResp.Code != 0 {
+		t.Fatalf("importOverwrite seed db failed: code=%d msg=%q body=%s", overResp.Code, overResp.Msg, wOver.Body.String())
+	}
+	if overResp.Data.Groups != len(exported) || overResp.Data.Items != totalSeedItems {
+		t.Fatalf("unexpected importOverwrite counts: got groups=%d items=%d, want groups=%d items=%d",
+			overResp.Data.Groups, overResp.Data.Items, len(exported), totalSeedItems)
+	}
+
+	// 2. 通过 GetListWithGroups 按 website / webpage 读回，逐组逐条核对字段与排序 100% 还原
+	restoredSvgBase64 := 0
+	for _, gt := range []string{"website", "webpage"} {
+		wGet := httptest.NewRecorder()
+		reqGet := httptest.NewRequest(http.MethodPost, "/getListWithGroups", strings.NewReader(`{"groupType":"`+gt+`"}`))
+		reqGet.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(wGet, reqGet)
+
+		var listResp struct {
+			Code int `json:"code"`
+			Data struct {
+				List []struct {
+					models.ItemIconGroup
+					Items []models.ItemIcon `json:"items"`
+				} `json:"list"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(wGet.Body.Bytes(), &listResp); err != nil || listResp.Code != 0 {
+			t.Fatalf("getListWithGroups(%s) failed: %s", gt, wGet.Body.String())
+		}
+
+		wantGroups := make([]exportedGroup, 0)
+		for _, eg := range exported {
+			if eg.GroupType == gt {
+				wantGroups = append(wantGroups, eg)
+			}
+		}
+		if len(listResp.Data.List) != len(wantGroups) {
+			t.Fatalf("groupType=%s count mismatch: got %d want %d", gt, len(listResp.Data.List), len(wantGroups))
+		}
+		for gi, wg := range wantGroups {
+			gotG := listResp.Data.List[gi]
+			if gotG.Title != wg.Title || gotG.Description != wg.Description || gotG.GroupType != wg.GroupType {
+				t.Fatalf("group #%d mismatch: got (%q,%q,%q) want (%q,%q,%q)",
+					gi, gotG.Title, gotG.Description, gotG.GroupType, wg.Title, wg.Description, wg.GroupType)
+			}
+			if wg.Icon != "" && gotG.Icon != wg.Icon {
+				t.Fatalf("group %q icon mismatch: got %q want %q", wg.Title, gotG.Icon, wg.Icon)
+			}
+			if len(gotG.Items) != len(wg.Items) {
+				t.Fatalf("group %q item count mismatch: got %d want %d", wg.Title, len(gotG.Items), len(wg.Items))
+			}
+			for ii, wi := range wg.Items {
+				giItem := gotG.Items[ii]
+				wantIcon := wi.Icon
+				wantIcon.NormalizeForSave()
+				if giItem.Title != strings.TrimSpace(wi.Title) || giItem.Url != strings.TrimSpace(wi.Url) || giItem.UrlTitle != strings.TrimSpace(wi.UrlTitle) ||
+					giItem.Description != strings.TrimSpace(wi.Description) || giItem.Note != wi.Note ||
+					giItem.OpenMethod != wi.OpenMethod || giItem.Pinned != wi.Pinned ||
+					giItem.Icon.ItemType != wantIcon.ItemType || giItem.Icon.Src != wantIcon.Src ||
+					giItem.Icon.Text != wantIcon.Text || giItem.Icon.Scale != wantIcon.Scale ||
+					len(giItem.ExtraLinks) != len(wi.ExtraLinks) {
+					t.Fatalf("group %q item #%d mismatch:\n got=%+v\nwant=%+v", wg.Title, ii, giItem, wi)
+				}
+				for ei := range wi.ExtraLinks {
+					if giItem.ExtraLinks[ei].Title != strings.TrimSpace(wi.ExtraLinks[ei].Title) ||
+						giItem.ExtraLinks[ei].Url != strings.TrimSpace(wi.ExtraLinks[ei].Url) {
+						t.Fatalf("group %q item #%d extraLink #%d mismatch: got=%+v want=%+v",
+							wg.Title, ii, ei, giItem.ExtraLinks[ei], wi.ExtraLinks[ei])
+					}
+				}
+				if strings.HasPrefix(strings.ToLower(strings.TrimSpace(giItem.Icon.Src)), "data:image/svg+xml;base64,") {
+					restoredSvgBase64++
+				}
+			}
+		}
+	}
+	if restoredSvgBase64 != svgBase64Count {
+		t.Fatalf("svg base64 icon count mismatch after overwrite: got %d want %d", restoredSvgBase64, svgBase64Count)
+	}
+
+	// 3. 追加导入全量种子数据（按前端每批 50 条分批调用 /group/edit + /addMultiple）
+	for _, eg := range exported {
+		gBody, _ := json.Marshal(map[string]any{
+			"title":       eg.Title,
+			"icon":        eg.Icon,
+			"description": eg.Description,
+			"sort":        eg.Sort,
+			"groupType":   eg.GroupType,
+		})
+		wg := httptest.NewRecorder()
+		reqG := httptest.NewRequest(http.MethodPost, "/group/edit", bytes.NewReader(gBody))
+		reqG.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(wg, reqG)
+		var gResp struct {
+			Code int                  `json:"code"`
+			Data models.ItemIconGroup `json:"data"`
+		}
+		if err := json.Unmarshal(wg.Body.Bytes(), &gResp); err != nil || gResp.Code != 0 || gResp.Data.ID == 0 {
+			t.Fatalf("append group %q failed: %s", eg.Title, wg.Body.String())
+		}
+		for start := 0; start < len(eg.Items); start += 50 {
+			end := start + 50
+			if end > len(eg.Items) {
+				end = len(eg.Items)
+			}
+			batch := make([]models.ItemIcon, 0, end-start)
+			for _, it := range eg.Items[start:end] {
+				cp := it
+				cp.ID = 0
+				cp.ItemIconGroupId = int(gResp.Data.ID)
+				batch = append(batch, cp)
+			}
+			bBody, _ := json.Marshal(batch)
+			wb := httptest.NewRecorder()
+			reqB := httptest.NewRequest(http.MethodPost, "/addMultiple", bytes.NewReader(bBody))
+			reqB.Header.Set("Content-Type", "application/json")
+			r.ServeHTTP(wb, reqB)
+			var bResp struct {
+				Code int    `json:"code"`
+				Msg  string `json:"msg"`
+			}
+			if err := json.Unmarshal(wb.Body.Bytes(), &bResp); err != nil || bResp.Code != 0 {
+				t.Fatalf("append addMultiple group %q failed: %s", eg.Title, wb.Body.String())
+			}
+		}
+	}
+
+	var totalGroupsAfterAppend, totalItemsAfterAppend int64
+	db.Model(&models.ItemIconGroup{}).Where("user_id = ?", user.ID).Count(&totalGroupsAfterAppend)
+	db.Model(&models.ItemIcon{}).Where("user_id = ?", user.ID).Count(&totalItemsAfterAppend)
+	if int(totalGroupsAfterAppend) != len(exported)*2 || int(totalItemsAfterAppend) != totalSeedItems*2 {
+		t.Fatalf("after append expected groups=%d items=%d, got groups=%d items=%d",
+			len(exported)*2, totalSeedItems*2, totalGroupsAfterAppend, totalItemsAfterAppend)
+	}
+
+	// 4. 校验顺序回归测试：文字图标(itemType=1)残留脏 src 应先被 NormalizeForSave 清理并允许追加导入；
+	//    但图片图标(itemType=2)带恶意 src 仍必须拒绝；同时校验老备份仅含 lanUrl 自动转为 ExtraLinks 且 openMethod=0 兜底为 2。
+	var anyGroup models.ItemIconGroup
+	db.Where("user_id = ?", user.ID).First(&anyGroup)
+
+	dirtyTextIconBatch, _ := json.Marshal([]map[string]any{
+		{
+			"title":           "TextWithDirtySrc",
+			"url":             "https://text-clean.example",
+			"lanUrl":          "http://192.168.1.8:8080",
+			"openMethod":      0,
+			"itemIconGroupId": anyGroup.ID,
+			"icon": map[string]any{
+				"itemType": 1,
+				"text":     "TX",
+				"src":      "javascript:alert(1)",
+			},
+		},
+	})
+	wClean := httptest.NewRecorder()
+	reqClean := httptest.NewRequest(http.MethodPost, "/addMultiple", bytes.NewReader(dirtyTextIconBatch))
+	reqClean.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wClean, reqClean)
+	var cleanResp struct {
+		Code int               `json:"code"`
+		Msg  string            `json:"msg"`
+		Data []models.ItemIcon `json:"data"`
+	}
+	if err := json.Unmarshal(wClean.Body.Bytes(), &cleanResp); err != nil || cleanResp.Code != 0 || len(cleanResp.Data) != 1 {
+		t.Fatalf("expected text icon with stale src to normalize & succeed, got %s", wClean.Body.String())
+	}
+	if cleanResp.Data[0].Icon.Src != "" || cleanResp.Data[0].OpenMethod != 2 || len(cleanResp.Data[0].ExtraLinks) != 1 || cleanResp.Data[0].ExtraLinks[0].Url != "http://192.168.1.8:8080" {
+		t.Fatalf("unexpected normalized item from addMultiple: %+v", cleanResp.Data[0])
+	}
+
+	evilImgBatch, _ := json.Marshal([]map[string]any{
+		{
+			"title":           "EvilImgIcon",
+			"url":             "https://evil-img.example",
+			"itemIconGroupId": anyGroup.ID,
+			"icon": map[string]any{
+				"itemType": 2,
+				"src":      "javascript:alert(1)",
+			},
+		},
+	})
+	wEvil := httptest.NewRecorder()
+	reqEvil := httptest.NewRequest(http.MethodPost, "/addMultiple", bytes.NewReader(evilImgBatch))
+	reqEvil.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wEvil, reqEvil)
+	var evilResp struct {
+		Code int `json:"code"`
+	}
+	_ = json.Unmarshal(wEvil.Body.Bytes(), &evilResp)
+	if evilResp.Code == 0 {
+		t.Fatalf("expected image icon with javascript: src to be rejected in addMultiple")
+	}
+}

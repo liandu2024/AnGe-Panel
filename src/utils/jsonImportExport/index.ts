@@ -44,6 +44,8 @@ export interface Icon {
 
 export interface IconGroup {
   title: string
+  icon?: string
+  description?: string
   sort: number
   groupType?: 'website' | 'webpage'
   children: Icon[]
@@ -51,7 +53,7 @@ export interface IconGroup {
 
 interface ExportJsonResult {
   addIconsData(datas: IconGroup[]): ExportJsonResult
-  exportFile(): void
+  exportFile(): string
   string(): string
 }
 
@@ -87,6 +89,7 @@ export function exportJson(appVersion?: string): ExportJsonResult {
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
+      return jsonString
     },
 
     string() {
