@@ -23,8 +23,9 @@
   --sp-shadow-md: 0 8px 20px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
   --sp-shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.14);
 
-  /* Unified Control Surface defaults (Light: #FFFFFF @ 50%, synced dynamically by useTheme.ts) */
-  --sp-control-bg: rgba(255, 255, 255, 0.5);
+  /* Unified Control Surface defaults (Light: #FFFFFF @ 35% opacity / 65% transparency, synced dynamically by useTheme.ts) */
+  --sp-control-bg: rgba(255, 255, 255, 0.35);
+  --sp-control-bg-hover: rgba(255, 255, 255, 0.55);
   --sp-control-blur: blur(12px);
   --sp-control-border: #D5DCE6;
   --sp-control-ink: #111827;
@@ -35,31 +36,34 @@
   --sp-tooltip-bg: rgba(255, 255, 255, 0.86);
   --sp-tooltip-ink: #111827;
   --sp-tooltip-border: #D5DCE6;
-  --sp-icon-surface-bg: rgba(255, 255, 255, 0.5);
+  --sp-icon-surface-bg: rgba(255, 255, 255, 0.35);
+  --sp-icon-surface-bg-hover: rgba(255, 255, 255, 0.55);
   --sp-icon-surface-blur: blur(12px);
   --sp-icon-surface-ink: #111827;
   --sp-icon-surface-ink-secondary: #4B5563;
   --sp-icon-slot-bg: rgba(15, 23, 42, 0.05);
-  --sp-search-surface-bg: rgba(255, 255, 255, 0.5);
+  --sp-search-surface-bg: rgba(255, 255, 255, 0.35);
+  --sp-search-surface-bg-hover: rgba(255, 255, 255, 0.55);
   --sp-search-surface-blur: blur(12px);
   --sp-search-surface-ink: #111827;
   --sp-search-surface-ink-muted: #6B7280;
   --sp-search-surface-border: #D5DCE6;
   --sp-search-surface-subtle: rgba(15, 23, 42, 0.06);
-  --sp-tabs-surface-bg: rgba(255, 255, 255, 0.5);
+  --sp-tabs-surface-bg: rgba(255, 255, 255, 0.35);
+  --sp-tabs-surface-bg-hover: rgba(255, 255, 255, 0.55);
   --sp-tabs-surface-blur: blur(12px);
   --sp-tabs-surface-border: #D5DCE6;
   --sp-tabs-surface-ink: #4B5563;
   --sp-tabs-surface-ink-hover: #111827;
-  --sp-tabs-active-bg: rgba(255, 255, 255, 0.45);
+  --sp-tabs-active-bg: rgba(255, 255, 255, 0.32);
   --sp-tabs-active-ink: #111827;
   --sp-tabs-active-shadow: none;
 
   /* Global Border Radius System (synced dynamically by useTheme.ts) */
-  --sp-ui-radius: 12px;
-  --sp-ui-radius-lg: 16px;
-  --sp-ui-radius-sm: 8px;
-  --sp-ui-radius-xs: 6px;
+  --sp-ui-radius: 16px;
+  --sp-ui-radius-lg: 20px;
+  --sp-ui-radius-sm: 13px;
+  --sp-ui-radius-xs: 11px;
   --sp-ui-radius-pill: 999px;
   --sp-scrollbar-width: 12px;
   --sp-scrollbar-thumb: rgba(71, 85, 105, 0.45);
@@ -101,8 +105,9 @@
   --sp-shadow-md: 0 10px 26px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --sp-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.62);
 
-  /* Unified Control Surface defaults (Dark: #1E2530 @ 50%) */
-  --sp-control-bg: rgba(30, 37, 48, 0.5);
+  /* Unified Control Surface defaults (Dark: #1E2530 @ 35% opacity / 65% transparency) */
+  --sp-control-bg: rgba(30, 37, 48, 0.35);
+  --sp-control-bg-hover: rgba(30, 37, 48, 0.55);
   --sp-control-blur: blur(12px);
   --sp-control-border: rgba(255, 255, 255, 0.18);
   --sp-control-ink: #F3F6FA;
@@ -113,23 +118,26 @@
   --sp-tooltip-bg: rgba(30, 37, 48, 0.88);
   --sp-tooltip-ink: #F3F6FA;
   --sp-tooltip-border: rgba(255, 255, 255, 0.18);
-  --sp-icon-surface-bg: rgba(30, 37, 48, 0.5);
+  --sp-icon-surface-bg: rgba(30, 37, 48, 0.35);
+  --sp-icon-surface-bg-hover: rgba(30, 37, 48, 0.55);
   --sp-icon-surface-blur: blur(12px);
   --sp-icon-surface-ink: #F3F6FA;
   --sp-icon-surface-ink-secondary: rgba(243, 246, 250, 0.76);
   --sp-icon-slot-bg: rgba(255, 255, 255, 0.08);
-  --sp-search-surface-bg: rgba(30, 37, 48, 0.5);
+  --sp-search-surface-bg: rgba(30, 37, 48, 0.35);
+  --sp-search-surface-bg-hover: rgba(30, 37, 48, 0.55);
   --sp-search-surface-blur: blur(12px);
   --sp-search-surface-ink: #F3F6FA;
   --sp-search-surface-ink-muted: rgba(243, 246, 250, 0.62);
   --sp-search-surface-border: rgba(255, 255, 255, 0.18);
   --sp-search-surface-subtle: rgba(255, 255, 255, 0.10);
-  --sp-tabs-surface-bg: rgba(30, 37, 48, 0.5);
+  --sp-tabs-surface-bg: rgba(30, 37, 48, 0.35);
+  --sp-tabs-surface-bg-hover: rgba(30, 37, 48, 0.55);
   --sp-tabs-surface-blur: blur(12px);
   --sp-tabs-surface-border: rgba(255, 255, 255, 0.18);
   --sp-tabs-surface-ink: rgba(243, 246, 250, 0.76);
   --sp-tabs-surface-ink-hover: #F3F6FA;
-  --sp-tabs-active-bg: rgba(255, 255, 255, 0.12);
+  --sp-tabs-active-bg: rgba(255, 255, 255, 0.08);
   --sp-tabs-active-ink: #FFFFFF;
   --sp-tabs-active-shadow: none;
 }

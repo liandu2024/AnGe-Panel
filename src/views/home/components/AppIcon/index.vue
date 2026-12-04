@@ -40,14 +40,16 @@ const iconBoxBg = computed(() => {
   return hasCustomSolidBg(bg) ? bg : 'var(--sp-icon-slot-bg)'
 })
 
-const smallTileBg = computed(() => {
+const smallTileCustomBg = computed<string | undefined>(() => {
   const bg = props.itemInfo?.icon?.backgroundColor
   if (props.itemInfo?.icon?.itemType === 1)
     return hasCustomSolidBg(bg) ? bg : 'var(--sp-accent)'
   if (hasCustomSolidBg(bg))
     return bg
-  return 'var(--sp-icon-surface-bg)'
+  return undefined
 })
+
+const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-surface-bg)')
 
 const customTitleStyle = computed(() => {
   if (props.cleanMode)
@@ -96,7 +98,7 @@ const customTitleStyle = computed(() => {
       <div
         class="sp-compact-box"
         :class="cleanMode ? 'is-clean' : 'is-wallpaper'"
-        :style="{ backgroundColor: smallTileBg }"
+        :style="smallTileCustomBg ? { backgroundColor: smallTileCustomBg } : undefined"
       >
         <div class="sp-compact-inner">
           <ItemIcon
@@ -142,6 +144,7 @@ const customTitleStyle = computed(() => {
 
 .sp-detail-card:hover {
   z-index: 2;
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
 }
 
@@ -196,12 +199,14 @@ const customTitleStyle = computed(() => {
   position: relative;
   border-radius: var(--sp-ui-radius);
   border: none;
+  background-color: var(--sp-icon-surface-bg);
   box-shadow: none;
   overflow: visible;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: box-shadow var(--sp-dur-fast) var(--sp-ease);
+  transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-compact-inner {
@@ -215,6 +220,7 @@ const customTitleStyle = computed(() => {
 }
 
 .sp-compact-tile:hover .sp-compact-box {
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
 }
 
@@ -226,6 +232,7 @@ const customTitleStyle = computed(() => {
 @media (hover: none) {
   .sp-detail-card:hover,
   .sp-compact-tile:hover .sp-compact-box {
+    background-color: var(--sp-icon-surface-bg);
     box-shadow: none;
   }
 

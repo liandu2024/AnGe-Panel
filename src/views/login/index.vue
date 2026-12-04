@@ -9,7 +9,7 @@ import { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
 import { resetMobileViewportScale } from '@/utils/cmn'
 import type { Language, Theme } from '@/store/modules/app/helper'
-import defaultBackground from '@/assets/defaultBackground.webp'
+import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
@@ -22,18 +22,12 @@ const form = ref<Login.LoginReqest>({
   password: '',
 })
 
-const effectiveBackgroundSrc = computed(() => {
-  const raw = (panelState.panelConfig.backgroundImageSrc || '').trim()
-  if (!raw)
-    return ''
-  // 兼容旧版本构建哈希变更导致的内置默认壁纸路径失效
-  if (raw.startsWith('/assets/defaultBackground'))
-    return defaultBackground
-  return raw
-})
+const effectiveBackgroundSrc = computed(() =>
+  resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc),
+)
 
 const hasWallpaper = computed(() =>
-  panelState.panelConfig.cleanCanvasMode === false && effectiveBackgroundSrc.value !== '',
+  panelState.panelConfig.cleanCanvasMode !== true && effectiveBackgroundSrc.value !== '',
 )
 
 const currentThemeLabel = computed(() => {
@@ -218,7 +212,7 @@ onMounted(() => {
       <div
         class="sp-login-wallpaper-layer"
         :style="{
-          filter: `blur(${panelState.panelConfig.backgroundBlur || 0}px)`,
+          filter: `blur(${panelState.panelConfig.backgroundBlur ?? 20}px)`,
           backgroundImage: `url(${effectiveBackgroundSrc})`,
         }"
       />
@@ -408,12 +402,12 @@ onMounted(() => {
 
 .sp-login-wallpaper-layer {
   position: fixed;
-  inset: 0;
+  inset: -80px;
   z-index: 0;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  transform: scale(1.06);
+  transform: translateZ(0);
   pointer-events: none;
 }
 

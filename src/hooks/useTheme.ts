@@ -2,8 +2,7 @@ import type { GlobalThemeOverrides } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { darkTheme, useOsTheme } from 'naive-ui'
 import { useAppStore, usePanelState } from '@/store'
-import { resolveThemeWallpaperMask } from '@/store/modules/panel/helper'
-import defaultBackground from '@/assets/defaultBackground.webp'
+import { resolveBackgroundImageSrc, resolveThemeWallpaperMask } from '@/store/modules/panel/helper'
 import { computeEffectiveBackgroundDark, sampleImageLuminance } from '@/utils/backgroundLuminance'
 import {
   DEFAULT_CONTROL_BG_OPACITY,
@@ -24,7 +23,7 @@ export function computeGlobalRadiusTokens(enabled?: boolean, rawPx?: number): Co
     return { base: 0, lg: 0, sm: 0, xs: 0, pill: 0 }
 
   const parsed = Number(rawPx)
-  const base = Number.isFinite(parsed) ? Math.max(0, Math.min(24, Math.round(parsed))) : 12
+  const base = Number.isFinite(parsed) ? Math.max(0, Math.min(24, Math.round(parsed))) : 16
   if (base === 0)
     return { base: 0, lg: 0, sm: 0, xs: 0, pill: 0 }
 
@@ -207,16 +206,11 @@ export function useTheme() {
     ],
     ([cleanCanvas, rawSrc]) => {
       const seq = ++wallpaperSampleSeq
-      if (cleanCanvas !== false) {
+      if (cleanCanvas === true) {
         wallpaperLuma.value = null
         return
       }
-      const trimmed = (rawSrc || '').trim()
-      if (!trimmed) {
-        wallpaperLuma.value = null
-        return
-      }
-      const effectiveSrc = trimmed.startsWith('/assets/defaultBackground') ? defaultBackground : trimmed
+      const effectiveSrc = resolveBackgroundImageSrc(rawSrc)
       sampleImageLuminance(effectiveSrc).then((luma) => {
         if (seq === wallpaperSampleSeq)
           wallpaperLuma.value = luma
@@ -230,7 +224,7 @@ export function useTheme() {
   )
 
   const isDarkBackground = computed(() => {
-    const clean = panelState.panelConfig.cleanCanvasMode !== false
+    const clean = panelState.panelConfig.cleanCanvasMode === true
     return computeEffectiveBackgroundDark(
       clean,
       isDark.value,
@@ -241,7 +235,7 @@ export function useTheme() {
 
   const surfaceCssVars = computed(() => {
     const dark = isDark.value
-    const clean = panelState.panelConfig.cleanCanvasMode !== false
+    const clean = panelState.panelConfig.cleanCanvasMode === true
     const opacity = clampControlBgOpacity(panelState.panelConfig.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
     return computeControlSurfaceCssVars(opacity, dark, clean, isDarkBackground.value)
   })

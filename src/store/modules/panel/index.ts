@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { DEFAULT_BG_MASK_DARK, DEFAULT_BG_MASK_LIGHT, clampWallpaperMask, defaultState, defaultStatePanelConfig, getLocalState, normalizePanelConfig, removeLocalState, setLocalState } from './helper'
+import { DEFAULT_BG_MASK_DARK, DEFAULT_BG_MASK_LIGHT, clampWallpaperMask, defaultState, defaultStatePanelConfig, getLocalState, normalizePanelConfig, removeLocalState, resolveBackgroundImageSrc, setLocalState } from './helper'
 import type { PanelStateNetworkModeEnum } from '@/enums'
 import { get as getUserConfig } from '@/api/panel/userConfig'
 import type { LoginAppearance } from '@/api'
@@ -46,9 +46,9 @@ export const usePanelState = defineStore('panel', {
       if (typeof appearance.cleanCanvasMode === 'boolean')
         this.panelConfig.cleanCanvasMode = appearance.cleanCanvasMode
       if (typeof appearance.backgroundImageSrc === 'string')
-        this.panelConfig.backgroundImageSrc = appearance.backgroundImageSrc
+        this.panelConfig.backgroundImageSrc = resolveBackgroundImageSrc(appearance.backgroundImageSrc)
       if (typeof appearance.backgroundBlur === 'number' && Number.isFinite(appearance.backgroundBlur))
-        this.panelConfig.backgroundBlur = Math.max(0, Math.min(60, appearance.backgroundBlur))
+        this.panelConfig.backgroundBlur = Math.max(0, Math.min(40, appearance.backgroundBlur))
       if (typeof appearance.backgroundMaskNumber === 'number' && Number.isFinite(appearance.backgroundMaskNumber))
         this.panelConfig.backgroundMaskNumber = clampWallpaperMask(appearance.backgroundMaskNumber, DEFAULT_BG_MASK_LIGHT)
       if (typeof appearance.backgroundMaskLight === 'number' && Number.isFinite(appearance.backgroundMaskLight))

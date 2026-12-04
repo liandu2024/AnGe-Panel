@@ -288,6 +288,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-search-bar:hover {
+  background-color: var(--sp-search-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
 }
 
@@ -297,6 +298,7 @@ onBeforeUnmount(() => {
 
 @media (hover: none) {
   .sp-search-bar:hover {
+    background-color: var(--sp-search-surface-bg);
     box-shadow: none;
   }
 

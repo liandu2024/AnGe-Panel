@@ -12,7 +12,10 @@ import {
   DEFAULT_CONTROL_BG_OPACITY,
   clampControlBgOpacity,
   controlBgRgba,
+  opacityToTransparency,
+  transparencyToOpacity,
 } from '@/utils/surfaceAppearance'
+import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 import { t } from '@/locales'
 
 const authStore = useAuthStore()
@@ -26,11 +29,11 @@ const wallpaperPickerLoading = ref(false)
 const wallpaperList = ref<File.Info[]>([])
 const saving = ref(false)
 
-const controlOpacityPresets = computed(() => [
+const controlTransparencyPresets = computed(() => [
   { label: t('apps.baseSettings.opacityPreset0'), value: 0 },
   { label: t('apps.baseSettings.opacityPreset30'), value: 30 },
   { label: t('apps.baseSettings.opacityPreset50'), value: 50 },
-  { label: t('apps.baseSettings.opacityPreset75'), value: 75 },
+  { label: t('apps.baseSettings.opacityPreset65'), value: 65 },
   { label: t('apps.baseSettings.opacityPreset100'), value: 100 },
 ])
 
@@ -38,12 +41,26 @@ const currentControlOpacity = computed(() =>
   clampControlBgOpacity(panelState.panelConfig.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY),
 )
 
+// UI 展示为“背景透明度”（越大越透明：0% 实色 -> 100% 全透），底层 controlBgOpacity 保持不透明度语义以兼容历史配置
+const currentControlTransparency = computed(() => opacityToTransparency(currentControlOpacity.value))
+
 const lightControlPreviewBg = computed(() => controlBgRgba(false, currentControlOpacity.value))
 const darkControlPreviewBg = computed(() => controlBgRgba(true, currentControlOpacity.value))
 
-function handleUpdateControlOpacity(val: number) {
-  panelState.panelConfig.controlBgOpacity = clampControlBgOpacity(val, DEFAULT_CONTROL_BG_OPACITY)
+function handleUpdateControlTransparency(val: number) {
+  panelState.panelConfig.controlBgOpacity = transparencyToOpacity(val)
 }
+
+const wallpaperEnabled = computed({
+  get: () => panelState.panelConfig.cleanCanvasMode !== true,
+  set: (enabled: boolean) => {
+    panelState.panelConfig.cleanCanvasMode = !enabled
+  },
+})
+
+const effectiveWallpaperPreviewSrc = computed(() =>
+  resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc),
+)
 
 let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let suppressNextWatch = false
@@ -76,7 +93,7 @@ const maxWidthUnitOption = [
 const effectiveRadiusLabel = computed(() => {
   if (panelState.panelConfig.globalRadiusEnabled === false)
     return t('apps.baseSettings.radiusSquareLabel')
-  const val = Number(panelState.panelConfig.globalRadiusPx ?? 12)
+  const val = Number(panelState.panelConfig.globalRadiusPx ?? 16)
   return `${val}px`
 })
 
@@ -173,12 +190,12 @@ function resetPanelConfig() {
   })
 }
 
-// 从「直角 0px」重新开启全局圆角开关时，自动恢复默认 12px 避免界面无响应
+// 从「直角 0px」重新开启全局圆角开关时，自动恢复默认 16px 避免界面无响应
 watch(
   () => panelState.panelConfig.globalRadiusEnabled,
   (enabled, prev) => {
     if (enabled === true && prev === false && (!panelState.panelConfig.globalRadiusPx || panelState.panelConfig.globalRadiusPx <= 0))
-      panelState.panelConfig.globalRadiusPx = 12
+      panelState.panelConfig.globalRadiusPx = 16
   },
 )
 
@@ -270,7 +287,7 @@ onBeforeUnmount(() => {
               :disabled="panelState.panelConfig.globalRadiusEnabled === false"
               class="flex-1"
             />
-            <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.globalRadiusPx ?? 12 }}px</span>
+            <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.globalRadiusPx ?? 16 }}px</span>
           </div>
 
           <div class="sp-preset-row">
@@ -298,7 +315,7 @@ onBeforeUnmount(() => {
           <div class="sp-row-meta">
             <div class="sp-row-label flex items-center gap-2">
               <span>{{ $t('apps.baseSettings.controlBgOpacity') }}</span>
-              <span class="sp-value-chip font-mono-tabular">{{ currentControlOpacity }}%</span>
+              <span class="sp-value-chip font-mono-tabular">{{ currentControlTransparency }}%</span>
             </div>
             <div class="sp-row-hint">
               {{ $t('apps.baseSettings.controlBgOpacityHint') }}
@@ -325,24 +342,24 @@ onBeforeUnmount(() => {
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.controlBgOpacityLabel') }}</span>
             <NSlider
-              :value="currentControlOpacity"
+              :value="currentControlTransparency"
               :min="0"
               :max="100"
               :step="1"
               class="flex-1"
-              @update:value="handleUpdateControlOpacity"
+              @update:value="handleUpdateControlTransparency"
             />
-            <span class="sp-slider-val font-mono-tabular">{{ currentControlOpacity }}%</span>
+            <span class="sp-slider-val font-mono-tabular">{{ currentControlTransparency }}%</span>
           </div>
 
           <div class="sp-preset-row">
             <button
-              v-for="preset in controlOpacityPresets"
+              v-for="preset in controlTransparencyPresets"
               :key="preset.value"
               type="button"
               class="sp-preset-btn"
-              :class="{ 'is-active': currentControlOpacity === preset.value }"
-              @click="handleUpdateControlOpacity(preset.value)"
+              :class="{ 'is-active': currentControlTransparency === preset.value }"
+              @click="handleUpdateControlTransparency(preset.value)"
             >
               {{ preset.label }}
             </button>
@@ -369,10 +386,10 @@ onBeforeUnmount(() => {
             {{ $t('apps.baseSettings.cleanCanvasHint') }}
           </div>
         </div>
-        <NSwitch v-model:value="panelState.panelConfig.cleanCanvasMode" />
+        <NSwitch v-model:value="wallpaperEnabled" />
       </div>
 
-      <div v-if="!panelState.panelConfig.cleanCanvasMode" class="sp-wallpaper-block">
+      <div v-if="wallpaperEnabled" class="sp-wallpaper-block">
         <NUpload
           action="/api/file/uploadImg?fileType=wallpaper"
           :show-file-list="false"
@@ -384,7 +401,7 @@ onBeforeUnmount(() => {
           <NUploadDragger class="!p-0 overflow-hidden">
             <div
               class="sp-wallpaper-preview"
-              :style="{ backgroundImage: `url(${panelState.panelConfig.backgroundImageSrc})` }"
+              :style="{ backgroundImage: `url(${effectiveWallpaperPreviewSrc})` }"
             >
               <span class="sp-wallpaper-overlay-text">{{ $t('apps.baseSettings.uploadOrDragText') }}</span>
             </div>
@@ -407,8 +424,8 @@ onBeforeUnmount(() => {
 
         <div class="sp-slider-row mt-3">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.vague') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.backgroundBlur" :step="1" :max="20" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.backgroundBlur ?? 0 }}px</span>
+          <NSlider v-model:value="panelState.panelConfig.backgroundBlur" :step="1" :max="40" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.backgroundBlur ?? 20 }}px</span>
         </div>
 
         <div class="sp-two-col mt-2.5">
@@ -507,7 +524,7 @@ onBeforeUnmount(() => {
           <span>{{ $t('apps.baseSettings.hideTitle') }}</span>
           <NSwitch v-model:value="panelState.panelConfig.iconTextIconHideTitle" size="small" />
         </div>
-        <div v-if="!panelState.panelConfig.cleanCanvasMode" class="sp-compact-switch">
+        <div v-if="wallpaperEnabled" class="sp-compact-switch">
           <span>{{ $t('apps.baseSettings.wallpaperTextColor') }}</span>
           <div class="w-[96px]">
             <NColorPicker
@@ -563,7 +580,7 @@ onBeforeUnmount(() => {
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
           <NSlider v-model:value="panelState.panelConfig.marginX" :step="2" :max="100" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 50 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.topMargin') }}</span>
@@ -588,7 +605,7 @@ onBeforeUnmount(() => {
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>
           <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.webpageListGap') }}</span>

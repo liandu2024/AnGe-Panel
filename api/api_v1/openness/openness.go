@@ -32,15 +32,15 @@ type LoginAppearance struct {
 
 func defaultLoginAppearance() LoginAppearance {
 	return LoginAppearance{
-		CleanCanvasMode:      true,
+		CleanCanvasMode:      false,
 		BackgroundImageSrc:   "",
-		BackgroundBlur:       0,
+		BackgroundBlur:       20,
 		BackgroundMaskNumber: 0,
 		BackgroundMaskLight:  0,
 		BackgroundMaskDark:   0.5,
 		GlobalRadiusEnabled:  true,
-		GlobalRadiusPx:       12,
-		ControlBgOpacity:     50,
+		GlobalRadiusPx:       16,
+		ControlBgOpacity:     35,
 	}
 }
 
@@ -138,8 +138,8 @@ func loadLoginAppearance() LoginAppearance {
 	blur := toFloat64(panelMap["backgroundBlur"], appearance.BackgroundBlur)
 	if blur < 0 {
 		blur = 0
-	} else if blur > 60 {
-		blur = 60
+	} else if blur > 40 {
+		blur = 40
 	}
 	appearance.BackgroundBlur = blur
 

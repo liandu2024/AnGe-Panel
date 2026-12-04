@@ -1,6 +1,9 @@
 export const CONTROL_BG_LIGHT = '#FFFFFF'
 export const CONTROL_BG_DARK = '#1E2530'
-export const DEFAULT_CONTROL_BG_OPACITY = 50
+// 底层字段 controlBgOpacity 存储不透明度（0 = 全透，100 = 实色）；默认 35% 不透明 = 65% 透明度
+export const DEFAULT_CONTROL_BG_OPACITY = 35
+export const DEFAULT_CONTROL_BG_TRANSPARENCY = 100 - DEFAULT_CONTROL_BG_OPACITY
+export const HOVER_OPACITY_BOOST = 20
 
 // 动态悬停双色系统：沉稳主题深松石绿（#0F5E57，边框采用半透明柔化）与极浅暖黄（#FEF3C7）
 export const HOVER_DEEP_TEAL = '#0F5E57'
@@ -17,6 +20,14 @@ export function clampControlBgOpacity(raw: unknown, fallback = DEFAULT_CONTROL_B
   return Math.max(0, Math.min(100, Math.round(n)))
 }
 
+export function opacityToTransparency(opacityPercent: number): number {
+  return 100 - clampControlBgOpacity(opacityPercent)
+}
+
+export function transparencyToOpacity(transparencyPercent: number): number {
+  return 100 - clampControlBgOpacity(transparencyPercent, DEFAULT_CONTROL_BG_TRANSPARENCY)
+}
+
 function formatAlpha(alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha))
   if (clamped === 0 || clamped === 1)
@@ -31,6 +42,7 @@ export function controlBgRgba(isDark: boolean, opacityPercent: number): string {
 
 export interface ComputedSurfaceCssVars {
   '--sp-control-bg': string
+  '--sp-control-bg-hover': string
   '--sp-control-blur': string
   '--sp-control-border': string
   '--sp-control-ink': string
@@ -50,12 +62,14 @@ export interface ComputedSurfaceCssVars {
   '--sp-tooltip-border': string
 
   '--sp-icon-surface-bg': string
+  '--sp-icon-surface-bg-hover': string
   '--sp-icon-surface-blur': string
   '--sp-icon-surface-ink': string
   '--sp-icon-surface-ink-secondary': string
   '--sp-icon-slot-bg': string
 
   '--sp-search-surface-bg': string
+  '--sp-search-surface-bg-hover': string
   '--sp-search-surface-blur': string
   '--sp-search-surface-ink': string
   '--sp-search-surface-ink-muted': string
@@ -63,6 +77,7 @@ export interface ComputedSurfaceCssVars {
   '--sp-search-surface-subtle': string
 
   '--sp-tabs-surface-bg': string
+  '--sp-tabs-surface-bg-hover': string
   '--sp-tabs-surface-blur': string
   '--sp-tabs-surface-border': string
   '--sp-tabs-surface-ink': string
@@ -81,12 +96,13 @@ export function computeControlSurfaceCssVars(
   const opacity = clampControlBgOpacity(opacityPercent)
   const alpha = opacity / 100
   const bg = controlBgRgba(isDark, opacity)
+  const bgHover = controlBgRgba(isDark, Math.min(100, opacity + HOVER_OPACITY_BOOST))
   // 纯净画布模式为纯色背景，开启 backdrop-filter 无视觉增益却消耗大量 GPU 合成层；仅壁纸态半透明时启用模糊
   const blur = (!isCleanCanvas && opacity > 0 && opacity < 100) ? 'blur(12px)' : 'none'
 
-  // 低透明度时以底层画布明暗决定前景色；中高透明度下浅色配深字、深色(#1E2530)配浅字
+  // 高透明（低不透明度）时以底层画布明暗决定前景色；中高不透明度下浅色配深字、深色(#1E2530)配浅字
   const useLightSurfaceText = opacity < 35
-    ? (isCleanCanvas && !isDark)
+    ? !isDarkBackground
     : !isDark
 
   const ink = useLightSurfaceText ? '#111827' : '#F3F6FA'
@@ -113,7 +129,7 @@ export function computeControlSurfaceCssVars(
     tabsActiveBg = `rgba(15, 23, 42, ${formatAlpha(alpha * 0.10)})`
     tabsActiveInk = '#111827'
   }
-  else if (opacity < 35 && !isCleanCanvas) {
+  else if (opacity < 35 && !isCleanCanvas && isDarkBackground) {
     tabsActiveBg = `rgba(255, 255, 255, ${formatAlpha(alpha * 0.9)})`
     tabsActiveInk = '#FFFFFF'
   }
@@ -161,6 +177,7 @@ export function computeControlSurfaceCssVars(
 
   return {
     '--sp-control-bg': bg,
+    '--sp-control-bg-hover': bgHover,
     '--sp-control-blur': blur,
     '--sp-control-border': border,
     '--sp-control-ink': ink,
@@ -180,6 +197,7 @@ export function computeControlSurfaceCssVars(
     '--sp-tooltip-border': tooltipBorder,
 
     '--sp-icon-surface-bg': bg,
+    '--sp-icon-surface-bg-hover': bgHover,
     // 高密度滚动列表项禁用逐项 backdrop-filter，避免上百个并发 GPU RenderPass 阻塞滚动光栅化导致文字/图标延迟显现
     '--sp-icon-surface-blur': 'none',
     '--sp-icon-surface-ink': ink,
@@ -189,6 +207,7 @@ export function computeControlSurfaceCssVars(
       : (useLightSurfaceText ? 'rgba(15, 23, 42, 0.05)' : 'rgba(255, 255, 255, 0.08)'),
 
     '--sp-search-surface-bg': bg,
+    '--sp-search-surface-bg-hover': bgHover,
     '--sp-search-surface-blur': blur,
     '--sp-search-surface-ink': ink,
     '--sp-search-surface-ink-muted': inkMuted,
@@ -196,6 +215,7 @@ export function computeControlSurfaceCssVars(
     '--sp-search-surface-subtle': subtle,
 
     '--sp-tabs-surface-bg': bg,
+    '--sp-tabs-surface-bg-hover': bgHover,
     '--sp-tabs-surface-blur': blur,
     '--sp-tabs-surface-border': border,
     '--sp-tabs-surface-ink': inkSecondary,

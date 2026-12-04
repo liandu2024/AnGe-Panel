@@ -9,6 +9,7 @@ import { SvgIcon, SvgIconOnline } from '@/components/common'
 import { deletes, edit, getListWithGroups, saveSort } from '@/api/panel/itemIcon'
 import { isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, updateLocalUserInfo } from '@/utils/cmn'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
+import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 import { PanelPanelConfigStyleEnum } from '@/enums'
 import { VisitMode } from '@/enums/auth'
 import { router } from '@/router'
@@ -77,7 +78,8 @@ let loadSeq = 0
 let resizeRafId: number | null = null
 
 const isLoggedIn = computed(() => authStore.visitMode === VisitMode.VISIT_MODE_LOGIN)
-const isCleanMode = computed(() => panelState.panelConfig.cleanCanvasMode !== false)
+const isCleanMode = computed(() => panelState.panelConfig.cleanCanvasMode === true)
+const effectiveBackgroundSrc = computed(() => resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc))
 const isSearching = computed(() => currentSearchKeyword.value.trim() !== '' && Boolean(panelState.panelConfig.searchBoxSearchIcon))
 const dragGroupName = computed(() => `panel-items-${currentGroupType.value}`)
 const safeFooterHtml = computed(() => sanitizeFooterHtml(panelState.panelConfig.footerHtml || ''))
@@ -195,7 +197,7 @@ function handleItemTouchEnd(e: TouchEvent) {
 const mainContainerStyle = computed(() => {
   const mt = Number(panelState.panelConfig.marginTop ?? 30)
   const mb = Number(panelState.panelConfig.marginBottom ?? 30)
-  const mx = Number(panelState.panelConfig.marginX ?? 30)
+  const mx = Number(panelState.panelConfig.marginX ?? 50)
   const maxWidth = (panelState.panelConfig.maxWidth ?? 1200) + (panelState.panelConfig.maxWidthUnit || 'px')
 
   if (isMobile.value) {
@@ -1124,7 +1126,7 @@ function getGroupDotTop(groupId?: number) {
 }
 
 function getGroupSectionStyle(_group: ItemGroup, groupIndex: number) {
-  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 30) : (panelState.panelConfig.groupToGroupGapPx ?? 30)}px`
+  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 30) : (panelState.panelConfig.groupToGroupGapPx ?? 40)}px`
   return { marginTop }
 }
 
@@ -1191,8 +1193,8 @@ onUnmounted(() => {
       <div
         class="sp-wallpaper-layer"
         :style="{
-          filter: `blur(${panelState.panelConfig.backgroundBlur || 0}px)`,
-          backgroundImage: `url(${panelState.panelConfig.backgroundImageSrc})`,
+          filter: `blur(${panelState.panelConfig.backgroundBlur ?? 20}px)`,
+          backgroundImage: `url(${effectiveBackgroundSrc})`,
         }"
       />
       <div class="sp-wallpaper-mask" />
@@ -1779,11 +1781,11 @@ onUnmounted(() => {
 
 .sp-wallpaper-layer {
   position: absolute;
-  inset: 0;
+  inset: -80px;
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center;
-  transform: scale(1.04) translateZ(0);
+  transform: translateZ(0);
   will-change: transform;
   contain: strict;
   pointer-events: none;
@@ -1936,6 +1938,7 @@ onUnmounted(() => {
 }
 
 .sp-top-search-btn:hover {
+  background-color: var(--sp-search-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -1963,6 +1966,7 @@ onUnmounted(() => {
 }
 
 .sp-top-tool-group:hover {
+  background-color: var(--sp-search-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
 }
 
@@ -2010,6 +2014,7 @@ onUnmounted(() => {
 }
 
 .sp-mode-switcher:hover {
+  background-color: var(--sp-tabs-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
 }
 
@@ -2207,10 +2212,13 @@ onUnmounted(() => {
   gap: 6px;
   font-size: 13px;
   cursor: pointer;
-  transition: box-shadow var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+  transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-empty-add-card:hover {
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -2228,10 +2236,13 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: box-shadow var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+  transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-empty-add-tile:hover {
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -2277,6 +2288,7 @@ onUnmounted(() => {
 
 .sp-webpage-row:hover {
   z-index: 2;
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -2366,10 +2378,13 @@ onUnmounted(() => {
   gap: 6px;
   font-size: 13px;
   cursor: pointer;
-  transition: box-shadow var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+  transition: box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-empty-add-row:hover {
+  background-color: var(--sp-icon-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -2514,6 +2529,7 @@ onUnmounted(() => {
 }
 
 .sp-backtop-btn:hover {
+  background-color: var(--sp-search-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
   color: var(--sp-hover-text-on-surface);
 }
@@ -2521,14 +2537,26 @@ onUnmounted(() => {
 @media (hover: none) {
   .sp-top-search-btn:hover,
   .sp-top-tool-group:hover,
-  .sp-mode-switcher:hover,
-  .sp-group-add-btn:hover,
+  .sp-backtop-btn:hover {
+    background-color: var(--sp-search-surface-bg);
+    box-shadow: none;
+  }
+
+  .sp-mode-switcher:hover {
+    background-color: var(--sp-tabs-surface-bg);
+    box-shadow: none;
+  }
+
   .sp-empty-add-card:hover,
   .sp-empty-add-tile:hover,
   .sp-empty-add-row:hover,
-  .sp-webpage-row:hover,
-  .sp-row-action-btn:hover,
-  .sp-backtop-btn:hover {
+  .sp-webpage-row:hover {
+    background-color: var(--sp-icon-surface-bg);
+    box-shadow: none;
+  }
+
+  .sp-group-add-btn:hover,
+  .sp-row-action-btn:hover {
     box-shadow: none;
   }
 }

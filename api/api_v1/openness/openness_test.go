@@ -67,8 +67,10 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 		t.Fatalf("unmarshal failed: %v", err)
 	}
 	if respEmpty.Code != 0 ||
-		!respEmpty.Data.LoginAppearance.CleanCanvasMode ||
-		respEmpty.Data.LoginAppearance.GlobalRadiusPx != 12 ||
+		respEmpty.Data.LoginAppearance.CleanCanvasMode != false ||
+		respEmpty.Data.LoginAppearance.BackgroundBlur != 20 ||
+		respEmpty.Data.LoginAppearance.GlobalRadiusPx != 16 ||
+		respEmpty.Data.LoginAppearance.ControlBgOpacity != 35 ||
 		respEmpty.Data.LoginAppearance.BackgroundMaskLight != 0 ||
 		respEmpty.Data.LoginAppearance.BackgroundMaskDark != 0.5 {
 		t.Fatalf("unexpected default loginAppearance: %+v", respEmpty.Data.LoginAppearance)
@@ -160,7 +162,7 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 	if gotUnsafe.BackgroundImageSrc != "" {
 		t.Fatalf("expected unsafe backgroundImageSrc stripped, got %q", gotUnsafe.BackgroundImageSrc)
 	}
-	if gotUnsafe.BackgroundBlur != 60 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 24 || gotUnsafe.ControlBgOpacity != 100 {
+	if gotUnsafe.BackgroundBlur != 40 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 24 || gotUnsafe.ControlBgOpacity != 100 {
 		t.Fatalf("expected clamped appearance values, got %+v", gotUnsafe)
 	}
 }

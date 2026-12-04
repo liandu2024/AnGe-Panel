@@ -27,18 +27,25 @@ export function resolveThemeWallpaperMask(
 // Default footer is empty (no branding) unless user sets it.
 const defaultFooterHtml = ''
 
+export function resolveBackgroundImageSrc(raw?: string | null): string {
+  const trimmed = (raw || '').trim()
+  if (!trimmed || trimmed.startsWith('/assets/defaultBackground'))
+    return defaultBackground
+  return trimmed
+}
+
 export function defaultStatePanelConfig(): Panel.panelConfig {
   return {
     backgroundImageSrc: defaultBackground,
-    backgroundBlur: 0,
+    backgroundBlur: 20,
     backgroundMaskNumber: DEFAULT_BG_MASK_LIGHT,
     backgroundMaskLight: DEFAULT_BG_MASK_LIGHT,
     backgroundMaskDark: DEFAULT_BG_MASK_DARK,
-    cleanCanvasMode: true,
+    cleanCanvasMode: false,
     globalRadiusEnabled: true,
-    globalRadiusPx: 12,
+    globalRadiusPx: 16,
     controlBgOpacity: DEFAULT_CONTROL_BG_OPACITY,
-    iconStyle: PanelPanelConfigStyleEnum.info,
+    iconStyle: PanelPanelConfigStyleEnum.icon,
     iconTextColor: '#ffffff',
     iconTextInfoHideDescription: false,
     iconTextIconHideTitle: false,
@@ -54,7 +61,7 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     spacingVersion: 2,
     maxWidth: 1200,
     maxWidthUnit: 'px',
-    marginX: 30,
+    marginX: 50,
     paddingTop: 0,
     paddingBottom: 0,
     footerHtml: defaultFooterHtml,
@@ -66,7 +73,7 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     // Spacing (px)
     searchToBelowGapPx: 30,
     tabsToFirstGroupGapPx: 30,
-    groupToGroupGapPx: 30,
+    groupToGroupGapPx: 40,
     webpageListGapPx: 10,
   }
 }
@@ -84,9 +91,12 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   if (typeof merged.globalRadiusEnabled !== 'boolean')
     merged.globalRadiusEnabled = true
   const rawRadius = Number(merged.globalRadiusPx)
-  merged.globalRadiusPx = Number.isFinite(rawRadius) ? Math.max(0, Math.min(24, Math.round(rawRadius))) : 12
+  merged.globalRadiusPx = Number.isFinite(rawRadius) ? Math.max(0, Math.min(24, Math.round(rawRadius))) : 16
   if (typeof merged.cleanCanvasMode !== 'boolean')
-    merged.cleanCanvasMode = true
+    merged.cleanCanvasMode = false
+  merged.backgroundImageSrc = resolveBackgroundImageSrc(merged.backgroundImageSrc)
+  const rawBlur = Number(merged.backgroundBlur)
+  merged.backgroundBlur = Number.isFinite(rawBlur) ? Math.max(0, Math.min(40, Math.round(rawBlur))) : 20
   merged.backgroundMaskLight = clampWallpaperMask(config?.backgroundMaskLight, DEFAULT_BG_MASK_LIGHT)
   merged.backgroundMaskDark = clampWallpaperMask(config?.backgroundMaskDark, DEFAULT_BG_MASK_DARK)
   merged.controlBgOpacity = clampControlBgOpacity(config?.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
@@ -106,8 +116,8 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.paddingTop = 0
   merged.paddingBottom = 0
   merged.marginX = (isLegacySpacing && (config?.marginX === undefined || config?.marginX === 8))
-    ? 30
-    : clampSpacing(merged.marginX, 30, 0, 100)
+    ? 50
+    : clampSpacing(merged.marginX, 50, 0, 100)
   merged.searchToBelowGapPx = (isLegacySpacing && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 24))
     ? 30
     : clampSpacing(merged.searchToBelowGapPx, 30, 0, 120)
@@ -115,8 +125,8 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
     ? 30
     : clampSpacing(merged.tabsToFirstGroupGapPx, 30, 0, 120)
   merged.groupToGroupGapPx = (isLegacySpacing && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 32))
-    ? 30
-    : clampSpacing(merged.groupToGroupGapPx, 30, 0, 120)
+    ? 40
+    : clampSpacing(merged.groupToGroupGapPx, 40, 0, 120)
   merged.webpageListGapPx = (isLegacySpacing && (config?.webpageListGapPx === undefined || config?.webpageListGapPx === 8))
     ? 10
     : clampSpacing(merged.webpageListGapPx, 10, 0, 28)
