@@ -16,6 +16,7 @@ type ItemIcon struct {
 	ExtraLinksJson  string                    `gorm:"type:text" json:"-"`
 	ExtraLinks      []datatype.ItemExtraLink  `gorm:"-" json:"extraLinks"`
 	Description     string                    `gorm:"type:varchar(1000)" json:"description"`
+	Note            string                    `gorm:"type:text" json:"note"`
 	OpenMethod      int                       `gorm:"type:tinyint(1)" json:"openMethod"`
 	Sort            int                       `gorm:"type:int(11)" json:"sort"`
 	Pinned          bool                      `gorm:"type:tinyint(1);default:0" json:"pinned"`

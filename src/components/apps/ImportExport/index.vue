@@ -134,6 +134,7 @@ async function importIcons(): Promise<string | null> {
             lanUrl: iconElement.lanUrl,
             extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : undefined,
             description: iconElement.description,
+            note: iconElement.note || '',
             openMethod: iconElement.openMethod,
             pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
             itemIconGroupId: groupId,
@@ -195,6 +196,7 @@ async function exportIcons(): Promise<IconGroup[]> {
           lanUrl: iconElement.lanUrl || '',
           extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : [],
           description: iconElement.description || '',
+          note: iconElement.note || '',
           openMethod: iconElement.openMethod || 1,
           pinned: !!iconElement.pinned,
         })

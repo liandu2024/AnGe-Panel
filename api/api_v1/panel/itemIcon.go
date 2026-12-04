@@ -32,6 +32,7 @@ type ItemIcon struct {
 const (
 	maxBatchAddIcons       = 100
 	maxIconConfigJSONBytes = 64*1024 - 1
+	maxItemNoteRunes       = 4000
 )
 
 var (
@@ -175,6 +176,7 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 	req.Title = truncateRunes(strings.TrimSpace(req.Title), 200)
 	req.Url = strings.TrimSpace(req.Url)
 	req.LanUrl = strings.TrimSpace(req.LanUrl)
+	req.Note = truncateRunes(req.Note, maxItemNoteRunes)
 	req.Icon.NormalizeForSave()
 
 	if !isSafeNavigationURL(req.Url) || !isSafeNavigationURL(req.LanUrl) {
@@ -232,7 +234,7 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 			return
 		}
 
-		updateField := []string{"IconJson", "Title", "Url", "LanUrl", "ExtraLinksJson", "Description", "OpenMethod", "ItemIconGroupId", "Pinned"}
+		updateField := []string{"IconJson", "Title", "Url", "LanUrl", "ExtraLinksJson", "Description", "Note", "OpenMethod", "ItemIconGroupId", "Pinned"}
 		if req.Sort != 0 {
 			updateField = append(updateField, "Sort")
 		}
@@ -301,6 +303,7 @@ func (a *ItemIcon) AddMultiple(c *gin.Context) {
 		req[i].ID = 0
 		req[i].UserId = userInfo.ID
 		req[i].Title = truncateRunes(strings.TrimSpace(req[i].Title), 200)
+		req[i].Note = truncateRunes(req[i].Note, maxItemNoteRunes)
 		req[i].Icon.NormalizeForSave()
 		if j, err := json.Marshal(req[i].Icon); err == nil {
 			if len(j) > maxIconConfigJSONBytes {

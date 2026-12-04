@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { VueDraggable } from 'vue-draggable-plus'
+import type { DropdownOption } from 'naive-ui'
 import { NBackTop, NDropdown, NEllipsis, NModal, NSkeleton, NSpin, useDialog, useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from './components/AppIcon/index.vue'
@@ -466,6 +467,69 @@ async function getList() {
   }
 }
 
+let isMovingItem = false
+
+async function handleMoveItemToGroup(item: Panel.ItemInfo, targetGroupId: number) {
+  const itemId = item.id as number
+  const sourceGroupId = item.itemIconGroupId as number
+  if (!itemId || !targetGroupId || sourceGroupId === targetGroupId || isMovingItem)
+    return
+
+  const sourceGroup = items.value.find(g => (g.id as number) === sourceGroupId)
+  const targetGroup = items.value.find(g => (g.id as number) === targetGroupId)
+  if (!sourceGroup?.items || !targetGroup)
+    return
+
+  const srcIdx = sourceGroup.items.findIndex(it => (it.id as number) === itemId)
+  if (srcIdx < 0)
+    return
+
+  isMovingItem = true
+  const prevSourceItems = [...sourceGroup.items]
+  const prevTargetItems = [...(targetGroup.items || [])]
+  const movedItem = sourceGroup.items[srcIdx]
+  const prevGroupId = movedItem.itemIconGroupId
+
+  try {
+    sourceGroup.items.splice(srcIdx, 1)
+    if (!targetGroup.items)
+      targetGroup.items = []
+    movedItem.itemIconGroupId = targetGroupId
+    if (currentGroupType.value === 'webpage') {
+      targetGroup.items.unshift(movedItem)
+      sortWebpageItemsInGroup(targetGroup)
+    }
+    else {
+      targetGroup.items.push(movedItem)
+    }
+
+    const okTarget = await persistGroupSort(targetGroup)
+    if (!okTarget) {
+      movedItem.itemIconGroupId = prevGroupId
+      sourceGroup.items = prevSourceItems
+      targetGroup.items = prevTargetItems
+      refreshFilteredView()
+      return
+    }
+    if (sourceGroup.items.length > 0)
+      await persistGroupSort(sourceGroup)
+
+    refreshFilteredView()
+    nextTick(() => recalcCatalogDots())
+    ms.success(t('panelHome.movedToGroup', { name: targetGroup.title || '' }))
+  }
+  catch {
+    movedItem.itemIconGroupId = prevGroupId
+    sourceGroup.items = prevSourceItems
+    targetGroup.items = prevTargetItems
+    refreshFilteredView()
+    ms.error(t('common.saveFail'))
+  }
+  finally {
+    isMovingItem = false
+  }
+}
+
 function handleRightMenuSelect(key: string | number) {
   dropdownShow.value = false
   const selected = currentRightSelectItem.value
@@ -481,6 +545,13 @@ function handleRightMenuSelect(key: string | number) {
       else
         ms.error(t('common.unsafeUrlBlocked'))
     }
+    return
+  }
+
+  if (keyStr.startsWith('move:')) {
+    const targetGroupId = Number(keyStr.slice(5))
+    if (targetGroupId > 0)
+      handleMoveItemToGroup(selected, targetGroupId)
     return
   }
 
@@ -731,7 +802,8 @@ function refreshFilteredView() {
       const matched = group.items?.filter(item =>
         item.title.toLowerCase().includes(keyword)
         || item.url.toLowerCase().includes(keyword)
-        || (item.description || '').toLowerCase().includes(keyword),
+        || (item.description || '').toLowerCase().includes(keyword)
+        || (item.note || '').toLowerCase().includes(keyword),
       )
       if (matched && matched.length > 0)
         filtered.push({ ...group, items: matched, hoverStatus: false })
@@ -854,8 +926,8 @@ async function handleDragEnd(evt: any) {
   }
 }
 
-const dropdownMenuOptions = computed(() => {
-  const options: Array<{ label?: () => ReturnType<typeof h>; key: string; type?: 'divider' }> = []
+const dropdownMenuOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = []
   const selected = currentRightSelectItem.value
 
   const renderIconLabel = (label: string, iconName: string, danger = false) =>
@@ -868,6 +940,19 @@ const dropdownMenuOptions = computed(() => {
       [
         h(SvgIcon, { icon: iconName, style: 'font-size: 15px; opacity: 0.78;' }),
         h('span', null, label),
+      ],
+    )
+
+  const renderGroupMoveOption = (title: string) =>
+    h(
+      'div',
+      {
+        class: 'sp-menu-group-row',
+        title,
+      },
+      [
+        h(SvgIcon, { icon: 'lucide:folder', style: 'font-size: 14px; opacity: 0.76; flex-shrink: 0;' }),
+        h('span', { class: 'sp-menu-group-text' }, title),
       ],
     )
 
@@ -909,7 +994,25 @@ const dropdownMenuOptions = computed(() => {
   if (isLoggedIn.value) {
     if (links.length > 0)
       options.push({ type: 'divider', key: 'div-actions' })
+
+    const otherGroups = items.value.filter(g => g.id && (g.id as number) !== (selected?.itemIconGroupId as number))
+    const moveChildren: DropdownOption[] = otherGroups.length > 0
+      ? otherGroups.map(g => ({
+        key: `move:${g.id}`,
+        label: () => renderGroupMoveOption(g.title || ''),
+      }))
+      : [{
+          key: 'move-empty',
+          label: t('panelHome.noOtherGroup'),
+          disabled: true,
+        }]
+
     options.push(
+      {
+        label: () => renderIconLabel(t('panelHome.moveTo'), 'lucide:folder-input'),
+        key: 'move-to',
+        children: moveChildren,
+      },
       { label: () => renderIconLabel(t('common.edit'), 'basil:edit-solid'), key: 'edit' },
       { label: () => renderIconLabel(t('common.delete'), 'material-symbols:delete', true), key: 'delete' },
     )
@@ -917,6 +1020,12 @@ const dropdownMenuOptions = computed(() => {
 
   return options
 })
+
+function getDropdownMenuProps(option: DropdownOption | undefined) {
+  if (option?.key === 'move-to')
+    return { class: 'sp-move-submenu' }
+  return {}
+}
 
 function itemFrontEndSearch(keyword?: string) {
   currentSearchKeyword.value = keyword ?? ''
@@ -1580,6 +1689,7 @@ onUnmounted(() => {
       :x="dropdownMenuX"
       :y="dropdownMenuY"
       :options="dropdownMenuOptions"
+      :menu-props="getDropdownMenuProps"
       :show="dropdownShow"
       :on-clickoutside="onClickoutside"
       @select="handleRightMenuSelect"
@@ -2542,6 +2652,27 @@ onUnmounted(() => {
 :global(.sp-menu-copy-btn:hover) {
   background-color: var(--sp-subtle);
   color: var(--sp-ink);
+}
+
+:global(.sp-menu-group-row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 132px;
+  max-width: 210px;
+}
+
+:global(.sp-menu-group-text) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(.sp-move-submenu) {
+  max-height: min(62vh, 360px);
+  overflow-y: auto;
 }
 
 /* 滚动条统一视觉（标准 scrollbar-color 优先，旧版 WebKit 回退隔离至 @supports 避免冲突） */

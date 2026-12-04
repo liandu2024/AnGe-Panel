@@ -36,6 +36,7 @@ export interface Icon {
   lanUrl: string
   extraLinks?: Panel.ItemExtraLink[]
   description: string
+  note?: string
   openMethod: number
   pinned?: boolean
 }

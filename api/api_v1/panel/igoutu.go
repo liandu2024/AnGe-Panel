@@ -57,15 +57,24 @@ type igoutuPreviewEntry struct {
 
 // igoutuPreviewCache 真 LRU 缓存（container/list + map）
 type igoutuPreviewCache struct {
-	mu      sync.Mutex
-	order   *list.List
-	entries map[string]*list.Element
+	mu         sync.Mutex
+	maxEntries int
+	order      *list.List
+	entries    map[string]*list.Element
 }
 
 func newIgoutuPreviewCache() *igoutuPreviewCache {
+	return newPreviewCache(igoutuPreviewCacheMax)
+}
+
+func newPreviewCache(maxEntries int) *igoutuPreviewCache {
+	if maxEntries <= 0 {
+		maxEntries = igoutuPreviewCacheMax
+	}
 	return &igoutuPreviewCache{
-		order:   list.New(),
-		entries: make(map[string]*list.Element),
+		maxEntries: maxEntries,
+		order:      list.New(),
+		entries:    make(map[string]*list.Element),
 	}
 }
 
@@ -109,7 +118,11 @@ func (c *igoutuPreviewCache) set(id string, data []byte, now time.Time) {
 		return
 	}
 
-	for len(c.entries) >= igoutuPreviewCacheMax {
+	maxEntries := c.maxEntries
+	if maxEntries <= 0 {
+		maxEntries = igoutuPreviewCacheMax
+	}
+	for len(c.entries) >= maxEntries {
 		back := c.order.Back()
 		if back == nil {
 			break

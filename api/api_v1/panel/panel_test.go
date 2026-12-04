@@ -2,7 +2,9 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +15,10 @@ import (
 	"sun-panel/lib/iniConfig"
 	"sun-panel/models"
 	"sun-panel/models/datatype"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
@@ -922,5 +927,553 @@ func TestItemIconSaveLargeLegacyAndCleanUnusedFields(t *testing.T) {
 	})
 	if code == 0 || !strings.Contains(msg, "too large") {
 		t.Fatalf("expected >64KB icon rejected, code=%d msg=%q", code, msg)
+	}
+}
+
+func TestIconifySearchBatchPrefetchAndPreviewCache(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "u_iconify_batch", Name: "UIconifyBatch", Status: 1, Role: 2}
+	db.Create(&u1)
+
+	var jsonCalls int32
+	var svgCalls int32
+
+	ic := &IconifyIcon{
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/search":
+					body := `{"icons":["thesvg:skywork","thesvg:jimeng","thesvg-color:skywork"],"total":3,"collections":{"thesvg":{"name":"theSVG","palette":false},"thesvg-color":{"name":"theSVG Color","palette":true}}}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				case "/thesvg.json":
+					atomic.AddInt32(&jsonCalls, 1)
+					if got := req.URL.Query().Get("icons"); got != "skywork,jimeng" {
+						t.Errorf("unexpected thesvg batch icons query: %q", got)
+					}
+					body := `{"prefix":"thesvg","width":24,"height":24,"icons":{"skywork":{"body":"<path fill=\"currentColor\" d=\"M1 1h22v22H1z\"/>"},"jimeng":{"body":"<circle cx=\"12\" cy=\"12\" r=\"10\" fill=\"currentColor\"/>"}}}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				case "/thesvg-color.json":
+					atomic.AddInt32(&jsonCalls, 1)
+					body := `{"prefix":"thesvg-color","width":24,"height":24,"icons":{"skywork":{"body":"<path fill=\"#4d5eff\" d=\"M1 1h22v22H1z\"/>"}}}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				default:
+					if strings.HasSuffix(req.URL.Path, ".svg") {
+						atomic.AddInt32(&svgCalls, 1)
+					}
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+			}),
+		},
+	}
+
+	r := newTestRouterWithUser(u1)
+	r.GET("/search", ic.Search)
+	r.GET("/preview/:prefix/:name", ic.Preview)
+	r.POST("/download", ic.Download)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/search?q=skywork", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("search status=%d body=%s", w.Code, w.Body.String())
+	}
+	if got := atomic.LoadInt32(&jsonCalls); got != 2 {
+		t.Fatalf("expected 2 batch JSON calls (grouped by prefix), got %d", got)
+	}
+	if got := atomic.LoadInt32(&svgCalls); got != 0 {
+		t.Fatalf("expected 0 .svg upstream calls, got %d", got)
+	}
+
+	// 随后所有 Preview 应直接命中预热缓存，不产生新的上游请求
+	targets := []struct {
+		path    string
+		contain string
+	}{
+		{"/preview/thesvg/skywork", `fill="currentColor"`},
+		{"/preview/thesvg/jimeng", `<circle cx="12"`},
+		{"/preview/thesvg-color/skywork", `fill="#4d5eff"`},
+	}
+	for _, tc := range targets {
+		wp := httptest.NewRecorder()
+		r.ServeHTTP(wp, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if wp.Code != http.StatusOK || !strings.Contains(wp.Body.String(), tc.contain) {
+			t.Fatalf("preview %s failed: status=%d body=%s", tc.path, wp.Code, wp.Body.String())
+		}
+	}
+
+	// Download 也应直接命中缓存并按彩色/单色落盘
+	wd := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/download", strings.NewReader(`{"prefix":"thesvg-color","name":"skywork","collection":"theSVG Color"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wd, req)
+	if wd.Code != http.StatusOK || !strings.Contains(wd.Body.String(), "iconify--thesvg-color--skywork.svg") {
+		t.Fatalf("download failed: status=%d body=%s", wd.Code, wd.Body.String())
+	}
+
+	if got := atomic.LoadInt32(&jsonCalls); got != 2 {
+		t.Fatalf("expected cache reuse without extra JSON calls, got %d", got)
+	}
+	if got := atomic.LoadInt32(&svgCalls); got != 0 {
+		t.Fatalf("expected 0 .svg calls after cache hit, got %d", got)
+	}
+}
+
+func TestBuildIconifySVGTransformsAliasesAndSafety(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	i := func(v int) *int { return &v }
+	b := func(v bool) *bool { return &v }
+
+	set := &iconifyIconSetJSON{
+		Prefix: "logos",
+		Width:  f(256),
+		Height: f(256),
+		Icons: map[string]iconifyJSONIcon{
+			"google-workspace": {
+				Body:   `<path fill="#4285f4" d="M0 0h512v66H0z"/>`,
+				Width:  f(512),
+				Height: f(66),
+			},
+			"copilot": {
+				Body:   `<path d="M0 0h256v208H0z"/>`,
+				Height: f(208),
+			},
+			"evil": {
+				Body: `<script>alert(1)</script><path d="M0 0h10v10z"/>`,
+			},
+			"evil-entity": {
+				Body: `<a xlink:href="&#x6a;avascript:alert(1)"><path d="M0 0h10v10z"/></a>`,
+			},
+			"evil-escape": {
+				Body: `<path d="M0 0h10v10z"/></svg><script>alert(1)</script><svg>`,
+			},
+			"evil-ext-url": {
+				Body: `<path fill="url(https://evil.example/a.svg#x)" d="M0 0h10v10z"/>`,
+			},
+			"evil-huge": {
+				Body:  `<path d="M0 0h10v10z"/>`,
+				Width: f(1e308),
+			},
+			"safe-grad": {
+				Body: `<defs><linearGradient id="g1"><stop offset="0%" stop-color="#4d5eff"/><stop offset="100%" stop-color="#00ffce"/></linearGradient></defs><path fill="url(#g1)" d="M0 0h24v24H0z"/>`,
+			},
+		},
+		Aliases: map[string]iconifyJSONAlias{
+			"copilot-rot": {
+				Parent: "copilot",
+				Rotate: i(1),
+				HFlip:  b(true),
+			},
+			"loop-a": {Parent: "loop-b"},
+			"loop-b": {Parent: "loop-a"},
+		},
+		NotFound: []string{"missing-icon"},
+	}
+
+	// 1. 非正方形图标宽高比例计算应与官方一致
+	wsSVG, err := buildIconifySVG(set, "google-workspace")
+	if err != nil {
+		t.Fatalf("build google-workspace failed: %v", err)
+	}
+	if !strings.Contains(string(wsSVG), `width="744.73" height="96" viewBox="0 0 512 66"`) {
+		t.Fatalf("unexpected google-workspace svg: %s", string(wsSVG))
+	}
+
+	// 2. Alias 继承 + 旋转 90° + 水平翻转应交换 viewBox 宽高
+	rotSVG, err := buildIconifySVG(set, "copilot-rot")
+	if err != nil {
+		t.Fatalf("build copilot-rot failed: %v", err)
+	}
+	rotStr := string(rotSVG)
+	if !strings.Contains(rotStr, `width="78" height="96" viewBox="0 0 208 256"`) ||
+		!strings.Contains(rotStr, `transform="translate(208 0) rotate(90) translate(256 0) scale(-1 1)"`) {
+		t.Fatalf("unexpected rotated alias svg: %s", rotStr)
+	}
+
+	// 3. 循环 alias 不能死循环
+	if _, err := buildIconifySVG(set, "loop-a"); !errors.Is(err, errIconifyJSONUnavailable) {
+		t.Fatalf("expected errIconifyJSONUnavailable for cyclic alias, got %v", err)
+	}
+
+	// 4. not_found 返回 errIconifyNotFound
+	if _, err := buildIconifySVG(set, "missing-icon"); !errors.Is(err, errIconifyNotFound) {
+		t.Fatalf("expected errIconifyNotFound, got %v", err)
+	}
+
+	// 5. 恶意脚本、XML 实体混淆、结构逃逸、外部 URL 均必须被拒绝
+	for _, badName := range []string{"evil", "evil-entity", "evil-escape", "evil-ext-url"} {
+		if _, err := buildIconifySVG(set, badName); !errors.Is(err, errIconifyUnsafeSVG) {
+			t.Fatalf("expected errIconifyUnsafeSVG for %s, got %v", badName, err)
+		}
+	}
+
+	// 6. 超大坐标应被拒绝
+	if _, err := buildIconifySVG(set, "evil-huge"); !errors.Is(err, errIconifyJSONUnavailable) {
+		t.Fatalf("expected errIconifyJSONUnavailable for huge width, got %v", err)
+	}
+
+	// 7. 合法页内渐变 url(#g1) 应放行
+	if gradSVG, err := buildIconifySVG(set, "safe-grad"); err != nil || !strings.Contains(string(gradSVG), `fill="url(#g1)"`) {
+		t.Fatalf("expected safe gradient SVG allowed, err=%v svg=%s", err, string(gradSVG))
+	}
+
+	// 8. 非 xml 的 Processing Instruction（如 xml-stylesheet）必须被拒绝
+	xslSVG := []byte(`<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="https://evil.example/x.xsl"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>`)
+	if isSafeIconifySVG(xslSVG) {
+		t.Fatalf("expected xml-stylesheet processing instruction SVG to be rejected")
+	}
+}
+
+func TestIconifyRateLimit429CooldownAndRetryAfter(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "u_iconify_429", Name: "UIconify429", Status: 1, Role: 2}
+	db.Create(&u1)
+
+	// 子场景 1：上游返回 429 (Retry-After: 30) 时不重试，触发实例级冷却，后续不同图标在冷却期内直接快速 503 且 0 上游调用
+	var upstreamCalls int32
+	var svgFallbackCalls int32
+
+	ic := &IconifyIcon{
+		maxAttempts: 2,
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				atomic.AddInt32(&upstreamCalls, 1)
+				if strings.HasSuffix(req.URL.Path, ".svg") {
+					atomic.AddInt32(&svgFallbackCalls, 1)
+				}
+				return &http.Response{
+					StatusCode: http.StatusTooManyRequests,
+					Header: http.Header{
+						"Content-Type": []string{"text/plain"},
+						"Retry-After":  []string{"30"},
+					},
+					Body: io.NopCloser(strings.NewReader("error code: 1015")),
+				}, nil
+			}),
+		},
+	}
+
+	r := newTestRouterWithUser(u1)
+	r.GET("/preview/:prefix/:name", ic.Preview)
+
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/preview/thesvg/skywork", nil))
+	if w1.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on upstream 429, got %d (%s)", w1.Code, w1.Body.String())
+	}
+	if w1.Header().Get("Cache-Control") != "no-store" || w1.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected no-store and Retry-After headers, got cache=%q retry=%q", w1.Header().Get("Cache-Control"), w1.Header().Get("Retry-After"))
+	}
+
+	// 冷却期内请求其它图标，应直接快速 503，不再打上游形成 48 并发二次风暴
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/preview/mdi/home", nil))
+	if w2.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 during cooldown for second icon, got %d", w2.Code)
+	}
+	if got := atomic.LoadInt32(&upstreamCalls); got != 1 {
+		t.Fatalf("expected exactly 1 upstream call across cooldown window, got %d", got)
+	}
+	if got := atomic.LoadInt32(&svgFallbackCalls); got != 0 {
+		t.Fatalf("expected 0 .svg fallback calls after .json 429, got %d", got)
+	}
+
+	// 子场景 2：极短 Retry-After=1 时允许退避重试一次并恢复成功
+	var retryCalls int32
+	icRetry := &IconifyIcon{
+		maxAttempts: 2,
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				n := atomic.AddInt32(&retryCalls, 1)
+				if n == 1 {
+					return &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{"Retry-After": []string{"1"}},
+						Body:       io.NopCloser(strings.NewReader("busy")),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"prefix":"thesvg","width":24,"height":24,"icons":{"skywork":{"body":"<path fill=\"currentColor\" d=\"M1 1h22v22H1z\"/>"}}}`)),
+				}, nil
+			}),
+		},
+	}
+	rRetry := newTestRouterWithUser(u1)
+	rRetry.GET("/preview/:prefix/:name", icRetry.Preview)
+
+	wr := httptest.NewRecorder()
+	rRetry.ServeHTTP(wr, httptest.NewRequest(http.MethodGet, "/preview/thesvg/skywork", nil))
+	if wr.Code != http.StatusOK || atomic.LoadInt32(&retryCalls) != 2 {
+		t.Fatalf("expected short Retry-After retry to succeed in 2 calls, status=%d calls=%d", wr.Code, atomic.LoadInt32(&retryCalls))
+	}
+}
+
+func TestIconifySingleflightLeaderCancelDoesNotPolluteFollower(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "u_iconify_cancel", Name: "UIconifyCancel", Status: 1, Role: 2}
+	db.Create(&u1)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls int32
+
+	ic := &IconifyIcon{
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if atomic.AddInt32(&calls, 1) == 1 {
+					close(started)
+				}
+				<-release
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"prefix":"thesvg","width":24,"height":24,"icons":{"skywork":{"body":"<path fill=\"#4d5eff\" d=\"M1 1h22v22H1z\"/>"}}}`)),
+				}, nil
+			}),
+		},
+	}
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderErrCh := make(chan error, 1)
+	go func() {
+		_, err := ic.fetchSVG(leaderCtx, "thesvg", "skywork")
+		leaderErrCh <- err
+	}()
+
+	<-started
+
+	followerResCh := make(chan struct {
+		data []byte
+		err  error
+	}, 1)
+	go func() {
+		data, err := ic.fetchSVG(context.Background(), "thesvg", "skywork")
+		followerResCh <- struct {
+			data []byte
+			err  error
+		}{data: data, err: err}
+	}()
+
+	// 等待 follower 进入等待后主动取消 leader
+	time.Sleep(20 * time.Millisecond)
+	cancelLeader()
+
+	if err := <-leaderErrCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected leader to get context.Canceled, got %v", err)
+	}
+
+	close(release)
+	res := <-followerResCh
+	if res.err != nil || !strings.Contains(string(res.data), "#4d5eff") {
+		t.Fatalf("follower should succeed despite leader cancel, err=%v data=%s", res.err, string(res.data))
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("expected single coalesced upstream call, got %d", got)
+	}
+}
+
+func TestIconifyConcurrentPreviewSharesInFlightFallback(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "u_iconify_race", Name: "UIconifyRace", Status: 1, Role: 2}
+	db.Create(&u1)
+
+	validSVG := `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24"><path fill="#4d5eff" d="M2 2h20v20H2z"/></svg>`
+	jsonStarted := make(chan struct{})
+	releaseJSON := make(chan struct{})
+	var jsonOnce sync.Once
+	var svgCalls int32
+
+	ic := &IconifyIcon{
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/search" {
+					body := `{"icons":["custom:demo"],"total":1,"collections":{"custom":{"name":"Custom","palette":true}}}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				}
+				if req.URL.Path == "/custom.json" {
+					jsonOnce.Do(func() { close(jsonStarted) })
+					<-releaseJSON
+					return &http.Response{
+						StatusCode: http.StatusNotFound,
+						Body:       io.NopCloser(strings.NewReader("not found")),
+					}, nil
+				}
+				if req.URL.Path == "/custom/demo.svg" {
+					atomic.AddInt32(&svgCalls, 1)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"image/svg+xml"}},
+						Body:       io.NopCloser(strings.NewReader(validSVG)),
+					}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+			}),
+		},
+	}
+
+	r := newTestRouterWithUser(u1)
+	r.GET("/search", ic.Search)
+	r.GET("/preview/:prefix/:name", ic.Preview)
+
+	// 启动 Search（其预热会卡在 /custom.json 等待 releaseJSON）
+	searchDone := make(chan struct{})
+	go func() {
+		defer close(searchDone)
+		ws := httptest.NewRecorder()
+		r.ServeHTTP(ws, httptest.NewRequest(http.MethodGet, "/search?q=demo", nil))
+	}()
+
+	<-jsonStarted
+
+	// 并发发起 6 个 Preview 请求；全部搭预热 inFlight 车，待释放后降级回退到合并后的单次 .svg 请求
+	const n = 6
+	var readyWg sync.WaitGroup
+	var doneWg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		readyWg.Add(1)
+		doneWg.Add(1)
+		go func() {
+			defer doneWg.Done()
+			readyWg.Done()
+			wp := httptest.NewRecorder()
+			r.ServeHTTP(wp, httptest.NewRequest(http.MethodGet, "/preview/custom/demo", nil))
+			if wp.Code != http.StatusOK || !strings.Contains(wp.Body.String(), "#4d5eff") {
+				errs <- errors.New("unexpected preview status=" + http.StatusText(wp.Code))
+			}
+		}()
+	}
+
+	readyWg.Wait()
+	time.Sleep(15 * time.Millisecond)
+	close(releaseJSON)
+	doneWg.Wait()
+	<-searchDone
+	close(errs)
+
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(&svgCalls); got != 1 {
+		t.Fatalf("expected 1 coalesced .svg fallback call across %d concurrent previews, got %d", n, got)
+	}
+}
+
+func TestItemIconMultilineNoteSaveClearAndTruncate(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u := models.User{Username: "u_note", Name: "UNote", Status: 1, Role: 2}
+	db.Create(&u)
+	g := models.ItemIconGroup{Title: "NotesGroup", UserId: u.ID, GroupType: "website", Sort: 1}
+	db.Create(&g)
+
+	api := ItemIcon{}
+	r := newTestRouterWithUser(u)
+	r.POST("/edit", api.Edit)
+	r.POST("/agg", api.GetListWithGroups)
+
+	multilineNote := "第一行：部署在 192.168.3.5:1001\n第二行：管理员账号 admin\n第三行：定期备份数据库"
+	createBody, _ := json.Marshal(map[string]any{
+		"title":           "TopIP",
+		"url":             "https://topip.sbs",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"description":     "IP 检测",
+		"note":            multilineNote,
+	})
+	w1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(createBody))
+	req1.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w1, req1)
+
+	var resp1 struct {
+		Code int             `json:"code"`
+		Data models.ItemIcon `json:"data"`
+	}
+	if err := json.Unmarshal(w1.Body.Bytes(), &resp1); err != nil || resp1.Code != 0 {
+		t.Fatalf("create with note failed: %s", w1.Body.String())
+	}
+	if resp1.Data.Note != multilineNote {
+		t.Fatalf("expected multiline note preserved, got %q", resp1.Data.Note)
+	}
+
+	// 聚合查询应返回独立 note 与 description
+	wAgg := httptest.NewRecorder()
+	reqAgg := httptest.NewRequest(http.MethodPost, "/agg", strings.NewReader(`{"groupType":"website"}`))
+	reqAgg.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wAgg, reqAgg)
+	var aggResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []struct {
+				Items []models.ItemIcon `json:"items"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wAgg.Body.Bytes(), &aggResp); err != nil || aggResp.Code != 0 {
+		t.Fatalf("agg failed: %s", wAgg.Body.String())
+	}
+	gotItem := aggResp.Data.List[0].Items[0]
+	if gotItem.Note != multilineNote || gotItem.Description != "IP 检测" {
+		t.Fatalf("unexpected note/desc from agg: note=%q desc=%q", gotItem.Note, gotItem.Description)
+	}
+
+	// 编辑清空 note 应持久化为空字符串
+	clearBody, _ := json.Marshal(map[string]any{
+		"id":              resp1.Data.ID,
+		"title":           "TopIP",
+		"url":             "https://topip.sbs",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"description":     "IP 检测",
+		"note":            "",
+	})
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(clearBody))
+	req2.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w2, req2)
+	var check models.ItemIcon
+	db.First(&check, resp1.Data.ID)
+	if check.Note != "" {
+		t.Fatalf("expected cleared note to persist empty, got %q", check.Note)
+	}
+
+	// 超长 note 自动按 maxItemNoteRunes 截断
+	longNote := strings.Repeat("备", maxItemNoteRunes+200)
+	longBody, _ := json.Marshal(map[string]any{
+		"id":              resp1.Data.ID,
+		"title":           "TopIP",
+		"url":             "https://topip.sbs",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"note":            longNote,
+	})
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(longBody))
+	req3.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w3, req3)
+	db.First(&check, resp1.Data.ID)
+	if len([]rune(check.Note)) != maxItemNoteRunes {
+		t.Fatalf("expected note truncated to %d runes, got %d", maxItemNoteRunes, len([]rune(check.Note)))
 	}
 }

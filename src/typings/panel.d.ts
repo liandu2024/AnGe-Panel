@@ -18,6 +18,7 @@ declare namespace Panel {
         lanUrl?: string
         extraLinks?: ItemExtraLink[]
         description?: string
+        note?: string
         openMethod: number
         itemIconGroupId?: number
     }
