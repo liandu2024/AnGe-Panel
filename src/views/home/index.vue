@@ -88,6 +88,7 @@ const safeFooterHtml = computed(() => sanitizeFooterHtml(panelState.panelConfig.
 const isDragging = ref(false)
 const isSavingSort = ref(false)
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
+let dragChosenActive = false
 let dragStartedDuringChoose = false
 let dragSnapshot: Array<{ id?: number; items: Panel.ItemInfo[] }> | null = null
 let mainResizeObserver: ResizeObserver | null = null
@@ -851,15 +852,19 @@ function setSortingCursor(active: boolean) {
 }
 
 function handleDragChoose() {
+  dragChosenActive = true
   dragStartedDuringChoose = false
   setSortingCursor(true)
 }
 
 function handleDragUnchoose() {
   setSortingCursor(false)
-  // 长按 350ms 进入抓取态后原地松手未触发 start/end 时，短时拦截紧随其后的合成 click 避免穿透 <a href> 误跳转
-  if (!dragStartedDuringChoose)
+  // 仅当确实长按满 350ms 触发过 choose 且未进入 start 拖拽时，短时拦截紧随其后的合成 click；
+  // 普通短按点击松手时 SortableJS 也会派发 unchoose，此时 dragChosenActive 为 false，绝不拦截正常点击。
+  if (dragChosenActive && !dragStartedDuringChoose)
     suppressClickUntil = Math.max(suppressClickUntil, Date.now() + 260)
+  dragChosenActive = false
+  dragStartedDuringChoose = false
 }
 
 function handleDragStart() {
