@@ -1337,11 +1337,14 @@ onBeforeUnmount(() => {
   border-radius: var(--sp-ui-radius-xs);
   background-color: var(--sp-canvas);
   cursor: pointer;
-  transition: border-color var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-local-chip:hover {
-  border-color: var(--sp-border-strong);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
   background-color: var(--sp-subtle);
 }
 
@@ -1415,11 +1418,15 @@ onBeforeUnmount(() => {
   background-color: var(--sp-canvas);
   cursor: pointer;
   text-align: center;
-  transition: border-color var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease), transform var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              transform var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-igoutu-cell:hover:not(:disabled) {
-  border-color: var(--sp-border-strong);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 10px var(--sp-hover-ring);
   background-color: var(--sp-subtle);
   transform: translateY(-1px);
 }

@@ -29,7 +29,10 @@ import (
 type ItemIcon struct {
 }
 
-const maxBatchAddIcons = 100
+const (
+	maxBatchAddIcons       = 100
+	maxIconConfigJSONBytes = 64*1024 - 1
+)
 
 var (
 	reToutiaoArticle = regexp.MustCompile(`/article/(\d+)`)
@@ -172,7 +175,7 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 	req.Title = truncateRunes(strings.TrimSpace(req.Title), 200)
 	req.Url = strings.TrimSpace(req.Url)
 	req.LanUrl = strings.TrimSpace(req.LanUrl)
-	req.Icon.Normalize()
+	req.Icon.NormalizeForSave()
 
 	if !isSafeNavigationURL(req.Url) || !isSafeNavigationURL(req.LanUrl) {
 		apiReturn.ErrorParamFomat(c, "URL scheme must be http or https")
@@ -210,7 +213,7 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 	}
 
 	if j, err := json.Marshal(req.Icon); err == nil {
-		if len(j) > 1000 {
+		if len(j) > maxIconConfigJSONBytes {
 			apiReturn.ErrorParamFomat(c, "Icon configuration is too large")
 			return
 		}
@@ -298,9 +301,9 @@ func (a *ItemIcon) AddMultiple(c *gin.Context) {
 		req[i].ID = 0
 		req[i].UserId = userInfo.ID
 		req[i].Title = truncateRunes(strings.TrimSpace(req[i].Title), 200)
-		req[i].Icon.Normalize()
+		req[i].Icon.NormalizeForSave()
 		if j, err := json.Marshal(req[i].Icon); err == nil {
-			if len(j) > 1000 {
+			if len(j) > maxIconConfigJSONBytes {
 				apiReturn.ErrorParamFomat(c, "Icon configuration is too large")
 				return
 			}

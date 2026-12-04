@@ -431,3 +431,34 @@ export function extractDomainParts(rawUrl?: string): { prefix: string; domain: s
   const prefix = prefixParts[0] || ''
   return { prefix, domain }
 }
+
+const DEFAULT_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, viewport-fit=cover'
+
+// 移动端登录或路由切换后复原浏览器最佳 1.0 视口缩放，防止输入框残留放大状态
+export function resetMobileViewportScale(force = false) {
+  if (typeof window === 'undefined' || typeof document === 'undefined')
+    return
+
+  const active = document.activeElement as HTMLElement | null
+  if (active && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT'))
+    active.blur()
+
+  const scale = window.visualViewport?.scale ?? 1
+  if (!force && scale <= 1.01)
+    return
+
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+  if (meta) {
+    const prev = meta.getAttribute('content') || DEFAULT_VIEWPORT_CONTENT
+    meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover')
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0)
+      window.setTimeout(() => {
+        meta.setAttribute('content', prev.includes('maximum-scale') ? DEFAULT_VIEWPORT_CONTENT : prev)
+      }, 120)
+    })
+  }
+  else {
+    window.scrollTo(0, 0)
+  }
+}

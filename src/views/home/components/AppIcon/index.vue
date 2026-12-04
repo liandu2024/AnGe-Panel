@@ -17,7 +17,7 @@ interface Prop {
 }
 
 const props = withDefaults(defineProps<Prop>(), {
-  size: 64,
+  size: 60,
   cleanMode: true,
   eager: false,
 })
@@ -188,7 +188,7 @@ const customTitleStyle = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -254,7 +254,7 @@ const customTitleStyle = computed(() => {
 .sp-compact-title {
   width: 100%;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
   white-space: nowrap;
@@ -272,5 +272,15 @@ const customTitleStyle = computed(() => {
 .sp-compact-title.is-wallpaper {
   color: var(--sp-bg-text);
   text-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .sp-compact-tile {
+    gap: 7px;
+  }
+
+  .sp-compact-title {
+    font-size: 13.5px;
+  }
 }
 </style>

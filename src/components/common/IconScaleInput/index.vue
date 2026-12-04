@@ -72,6 +72,13 @@ function setScale(next: number) {
   overflow: hidden;
   background-color: var(--sp-surface);
   height: 32px;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-scale-input:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
 .sp-scale-btn {

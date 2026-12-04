@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useDialog, useMessage } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useAuthStore } from '@/store'
+import { logout } from '@/api'
+import { useAppStore, useAuthStore, usePanelState, useUserStore } from '@/store'
 import { AppLoader, RoundCardModal, SvgIcon } from '@/components/common'
 import { t } from '@/locales'
 
@@ -20,9 +22,15 @@ const emit = defineEmits<{
 }>()
 
 const authStore = useAuthStore()
+const userStore = useUserStore()
+const appStore = useAppStore()
+const panelState = usePanelState()
+const ms = useMessage()
+const dialog = useDialog()
 const activeComponent = ref('Style')
 const mobileMenuOpen = ref(false)
 const isCompact = ref(false)
+const loggingOut = ref(false)
 
 const allApps = computed<AppItem[]>(() => {
   const list: AppItem[] = [
@@ -87,6 +95,40 @@ function handleSelectApp(item: AppItem) {
   activeComponent.value = item.componentName
   if (isCompact.value)
     mobileMenuOpen.value = false
+}
+
+async function logoutApi() {
+  if (loggingOut.value)
+    return
+  loggingOut.value = true
+  try {
+    await logout()
+  }
+  catch {
+    // 即使接口失败也清理本地会话
+  }
+  finally {
+    userStore.resetUserInfo()
+    authStore.removeToken()
+    panelState.removeState()
+    appStore.removeToken()
+    ms.success(t('settingUserInfo.logoutSuccess'))
+    location.reload()
+  }
+}
+
+function handleLogout() {
+  if (loggingOut.value)
+    return
+  dialog.warning({
+    title: t('common.warning'),
+    content: t('settingUserInfo.confirmLogoutText'),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => {
+      logoutApi()
+    },
+  })
 }
 
 function handleResize() {
@@ -160,6 +202,28 @@ onUnmounted(() => {
               {{ authStore.userInfo?.role === 1 ? $t('common.role.admin') : $t('common.role.regularUser') }}
             </div>
           </div>
+          <button
+            type="button"
+            class="sp-user-logout-btn"
+            :disabled="loggingOut"
+            :title="$t('settingUserInfo.logout')"
+            :aria-label="$t('settingUserInfo.logout')"
+            @click="handleLogout"
+          >
+            <span>{{ $t('settingUserInfo.logout') }}</span>
+            <svg
+              class="sp-user-logout-arrow"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4.25 2.5L7.75 6L4.25 9.5" />
+            </svg>
+          </button>
         </div>
       </aside>
 
@@ -189,6 +253,15 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-starter-menu-toggle:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+  color: var(--sp-accent);
 }
 
 .sp-starter-title-group {
@@ -268,11 +341,14 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-nav-item:hover {
   background-color: var(--sp-surface);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 
@@ -281,6 +357,12 @@ onUnmounted(() => {
   border-color: var(--sp-border);
   color: var(--sp-accent);
   box-shadow: var(--sp-shadow-sm);
+}
+
+.sp-nav-item.is-active:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+  color: var(--sp-accent);
 }
 
 .sp-nav-icon {
@@ -297,15 +379,15 @@ onUnmounted(() => {
 .sp-starter-user {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px;
+  gap: 8px;
+  padding: 10px 4px 2px 6px;
   margin-top: 10px;
   border-top: 1px solid var(--sp-border);
 }
 
 .sp-user-avatar {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--sp-ui-radius-sm);
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
@@ -326,6 +408,52 @@ onUnmounted(() => {
 .sp-user-role {
   font-size: 11px;
   color: var(--sp-ink-muted);
+}
+
+.sp-user-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--sp-ui-radius-xs);
+  background: transparent;
+  color: var(--sp-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease),
+              border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-user-logout-btn:hover:not(:disabled) {
+  background-color: var(--sp-surface);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+  color: var(--sp-accent);
+}
+
+.sp-user-logout-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.sp-user-logout-arrow {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: transform var(--sp-dur-fast) var(--sp-ease), opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-user-logout-btn:hover:not(:disabled) .sp-user-logout-arrow {
+  transform: translateX(1.5px);
+  opacity: 1;
 }
 
 .sp-starter-body {

@@ -826,3 +826,101 @@ func TestSiteIconCandidatesPreviewDownload(t *testing.T) {
 		t.Fatalf("expected LAN url not to leak to third-party favicon services")
 	}
 }
+
+func TestItemIconSaveLargeLegacyAndCleanUnusedFields(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u := models.User{Username: "iconuser", Name: "IconUser", Status: 1, Role: 1}
+	db.Create(&u)
+	g := models.ItemIconGroup{Title: "Apps", UserId: u.ID, GroupType: "website", Sort: 1}
+	db.Create(&g)
+
+	api := ItemIcon{}
+	r := newTestRouterWithUser(u)
+	r.POST("/edit", api.Edit)
+
+	postEdit := func(payload map[string]any) (int, models.ItemIcon, string) {
+		raw, _ := json.Marshal(payload)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		var resp struct {
+			Code int             `json:"code"`
+			Msg  string          `json:"msg"`
+			Data models.ItemIcon `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal edit resp failed: %v (%s)", err, w.Body.String())
+		}
+		return resp.Code, resp.Data, resp.Msg
+	}
+
+	// 1. 图片图标切换时即使旧字段残留 2000+ 字节 text 也应清理并保存成功
+	code, saved, msg := postEdit(map[string]any{
+		"title":           "OpenClaw",
+		"url":             "https://openclaw.example.com",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"icon": map[string]any{
+			"itemType":        2,
+			"src":             "/uploads/iconify/u1/iconify--thesvg-color--openclaw.svg",
+			"text":            strings.Repeat("x", 2400),
+			"backgroundColor": "#2a2a2a6b",
+		},
+	})
+	if code != 0 || saved.Icon.Text != "" {
+		t.Fatalf("expected image icon save ok with empty text, code=%d msg=%q textLen=%d", code, msg, len(saved.Icon.Text))
+	}
+
+	// 2. 历史 3KB data:image/svg+xml;base64 图标在不更换图标的情况下编辑保存应成功
+	legacyDataURI := "data:image/svg+xml;base64," + strings.Repeat("A", 3000)
+	code, savedLegacy, msg := postEdit(map[string]any{
+		"title":           "LegacyDataURI",
+		"url":             "https://legacy.example.com",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"icon": map[string]any{
+			"itemType":        3,
+			"src":             legacyDataURI,
+			"text":            "line-md:speed-twotone-loop",
+			"backgroundColor": "#2a2a2a6b",
+		},
+	})
+	if code != 0 || savedLegacy.Icon.Src != legacyDataURI {
+		t.Fatalf("expected 3KB legacy data URI save ok, code=%d msg=%q", code, msg)
+	}
+
+	// 3. 切换为文字图标时自动清理旧残留的 3KB src
+	code, savedText, msg := postEdit(map[string]any{
+		"id":              savedLegacy.ID,
+		"title":           "LegacyDataURI",
+		"url":             "https://legacy.example.com",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"icon": map[string]any{
+			"itemType":        1,
+			"src":             legacyDataURI,
+			"text":            "OC",
+			"backgroundColor": "#2a2a2a6b",
+		},
+	})
+	if code != 0 || savedText.Icon.Src != "" || savedText.Icon.Text != "OC" {
+		t.Fatalf("expected text icon save ok with empty src, code=%d msg=%q srcLen=%d", code, msg, len(savedText.Icon.Src))
+	}
+
+	// 4. 超过 64KB 的恶意超大配置仍需被拦截
+	code, _, msg = postEdit(map[string]any{
+		"title":           "TooHuge",
+		"url":             "https://huge.example.com",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"icon": map[string]any{
+			"itemType": 2,
+			"src":      "data:image/png;base64," + strings.Repeat("B", maxIconConfigJSONBytes+128),
+		},
+	})
+	if code == 0 || !strings.Contains(msg, "too large") {
+		t.Fatalf("expected >64KB icon rejected, code=%d msg=%q", code, msg)
+	}
+}

@@ -92,8 +92,8 @@ const textGlyphColor = computed(() => {
   return isDark.value ? '#F3F6FA' : '#18181B'
 })
 
-// 留出约 20% 单侧安全内边距（0px 缩放时图标占容器约 60%，四周保留呼吸感安全区）
-const safePadding = computed(() => Math.max(8, Math.round(props.size * 0.2)))
+// 留出约 22% 单侧安全内边距（0px 缩放时图标约占卡片 56%，四周保持充裕留白不贴边）
+const safePadding = computed(() => Math.max(8, Math.round(props.size * 0.22)))
 const innerGlyphSize = computed(() => Math.max(16, props.size - safePadding.value * 2))
 
 const boxStyle = computed(() => ({

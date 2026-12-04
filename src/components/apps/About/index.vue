@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import srcSvglogo from '@/assets/logo.svg'
 import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
 
-const versionName = '2.05'
+const versionName = '2.06'
 </script>
 
 <template>
   <div class="sp-about-wrap">
     <div class="sp-about-hero">
       <div class="sp-about-logo-frame">
-        <img :src="srcSvglogo" width="68" height="68" alt="AnGe-Panel" class="sp-about-logo-img">
+        <svg viewBox="0 0 512 512" width="68" height="68" fill="none" role="img" aria-label="AnGe-Panel" class="sp-about-logo-img">
+          <defs>
+            <linearGradient id="ange-about-teal" x1="256.35" y1="60" x2="463.55" y2="452" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#14B8A6" />
+              <stop offset="48%" stop-color="#0F766E" />
+              <stop offset="100%" stop-color="#115E59" />
+            </linearGradient>
+          </defs>
+          <path d="M188.03 80.16C193.35 67.84 205.39 60 218.83 60H254.11C264.75 60 272.03 70.64 268.11 80.44L135.67 430.72C130.77 443.6 118.45 452 104.59 452H70.99C51.39 452 38.37 431.56 46.63 413.64L188.03 80.16Z" fill="var(--sp-ink, #111827)" />
+          <path d="M286.59 71.76C290.09 64.62 297.37 60 305.35 60H316.27C329.71 60 341.89 67.84 347.21 80.16L466.07 412.52C473.63 431 460.19 452 440.17 452H217.15C198.59 452 183.55 436.96 183.55 418.4V396C183.55 377.44 198.59 362.4 217.15 362.4H344.27L261.39 156.88C258.59 150.02 258.87 142.18 261.95 135.46L286.59 71.76Z" fill="url(#ange-about-teal)" />
+        </svg>
       </div>
       <h2 class="sp-about-name">
         AnGe-Panel
@@ -56,18 +65,10 @@ const versionName = '2.05'
 
     <div class="sp-about-cta-row">
       <a
-        href="https://ai.superdoor.top"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="sp-ai-btn is-primary"
-      >
-        {{ $t('apps.about.superdoorCta') }}
-      </a>
-      <a
         href="https://ai.opendoor.sbs"
         target="_blank"
         rel="noopener noreferrer"
-        class="sp-ai-btn is-secondary"
+        class="sp-ai-btn is-primary"
       >
         {{ $t('apps.about.opendoorCta') }}
       </a>
@@ -169,11 +170,14 @@ const versionName = '2.05'
   color: var(--sp-ink);
   font-size: 13px;
   text-decoration: none;
-  transition: border-color var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-community-chip:hover {
   border-color: var(--sp-accent);
+  box-shadow: 0 0 10px var(--sp-hover-ring);
   color: var(--sp-accent);
 }
 
@@ -198,6 +202,7 @@ const versionName = '2.05'
   text-decoration: none;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
@@ -209,16 +214,7 @@ const versionName = '2.05'
 
 .sp-ai-btn.is-primary:hover {
   border-color: var(--sp-accent);
-}
-
-.sp-ai-btn.is-secondary {
-  background-color: var(--sp-subtle);
-  color: var(--sp-ink);
-}
-
-.sp-ai-btn.is-secondary:hover {
-  border-color: var(--sp-accent);
-  color: var(--sp-accent);
+  box-shadow: 0 0 10px var(--sp-hover-ring);
 }
 
 .sp-about-credit {

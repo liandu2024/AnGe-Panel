@@ -7,9 +7,9 @@ import { SvgIcon } from '@/components/common'
 import { router } from '@/router'
 import { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
+import { resetMobileViewportScale } from '@/utils/cmn'
 import type { Language, Theme } from '@/store/modules/app/helper'
 import defaultBackground from '@/assets/defaultBackground.webp'
-import srcSvglogo from '@/assets/logo.svg'
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
@@ -178,6 +178,7 @@ async function handleSubmit() {
   if (loading.value)
     return
 
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
   loading.value = true
   try {
     const res = await login<Login.LoginResponse>({ username, password })
@@ -185,6 +186,7 @@ async function handleSubmit() {
       authStore.setToken(res.data.token)
       authStore.setUserInfo(res.data)
       ms.success(`Hi ${res.data.name || res.data.username}, ${t('login.welcomeMessage')}`)
+      resetMobileViewportScale(true)
       router.push({ path: '/' })
     }
     else if (res.msg) {
@@ -310,7 +312,17 @@ onMounted(() => {
 
       <div class="sp-login-brand">
         <div class="sp-login-mark" aria-hidden="true">
-          <img :src="srcSvglogo" width="52" height="52" alt="AnGe-Panel" class="sp-login-logo-img">
+          <svg viewBox="0 0 512 512" width="52" height="52" fill="none" class="sp-login-logo-img">
+            <defs>
+              <linearGradient id="ange-login-teal" x1="256.35" y1="60" x2="463.55" y2="452" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#14B8A6" />
+                <stop offset="48%" stop-color="#0F766E" />
+                <stop offset="100%" stop-color="#115E59" />
+              </linearGradient>
+            </defs>
+            <path d="M188.03 80.16C193.35 67.84 205.39 60 218.83 60H254.11C264.75 60 272.03 70.64 268.11 80.44L135.67 430.72C130.77 443.6 118.45 452 104.59 452H70.99C51.39 452 38.37 431.56 46.63 413.64L188.03 80.16Z" fill="var(--sp-ink, #111827)" />
+            <path d="M286.59 71.76C290.09 64.62 297.37 60 305.35 60H316.27C329.71 60 341.89 67.84 347.21 80.16L466.07 412.52C473.63 431 460.19 452 440.17 452H217.15C198.59 452 183.55 436.96 183.55 418.4V396C183.55 377.44 198.59 362.4 217.15 362.4H344.27L261.39 156.88C258.59 150.02 258.87 142.18 261.95 135.46L286.59 71.76Z" fill="url(#ange-login-teal)" />
+          </svg>
         </div>
         <h1 class="sp-login-title">
           {{ $t('common.appName') }}
@@ -465,12 +477,14 @@ onMounted(() => {
   cursor: pointer;
   white-space: nowrap;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-login-ctrl-btn:hover {
   border-color: var(--sp-accent);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 

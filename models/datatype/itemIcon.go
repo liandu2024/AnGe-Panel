@@ -1,5 +1,7 @@
 package datatype
 
+import "strings"
+
 const (
 	IconScaleLimit   = 20
 	MaxItemExtraLink = 20
@@ -34,4 +36,22 @@ func (info *ItemIconIconInfo) Normalize() {
 		return
 	}
 	info.Scale = ClampIconScale(info.Scale)
+}
+
+// NormalizeForSave 在持久化前规范化图标字段，并清理当前类型不使用的历史残留数据，
+// 避免从旧版内联 SVG/Base64 或自定义文本切换图标后仍携带无关大字段。
+func (info *ItemIconIconInfo) NormalizeForSave() {
+	if info == nil {
+		return
+	}
+	info.Normalize()
+	info.Src = strings.TrimSpace(info.Src)
+	info.Text = strings.TrimSpace(info.Text)
+	info.BackgroundColor = strings.TrimSpace(info.BackgroundColor)
+	switch info.ItemType {
+	case 1:
+		info.Src = ""
+	case 2:
+		info.Text = ""
+	}
 }

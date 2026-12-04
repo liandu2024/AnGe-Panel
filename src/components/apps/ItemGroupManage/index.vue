@@ -350,10 +350,12 @@ onMounted(() => {
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-surface);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-gm-row:hover {
-  border-color: var(--sp-border-strong);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 10px var(--sp-hover-ring);
 }
 </style>

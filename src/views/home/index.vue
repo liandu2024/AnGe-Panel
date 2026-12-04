@@ -6,7 +6,7 @@ import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import { SvgIcon, SvgIconOnline } from '@/components/common'
 import { deletes, edit, getListWithGroups, saveSort } from '@/api/panel/itemIcon'
-import { isSafeNavigationUrl, sanitizeFooterHtml, setTitle, updateLocalUserInfo } from '@/utils/cmn'
+import { isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, updateLocalUserInfo } from '@/utils/cmn'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { PanelPanelConfigStyleEnum } from '@/enums'
 import { VisitMode } from '@/enums/auth'
@@ -1045,6 +1045,7 @@ watch(
 )
 
 onMounted(() => {
+  resetMobileViewportScale()
   updateIsMobile()
   window.addEventListener('resize', handleWindowResize, { passive: true })
   document.addEventListener('touchstart', handleDocumentTouchStartCapture, { capture: true, passive: true })
@@ -1520,6 +1521,7 @@ onUnmounted(() => {
                       <AppIcon
                         class="cursor-pointer"
                         :item-info="item"
+                        :size="isMobile ? 64 : 60"
                         :icon-text-color="panelState.panelConfig.iconTextColor"
                         :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
                         :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
@@ -2071,14 +2073,14 @@ onUnmounted(() => {
 }
 
 .sp-icon-compact-grid {
-  --sp-compact-tile-w: 88px;
-  --sp-compact-box-w: 64px;
+  --sp-compact-tile-w: 84px;
+  --sp-compact-box-w: 60px;
   width: calc(100% + var(--sp-compact-tile-w) - var(--sp-compact-box-w));
   margin-left: calc((var(--sp-compact-box-w) - var(--sp-compact-tile-w)) / 2);
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--sp-compact-tile-w));
   justify-content: space-between;
-  gap: 16px 16px;
+  gap: 15px 15px;
 }
 
 .sp-empty-add-card {
@@ -2104,8 +2106,8 @@ onUnmounted(() => {
 }
 
 .sp-empty-add-tile {
-  width: 64px;
-  height: 64px;
+  width: 60px;
+  height: 60px;
   margin: 0 auto;
   border-radius: var(--sp-ui-radius);
   border: none;
@@ -2476,6 +2478,11 @@ onUnmounted(() => {
     grid-template-columns: repeat(4, var(--sp-compact-tile-w));
     justify-content: space-between;
     gap: 12px 0;
+  }
+
+  .sp-empty-add-tile {
+    width: 64px;
+    height: 64px;
   }
 
   .sp-webpage-list.is-scrollable {

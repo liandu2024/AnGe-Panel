@@ -6,8 +6,8 @@
   --sp-subtle: #E3E7EF;
   --sp-border: #D5DCE6;
   --sp-border-strong: #BCC6D4;
-  --sp-hover-border: #526071;
-  --sp-hover-ring: rgba(82, 96, 113, 0.22);
+  --sp-hover-border: rgba(15, 118, 110, 0.56);
+  --sp-hover-ring: rgba(15, 118, 110, 0.20);
   --sp-ink: #111827;
   --sp-ink-secondary: #4B5563;
   --sp-ink-muted: #6B7280;
@@ -30,8 +30,8 @@
   --sp-control-ink: #111827;
   --sp-control-ink-secondary: #4B5563;
   --sp-control-subtle: rgba(15, 23, 42, 0.06);
-  --sp-control-hover-glow: inset 0 0 0 1px rgba(15, 23, 42, 0.42);
-  --sp-control-focus-glow: inset 0 0 0 1.5px rgba(15, 23, 42, 0.58);
+  --sp-control-hover-glow: inset 0 0 0 1px rgba(15, 118, 110, 0.56), 0 0 14px rgba(15, 118, 110, 0.24), 0 0 4px rgba(15, 118, 110, 0.16);
+  --sp-control-focus-glow: inset 0 0 0 1px rgba(15, 118, 110, 0.56), 0 0 16px rgba(15, 118, 110, 0.32), 0 0 5px rgba(15, 118, 110, 0.20);
   --sp-tooltip-bg: rgba(255, 255, 255, 0.86);
   --sp-tooltip-ink: #111827;
   --sp-tooltip-border: #D5DCE6;
@@ -84,8 +84,8 @@
   --sp-subtle: #283140;
   --sp-border: rgba(255, 255, 255, 0.14);
   --sp-border-strong: rgba(255, 255, 255, 0.24);
-  --sp-hover-border: rgba(203, 213, 225, 0.50);
-  --sp-hover-ring: rgba(203, 213, 225, 0.18);
+  --sp-hover-border: rgba(45, 212, 191, 0.55);
+  --sp-hover-ring: rgba(45, 212, 191, 0.22);
   --sp-ink: #F3F6FA;
   --sp-ink-secondary: #A8B3C4;
   --sp-ink-muted: #7B8798;
@@ -108,8 +108,8 @@
   --sp-control-ink: #F3F6FA;
   --sp-control-ink-secondary: rgba(243, 246, 250, 0.76);
   --sp-control-subtle: rgba(255, 255, 255, 0.10);
-  --sp-control-hover-glow: inset 0 0 0 1px rgba(255, 255, 255, 0.48);
-  --sp-control-focus-glow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65);
+  --sp-control-hover-glow: inset 0 0 0 1px rgba(254, 243, 199, 0.85), 0 0 15px rgba(254, 243, 199, 0.40), 0 0 5px rgba(254, 243, 199, 0.24);
+  --sp-control-focus-glow: inset 0 0 0 1px rgba(254, 243, 199, 0.85), 0 0 17px rgba(254, 243, 199, 0.50), 0 0 6px rgba(254, 243, 199, 0.32);
   --sp-tooltip-bg: rgba(30, 37, 48, 0.88);
   --sp-tooltip-ink: #F3F6FA;
   --sp-tooltip-border: rgba(255, 255, 255, 0.18);
@@ -152,6 +152,20 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* 移动端输入框字号不小于 16px，避免 iOS Safari 等移动浏览器聚焦输入时自动放大页面 */
+@media (max-width: 768px) {
+  .n-input .n-input__input-el,
+  .n-input .n-input__textarea-el,
+  input[type="text"],
+  input[type="password"],
+  input[type="search"],
+  input[type="url"],
+  input[type="email"],
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -178,9 +192,26 @@ body {
   border-radius: var(--sp-ui-radius-sm) !important;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
               border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease),
               transform var(--sp-dur-fast) var(--sp-ease),
               opacity var(--sp-dur-fast) var(--sp-ease) !important;
+}
+
+.n-button:not(.n-button--disabled):not(.n-button--error-type):not(.n-button--warning-type):not(.n-button--quaternary-type):hover {
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+.n-input:not(.n-input--disabled):hover,
+.n-base-selection:not(.n-base-selection--disabled):hover,
+.n-color-picker-trigger:hover,
+.n-upload-dragger:hover {
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+.n-color-picker-trigger:hover,
+.n-upload-dragger:hover {
+  border-color: var(--sp-hover-border) !important;
 }
 
 .n-button:not(.n-button--disabled):active {

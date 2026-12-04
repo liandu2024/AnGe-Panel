@@ -192,12 +192,20 @@ async function editApi() {
 
   submitLoading.value = true
   try {
+    let sanitizedIcon: Panel.ItemIcon | null = null
+    if (model.value.icon) {
+      sanitizedIcon = { ...model.value.icon }
+      if (sanitizedIcon.itemType === 2)
+        sanitizedIcon.text = ''
+      else if (sanitizedIcon.itemType === 1)
+        sanitizedIcon.src = ''
+    }
     const payload: Panel.Info = {
       ...model.value,
       url: normalizedMainUrl,
       lanUrl: cleanedExtraLinks[0]?.url || '',
       extraLinks: cleanedExtraLinks,
-      icon: model.value.icon ? { ...model.value.icon } : null,
+      icon: sanitizedIcon,
     }
     const { code, data, msg } = await edit<Panel.ItemInfo>(payload)
     if (code === 0) {

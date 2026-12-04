@@ -745,6 +745,13 @@ onBeforeUnmount(() => {
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-segment-group:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
 .sp-segment-btn {
@@ -800,12 +807,14 @@ onBeforeUnmount(() => {
   border-radius: var(--sp-ui-radius-xs);
   cursor: pointer;
   transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-preset-btn:hover {
-  border-color: var(--sp-border-strong);
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
   color: var(--sp-ink);
 }
 
@@ -894,6 +903,13 @@ onBeforeUnmount(() => {
   background-color: var(--sp-subtle);
   font-size: 12.5px;
   color: var(--sp-ink);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-compact-switch:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
 .sp-field-label {
@@ -946,11 +962,14 @@ onBeforeUnmount(() => {
   overflow: hidden;
   cursor: pointer;
   background-color: var(--sp-surface);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease), transform var(--sp-dur-fast) var(--sp-ease);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              transform var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-wall-card:hover {
   border-color: var(--sp-accent);
+  box-shadow: 0 0 12px var(--sp-hover-ring);
   transform: translateY(-1px);
 }
 

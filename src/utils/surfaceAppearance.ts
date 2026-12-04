@@ -2,9 +2,11 @@ export const CONTROL_BG_LIGHT = '#FFFFFF'
 export const CONTROL_BG_DARK = '#1E2530'
 export const DEFAULT_CONTROL_BG_OPACITY = 50
 
-// 动态悬停双色系统：沉稳深蓝炭色（#283040，边框采用半透明柔化）与极浅暖黄（#FEF3C7）
-export const HOVER_DEEP_BLUE = '#283040'
-export const HOVER_DEEP_BLUE_BORDER = 'rgba(40, 48, 64, 0.52)'
+// 动态悬停双色系统：沉稳主题深松石绿（#0F5E57，边框采用半透明柔化）与极浅暖黄（#FEF3C7）
+export const HOVER_DEEP_TEAL = '#0F5E57'
+export const HOVER_DEEP_TEAL_BORDER = 'rgba(15, 118, 110, 0.56)'
+export const HOVER_DEEP_BLUE = HOVER_DEEP_TEAL
+export const HOVER_DEEP_BLUE_BORDER = HOVER_DEEP_TEAL_BORDER
 export const HOVER_SOFT_YELLOW = '#FEF3C7'
 export const HOVER_SOFT_YELLOW_BORDER = 'rgba(254, 243, 199, 0.85)'
 
@@ -130,28 +132,28 @@ export function computeControlSurfaceCssVars(
     : (isCleanCanvas ? '#D5DCE6' : 'rgba(15, 23, 42, 0.14)')
 
   // 四象限动态悬停体系：
-  // - 1px 内边框色按组件主题反色（浅色主题 -> 柔和深蓝，暗色主题 -> 极浅淡黄）
-  // - 外光晕与背景上的悬停文字按背景明暗反色（暗色背景 -> 极浅淡黄，浅色背景 -> 轻盈深蓝）
+  // - 1px 内边框色按组件主题反色（浅色主题 -> 柔和主题绿，暗色主题 -> 极浅淡黄）
+  // - 外光晕与背景上的悬停文字按背景明暗反色（暗色背景 -> 极浅淡黄，浅色背景 -> 柔和主题绿暗光晕）
   // - 组件内部的悬停文字按实际视觉底色反色（低透明度透底时按背景明暗，否则按组件主题明暗）
   // - 背景常态文字无光晕/阴影：暗色背景用白色，浅色背景用深黑色
-  const hoverBorderColor = isDark ? HOVER_SOFT_YELLOW_BORDER : HOVER_DEEP_BLUE_BORDER
+  const hoverBorderColor = isDark ? HOVER_SOFT_YELLOW_BORDER : HOVER_DEEP_TEAL_BORDER
   const hoverHalo = isDarkBackground
     ? '0 0 15px rgba(254, 243, 199, 0.40), 0 0 5px rgba(254, 243, 199, 0.24)'
-    : '0 0 14px rgba(40, 48, 64, 0.22), 0 0 4px rgba(40, 48, 64, 0.14)'
+    : '0 0 14px rgba(15, 118, 110, 0.24), 0 0 4px rgba(15, 118, 110, 0.16)'
   const focusHalo = isDarkBackground
     ? '0 0 17px rgba(254, 243, 199, 0.50), 0 0 6px rgba(254, 243, 199, 0.32)'
-    : '0 0 16px rgba(40, 48, 64, 0.28), 0 0 5px rgba(40, 48, 64, 0.18)'
+    : '0 0 16px rgba(15, 118, 110, 0.32), 0 0 5px rgba(15, 118, 110, 0.20)'
 
   const hoverGlow = `inset 0 0 0 1px ${hoverBorderColor}, ${hoverHalo}`
   const focusGlow = `inset 0 0 0 1px ${hoverBorderColor}, ${focusHalo}`
-  const hoverTextOnBg = isDarkBackground ? HOVER_SOFT_YELLOW : HOVER_DEEP_BLUE
+  const hoverTextOnBg = isDarkBackground ? HOVER_SOFT_YELLOW : HOVER_DEEP_TEAL
   const hoverTextGlow = isDarkBackground
     ? '0 0 9px rgba(254, 243, 199, 0.42)'
-    : '0 0 7px rgba(40, 48, 64, 0.18)'
+    : '0 0 7px rgba(15, 118, 110, 0.20)'
   const isTransparentOnWallpaper = !isCleanCanvas && opacity < 35
   const hoverTextOnSurface = isTransparentOnWallpaper
     ? hoverTextOnBg
-    : (isDark ? HOVER_SOFT_YELLOW : HOVER_DEEP_BLUE)
+    : (isDark ? HOVER_SOFT_YELLOW : HOVER_DEEP_TEAL)
 
   const bgText = isDarkBackground ? '#FFFFFF' : '#111827'
   const bgTextMuted = isDarkBackground ? 'rgba(255, 255, 255, 0.82)' : 'rgba(17, 24, 39, 0.72)'

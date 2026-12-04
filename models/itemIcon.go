@@ -8,7 +8,7 @@ import (
 
 type ItemIcon struct {
 	BaseModel
-	IconJson        string                    `gorm:"type:varchar(1000)" json:"-"`
+	IconJson        string                    `gorm:"type:text" json:"-"`
 	Icon            datatype.ItemIconIconInfo `gorm:"-" json:"icon"`
 	Title           string                    `gorm:"type:varchar(200)" json:"title"`
 	Url             string                    `gorm:"type:varchar(1000)" json:"url"`
