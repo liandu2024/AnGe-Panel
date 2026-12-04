@@ -3,7 +3,7 @@ import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
 
-const versionName = '2.13'
+const versionName = '2.14'
 </script>
 
 <template>

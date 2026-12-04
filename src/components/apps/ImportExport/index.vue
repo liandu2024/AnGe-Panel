@@ -27,7 +27,7 @@ const importRoundModalShow = ref(false)
 const exportRoundModalShow = ref(false)
 const loading = ref(false)
 const uploadLoading = ref(false)
-const version = ref(import.meta.env.VITE_APP_VERSION || '2.13')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.14')
 
 const importObj = ref<ImportJsonResult | null>(null)
 const importItems = ref<string[]>(['icons'])

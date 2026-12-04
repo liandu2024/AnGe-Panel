@@ -33,8 +33,8 @@ const scrollContainerRef = ref<HTMLElement | undefined>(undefined)
 const mainContentRef = ref<HTMLElement | null>(null)
 const groupRefs = ref<Record<number, HTMLElement | null>>({})
 const groupDotMap = ref<Record<number, number>>({})
-const isMobile = ref(false)
-const isLoading = ref(false)
+const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth <= 640 : false)
+const isLoading = ref(true)
 
 const editItemInfoShow = ref<boolean>(false)
 const editItemMounted = ref<boolean>(false)
@@ -52,6 +52,8 @@ const currentRightSelectItem = ref<Panel.ItemInfo | null>(null)
 const currentAddItemIconGroupId = ref<number | undefined>()
 
 const GROUP_TYPE_STORAGE_KEY = 'sp_home_active_group_type'
+const SKELETON_LAYOUT_STORAGE_KEY = 'sp_home_skeleton_layout_v1'
+type SkeletonLayoutCache = Partial<Record<'website' | 'webpage', number[]>>
 
 function loadSavedGroupType(): 'website' | 'webpage' {
   try {
@@ -63,6 +65,56 @@ function loadSavedGroupType(): 'website' | 'webpage' {
     // ignore storage errors
   }
   return 'website'
+}
+
+function loadSkeletonLayoutCache(): SkeletonLayoutCache {
+  try {
+    const raw = window.localStorage.getItem(SKELETON_LAYOUT_STORAGE_KEY)
+    if (!raw)
+      return {}
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object')
+      return {}
+    const result: SkeletonLayoutCache = {}
+    for (const key of ['website', 'webpage'] as const) {
+      const list = parsed[key]
+      if (Array.isArray(list)) {
+        const sanitized = list
+          .map(n => Number(n))
+          .filter(n => Number.isFinite(n) && n > 0)
+          .slice(0, 3)
+          .map(n => Math.min(36, Math.round(n)))
+        if (sanitized.length > 0)
+          result[key] = sanitized
+      }
+    }
+    return result
+  }
+  catch {
+    return {}
+  }
+}
+
+const skeletonLayoutCache = ref<SkeletonLayoutCache>(loadSkeletonLayoutCache())
+
+function saveSkeletonLayoutHint(groupType: 'website' | 'webpage', groupList: ItemGroup[]) {
+  const counts = groupList
+    .map(g => (Array.isArray(g.items) ? g.items.length : 0))
+    .filter(count => count > 0)
+    .slice(0, 3)
+    .map(count => Math.min(36, count))
+  const nextCache: SkeletonLayoutCache = { ...skeletonLayoutCache.value }
+  if (counts.length > 0)
+    nextCache[groupType] = counts
+  else
+    delete nextCache[groupType]
+  skeletonLayoutCache.value = nextCache
+  try {
+    window.localStorage.setItem(SKELETON_LAYOUT_STORAGE_KEY, JSON.stringify(nextCache))
+  }
+  catch {
+    // ignore storage errors
+  }
 }
 
 const settingModalShow = ref(false)
@@ -85,6 +137,30 @@ const effectiveBackgroundCss = computed(() => toSafeCssUrl(effectiveBackgroundSr
 const isSearching = computed(() => currentSearchKeyword.value.trim() !== '' && Boolean(panelState.panelConfig.searchBoxSearchIcon))
 const dragGroupName = computed(() => `panel-items-${currentGroupType.value}`)
 const safeFooterHtml = computed(() => sanitizeFooterHtml(panelState.panelConfig.footerHtml || ''))
+const skeletonGroups = computed(() => {
+  const type = currentGroupType.value
+  const isWebpage = type === 'webpage'
+  const isInfoStyle = !isWebpage && panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info
+  const maxPerGroup = isWebpage
+    ? 8
+    : isInfoStyle
+      ? (isMobile.value ? 6 : 12)
+      : (isMobile.value ? 12 : 33)
+
+  const cached = skeletonLayoutCache.value[type]
+  const rawCounts = (cached && cached.length > 0)
+    ? cached
+    : isWebpage
+      ? [6]
+      : isInfoStyle
+        ? (isMobile.value ? [4, 2] : [8, 4])
+        : (isMobile.value ? [8, 4] : [11, 6])
+
+  return rawCounts.map((count, index) => ({
+    index,
+    count: Math.max(1, Math.min(maxPerGroup, count)),
+  }))
+})
 const isDragging = ref(false)
 const isSavingSort = ref(false)
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
@@ -497,6 +573,7 @@ async function getList(): Promise<boolean> {
         items: Array.isArray(g.items) ? g.items : [],
         hoverStatus: false,
       }))
+      saveSkeletonLayoutHint(reqType, items.value)
       groupRefs.value = {}
       refreshFilteredView()
       nextTick(() => recalcCatalogDots())
@@ -1200,7 +1277,7 @@ function getGroupDotTop(groupId?: number) {
   return `${v}%`
 }
 
-function getGroupSectionStyle(_group: ItemGroup, groupIndex: number) {
+function getGroupSectionStyle(_group: unknown, groupIndex: number) {
   const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 30) : (panelState.panelConfig.groupToGroupGapPx ?? 40)}px`
   return { marginTop }
 }
@@ -1478,9 +1555,73 @@ onUnmounted(() => {
             </Transition>
           </div>
 
-          <!-- 骨架加载态 -->
-          <div v-if="isLoading && filterItems.length === 0" class="sp-loading-grid">
-            <NSkeleton v-for="n in 8" :key="n" height="72px" style="border-radius: var(--sp-ui-radius);" />
+          <!-- 骨架加载态（按当前页签与图标样式复用实际布局结构） -->
+          <div
+            v-if="isLoading && filterItems.length === 0"
+            class="sp-loading-sections"
+            aria-busy="true"
+          >
+            <section
+              v-for="group in skeletonGroups"
+              :key="`skeleton-group-${group.index}`"
+              class="sp-group-section"
+              :style="getGroupSectionStyle(null, group.index)"
+            >
+              <div class="sp-group-header sp-skeleton-group-header">
+                <NSkeleton width="76px" height="20px" style="border-radius: var(--sp-ui-radius-xs);" />
+                <NSkeleton width="28px" height="18px" style="border-radius: var(--sp-ui-radius-pill);" />
+              </div>
+
+              <!-- 网页收藏列表骨架 -->
+              <div
+                v-if="currentGroupType === 'webpage'"
+                class="sp-webpage-list"
+                :style="{ gap: `${panelState.panelConfig.webpageListGapPx ?? 10}px` }"
+              >
+                <NSkeleton
+                  v-for="n in group.count"
+                  :key="n"
+                  height="44px"
+                  width="100%"
+                  style="border-radius: var(--sp-ui-radius-sm);"
+                />
+              </div>
+
+              <!-- 网站导航 · 详情卡片骨架 -->
+              <div
+                v-else-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info"
+                class="sp-icon-info-grid"
+              >
+                <NSkeleton
+                  v-for="n in group.count"
+                  :key="n"
+                  height="70px"
+                  width="100%"
+                  style="border-radius: var(--sp-ui-radius);"
+                />
+              </div>
+
+              <!-- 网站导航 · 极简小图标宫格骨架 -->
+              <div v-else class="sp-icon-compact-grid">
+                <div
+                  v-for="n in group.count"
+                  :key="n"
+                  class="sp-skeleton-compact-tile"
+                >
+                  <NSkeleton
+                    :width="isMobile ? '64px' : '60px'"
+                    :height="isMobile ? '64px' : '60px'"
+                    style="border-radius: var(--sp-ui-radius);"
+                  />
+                  <NSkeleton
+                    v-if="!panelState.panelConfig.iconTextIconHideTitle"
+                    class="sp-skeleton-compact-title"
+                    width="52px"
+                    height="13px"
+                  />
+                </div>
+              </div>
+            </section>
           </div>
 
           <!-- 搜索无匹配 -->
@@ -2208,11 +2349,22 @@ onUnmounted(() => {
 }
 
 /* 骨架与空态 */
-.sp-loading-grid {
-  margin-top: 28px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
-  gap: 12px;
+.sp-skeleton-group-header {
+  gap: 8px;
+  min-height: 24px;
+}
+
+.sp-skeleton-compact-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.sp-skeleton-compact-title {
+  margin: 2px 0;
+  border-radius: 4px;
 }
 
 .sp-empty-state {
@@ -2820,6 +2972,10 @@ onUnmounted(() => {
   .sp-empty-add-tile {
     width: 64px;
     height: 64px;
+  }
+
+  .sp-skeleton-compact-tile {
+    gap: 7px;
   }
 
   .sp-webpage-list.is-scrollable {

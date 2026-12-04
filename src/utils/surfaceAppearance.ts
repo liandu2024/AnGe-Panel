@@ -11,7 +11,7 @@ export const HOVER_DEEP_TEAL_BORDER = 'rgba(15, 118, 110, 0.56)'
 export const HOVER_DEEP_BLUE = HOVER_DEEP_TEAL
 export const HOVER_DEEP_BLUE_BORDER = HOVER_DEEP_TEAL_BORDER
 export const HOVER_SOFT_YELLOW = '#FEF3C7'
-export const HOVER_SOFT_YELLOW_BORDER = 'rgba(254, 243, 199, 0.85)'
+export const HOVER_SOFT_YELLOW_BORDER = 'rgba(254, 243, 199, 0.45)'
 
 export function clampControlBgOpacity(raw: unknown, fallback = DEFAULT_CONTROL_BG_OPACITY): number {
   const n = Number(raw)
@@ -167,10 +167,10 @@ export function computeControlSurfaceCssVars(
   // - 背景常态文字无光晕/阴影：暗色背景用白色，浅色背景用深黑色
   const hoverBorderColor = isDark ? HOVER_SOFT_YELLOW_BORDER : HOVER_DEEP_TEAL_BORDER
   const hoverHalo = isDarkBackground
-    ? '0 0 15px rgba(254, 243, 199, 0.40), 0 0 5px rgba(254, 243, 199, 0.24)'
+    ? '0 0 12px rgba(254, 243, 199, 0.18), 0 0 4px rgba(254, 243, 199, 0.12)'
     : '0 0 14px rgba(15, 118, 110, 0.24), 0 0 4px rgba(15, 118, 110, 0.16)'
   const focusHalo = isDarkBackground
-    ? '0 0 17px rgba(254, 243, 199, 0.50), 0 0 6px rgba(254, 243, 199, 0.32)'
+    ? '0 0 14px rgba(254, 243, 199, 0.24), 0 0 5px rgba(254, 243, 199, 0.16)'
     : '0 0 16px rgba(15, 118, 110, 0.32), 0 0 5px rgba(15, 118, 110, 0.20)'
 
   const hoverGlow = `inset 0 0 0 1px ${hoverBorderColor}, ${hoverHalo}`
@@ -180,7 +180,7 @@ export function computeControlSurfaceCssVars(
     : 'none'
   const hoverTextOnBg = isDarkBackground ? HOVER_SOFT_YELLOW : HOVER_DEEP_TEAL
   const hoverTextGlow = isDarkBackground
-    ? '0 0 9px rgba(254, 243, 199, 0.42)'
+    ? '0 0 8px rgba(254, 243, 199, 0.22)'
     : '0 0 7px rgba(15, 118, 110, 0.20)'
   const isTransparentOnWallpaper = !isCleanCanvas && opacity < 35
   const hoverTextOnSurface = isTransparentOnWallpaper
