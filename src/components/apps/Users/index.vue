@@ -282,10 +282,6 @@ onMounted(() => {
 }
 
 .sp-users-notice {
-  padding: 10px 12px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--sp-ink-secondary);

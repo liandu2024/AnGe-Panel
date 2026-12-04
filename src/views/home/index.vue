@@ -7,7 +7,8 @@ import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import { SvgIcon } from '@/components/common'
 import { deletes, edit, getListWithGroups, saveSortBatch } from '@/api/panel/itemIcon'
-import { copyToClipboard, isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
+import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
+import { copyToClipboard, isImeComposing, isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 import { PanelPanelConfigStyleEnum } from '@/enums'
@@ -16,7 +17,6 @@ import { router } from '@/router'
 import { t } from '@/locales'
 
 interface ItemGroup extends Panel.ItemIconGroup {
-  hoverStatus: boolean
   items?: Panel.ItemInfo[]
 }
 
@@ -53,7 +53,42 @@ const currentAddItemIconGroupId = ref<number | undefined>()
 
 const GROUP_TYPE_STORAGE_KEY = 'sp_home_active_group_type'
 const SKELETON_LAYOUT_STORAGE_KEY = 'sp_home_skeleton_layout_v1'
+const COLLAPSED_GROUPS_STORAGE_KEY = 'sp_home_collapsed_groups_v1'
 type SkeletonLayoutCache = Partial<Record<'website' | 'webpage', number[]>>
+
+function loadCollapsedGroupMap(): Record<number, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_STORAGE_KEY)
+    if (!raw)
+      return {}
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed))
+      return {}
+    const next: Record<number, boolean> = {}
+    for (const item of parsed) {
+      const id = Number(item)
+      if (Number.isFinite(id) && id > 0)
+        next[id] = true
+    }
+    return next
+  }
+  catch {
+    return {}
+  }
+}
+
+function saveCollapsedGroupMap(map: Record<number, boolean>) {
+  try {
+    const ids = Object.keys(map)
+      .filter(key => map[Number(key)])
+      .map(key => Number(key))
+      .filter(id => Number.isFinite(id) && id > 0)
+    window.localStorage.setItem(COLLAPSED_GROUPS_STORAGE_KEY, JSON.stringify(ids))
+  }
+  catch {
+    // ignore storage errors
+  }
+}
 
 function loadSavedGroupType(): 'website' | 'webpage' {
   try {
@@ -136,6 +171,7 @@ const effectiveBackgroundSrc = computed(() => resolveBackgroundImageSrc(panelSta
 const effectiveBackgroundCss = computed(() => toSafeCssUrl(effectiveBackgroundSrc.value))
 const isSearching = computed(() => currentSearchKeyword.value.trim() !== '' && Boolean(panelState.panelConfig.searchBoxSearchIcon))
 const dragGroupName = computed(() => `panel-items-${currentGroupType.value}`)
+const groupDragName = computed(() => `panel-groups-${currentGroupType.value}`)
 const safeFooterHtml = computed(() => sanitizeFooterHtml(panelState.panelConfig.footerHtml || ''))
 const skeletonGroups = computed(() => {
   const type = currentGroupType.value
@@ -163,10 +199,43 @@ const skeletonGroups = computed(() => {
 })
 const isDragging = ref(false)
 const isSavingSort = ref(false)
+const isGroupDragging = ref(false)
+const isSavingGroupSort = ref(false)
+const editingGroupId = ref<number | null>(null)
+const editingGroupTitle = ref('')
+const isSavingGroupTitle = ref(false)
+const groupTitleInputRef = ref<HTMLInputElement | null>(null)
+const collapsedGroupMap = ref<Record<number, boolean>>(loadCollapsedGroupMap())
+const canDragGroups = computed(() =>
+  isLoggedIn.value
+  && !isSearching.value
+  && !isSavingSort.value
+  && !isSavingGroupSort.value
+  && editingGroupId.value === null,
+)
+const hasToggleableGroups = computed(() => !isSearching.value && items.value.length > 0)
+const allGroupsCollapsed = computed(() =>
+  hasToggleableGroups.value && items.value.every(g => Boolean(g.id && collapsedGroupMap.value[g.id])),
+)
+const draggableGroups = computed<ItemGroup[]>({
+  get: () => filterItems.value,
+  set: (next) => {
+    if (isSearching.value)
+      return
+    items.value = next
+    filterItems.value = next
+  },
+})
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
 let dragChosenActive = false
 let dragStartedDuringChoose = false
 let dragSnapshot: Array<{ id?: number; items: Panel.ItemInfo[] }> | null = null
+let groupDragSnapshot: ItemGroup[] | null = null
+let groupSortSeq = 0
+let suppressGroupToggleUntil = 0
+let suppressBlurCommit = false
+const collapseCleanupMap = new WeakMap<HTMLElement, () => void>()
+const activeCollapseTimers = new Set<ReturnType<typeof setTimeout>>()
 let mainResizeObserver: ResizeObserver | null = null
 let touchLongPressTimer: ReturnType<typeof setTimeout> | null = null
 let resetLongPressFlagTimer: ReturnType<typeof setTimeout> | null = null
@@ -287,8 +356,8 @@ function handleItemTouchEnd(e: TouchEvent) {
 }
 
 const mainContainerStyle = computed(() => {
-  const mt = Number(panelState.panelConfig.marginTop ?? 30)
-  const mb = Number(panelState.panelConfig.marginBottom ?? 30)
+  const mt = Number(panelState.panelConfig.marginTop ?? 40)
+  const mb = Number(panelState.panelConfig.marginBottom ?? 40)
   const mx = Number(panelState.panelConfig.marginX ?? 50)
   const maxWidth = (panelState.panelConfig.maxWidth ?? 1200) + (panelState.panelConfig.maxWidthUnit || 'px')
 
@@ -571,8 +640,11 @@ async function getList(): Promise<boolean> {
       items.value = res.data.list.map(g => ({
         ...g,
         items: Array.isArray(g.items) ? g.items : [],
-        hoverStatus: false,
       }))
+      if (editingGroupId.value !== null && !items.value.some(g => Number(g.id) === editingGroupId.value)) {
+        editingGroupId.value = null
+        editingGroupTitle.value = ''
+      }
       saveSkeletonLayoutHint(reqType, items.value)
       groupRefs.value = {}
       refreshFilteredView()
@@ -639,6 +711,8 @@ async function handleMoveItemToGroup(item: Panel.ItemInfo, targetGroupId: number
     }
 
     refreshFilteredView()
+    if (isGroupCollapsed(targetGroupId))
+      setGroupCollapsed(targetGroupId, false)
     nextTick(() => recalcCatalogDots())
     ms.success(t('panelHome.movedToGroup', { name: targetGroup.title || '' }))
   }
@@ -907,7 +981,7 @@ function refreshFilteredView() {
         || (item.note || '').toLowerCase().includes(keyword),
       )
       if (matched && matched.length > 0)
-        filtered.push({ ...group, items: matched, hoverStatus: false })
+        filtered.push({ ...group, items: matched })
     }
     filterItems.value = filtered
   }
@@ -918,6 +992,8 @@ function refreshFilteredView() {
 
 function handleEditSuccess(item: Panel.ItemInfo) {
   upsertItemLocal(item)
+  if (item.itemIconGroupId && isGroupCollapsed(item.itemIconGroupId))
+    setGroupCollapsed(item.itemIconGroupId, false)
   refreshFilteredView()
   nextTick(() => recalcCatalogDots())
 }
@@ -1183,8 +1259,355 @@ function itemFrontEndSearch(keyword?: string) {
   nextTick(() => recalcCatalogDots())
 }
 
-function handleSetHoverStatus(group: ItemGroup, hoverStatus: boolean) {
-  group.hoverStatus = hoverStatus
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function isGroupCollapsed(groupId?: number): boolean {
+  if (!groupId || isSearching.value)
+    return false
+  return Boolean(collapsedGroupMap.value[groupId])
+}
+
+function setGroupCollapsed(groupId: number, collapsed: boolean) {
+  const next = { ...collapsedGroupMap.value }
+  if (collapsed)
+    next[groupId] = true
+  else
+    delete next[groupId]
+  collapsedGroupMap.value = next
+  saveCollapsedGroupMap(next)
+  nextTick(() => recalcCatalogDots())
+}
+
+function handleToggleAllGroupsCollapsed() {
+  if (!hasToggleableGroups.value)
+    return
+  const nextCollapsed = !allGroupsCollapsed.value
+  const nextMap = { ...collapsedGroupMap.value }
+  for (const g of items.value) {
+    if (!g.id)
+      continue
+    if (nextCollapsed)
+      nextMap[g.id as number] = true
+    else
+      delete nextMap[g.id as number]
+  }
+  collapsedGroupMap.value = nextMap
+  saveCollapsedGroupMap(nextMap)
+  nextTick(() => recalcCatalogDots())
+}
+
+function handleGroupHeaderClick(group: ItemGroup) {
+  if (!group.id)
+    return
+  if (isGroupDragging.value || Date.now() < suppressGroupToggleUntil)
+    return
+  if (editingGroupId.value === group.id)
+    return
+  setGroupCollapsed(group.id as number, !isGroupCollapsed(group.id))
+}
+
+function setGroupTitleInputRef(el: unknown) {
+  groupTitleInputRef.value = (el as HTMLInputElement | null) ?? null
+}
+
+function startEditGroupTitle(group: ItemGroup) {
+  if (!isLoggedIn.value || !group.id || isSavingGroupTitle.value)
+    return
+  editingGroupId.value = group.id as number
+  editingGroupTitle.value = group.title || ''
+  suppressBlurCommit = false
+  nextTick(() => {
+    const inputEl = groupTitleInputRef.value
+    if (inputEl) {
+      inputEl.focus()
+      const len = inputEl.value.length
+      inputEl.setSelectionRange(len, len)
+    }
+  })
+}
+
+function cancelEditGroupTitle() {
+  suppressBlurCommit = true
+  suppressGroupToggleUntil = Math.max(suppressGroupToggleUntil, Date.now() + 220)
+  editingGroupId.value = null
+  editingGroupTitle.value = ''
+}
+
+async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
+  const groupId = group.id as number
+  if (!groupId || editingGroupId.value !== groupId || isSavingGroupTitle.value)
+    return
+  if (fromBlur && suppressBlurCommit) {
+    suppressBlurCommit = false
+    return
+  }
+
+  const trimmed = editingGroupTitle.value.trim()
+  const originalTitle = (group.title || '').trim()
+
+  if (!trimmed) {
+    if (fromBlur) {
+      cancelEditGroupTitle()
+      return
+    }
+    ms.warning(t('panelHome.groupNameEmpty'))
+    nextTick(() => groupTitleInputRef.value?.focus())
+    return
+  }
+
+  if (trimmed === originalTitle) {
+    cancelEditGroupTitle()
+    return
+  }
+
+  suppressBlurCommit = true
+  isSavingGroupTitle.value = true
+  try {
+    const res = await editGroupApi({
+      id: groupId,
+      title: trimmed,
+      icon: group.icon,
+      description: group.description,
+      sort: group.sort,
+      groupType: group.groupType || currentGroupType.value,
+    })
+    if (res.code !== 0) {
+      ms.error(res.msg || t('common.saveFail'))
+      suppressBlurCommit = false
+      nextTick(() => groupTitleInputRef.value?.focus())
+      return
+    }
+    const target = items.value.find(g => Number(g.id) === groupId)
+    if (target)
+      target.title = trimmed
+    group.title = trimmed
+    if (isSearching.value)
+      refreshFilteredView()
+    editingGroupId.value = null
+    editingGroupTitle.value = ''
+    ms.success(t('common.saveSuccess'))
+  }
+  catch {
+    ms.error(t('common.networkError'))
+    suppressBlurCommit = false
+    nextTick(() => groupTitleInputRef.value?.focus())
+  }
+  finally {
+    isSavingGroupTitle.value = false
+  }
+}
+
+function handleGroupTitleKeydown(e: KeyboardEvent, group: ItemGroup) {
+  if (e.key === 'Enter') {
+    if (isImeComposing(e))
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    commitEditGroupTitle(group, false)
+  }
+  else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelEditGroupTitle()
+  }
+}
+
+function handleGroupTitleBlur(group: ItemGroup) {
+  suppressGroupToggleUntil = Math.max(suppressGroupToggleUntil, Date.now() + 240)
+  commitEditGroupTitle(group, true)
+}
+
+function handleGroupDragStart() {
+  dropdownShow.value = false
+  groupDragSnapshot = items.value.slice()
+  isGroupDragging.value = true
+  setSortingCursor(true)
+}
+
+function handleGroupDragEnd() {
+  setSortingCursor(false)
+  isGroupDragging.value = false
+  groupDragSnapshot = null
+  suppressGroupToggleUntil = Math.max(suppressGroupToggleUntil, Date.now() + 260)
+}
+
+async function handleGroupDragUpdate(evt: any) {
+  const reqSeq = ++groupSortSeq
+  const reqType = currentGroupType.value
+  const snapshot = groupDragSnapshot
+  groupDragSnapshot = null
+
+  await nextTick()
+  if (reqSeq !== groupSortSeq || reqType !== currentGroupType.value)
+    return
+  if (!isLoggedIn.value || isSearching.value)
+    return
+  if (typeof evt?.oldIndex === 'number' && typeof evt?.newIndex === 'number' && evt.oldIndex === evt.newIndex)
+    return
+
+  const saveItems: Common.SortItemRequest[] = items.value
+    .filter(el => typeof el.id === 'number')
+    .map((el, i) => ({
+      id: el.id as number,
+      sort: i + 1,
+    }))
+  if (saveItems.length === 0)
+    return
+
+  isSavingGroupSort.value = true
+  try {
+    const { code, msg } = await saveGroupSortApi(saveItems)
+    if (reqSeq !== groupSortSeq || reqType !== currentGroupType.value)
+      return
+    if (code === 0) {
+      items.value.forEach((g, i) => {
+        g.sort = i + 1
+      })
+      saveSkeletonLayoutHint(reqType, items.value)
+      nextTick(() => recalcCatalogDots())
+      ms.success(t('common.saveSuccess'))
+    }
+    else {
+      if (snapshot) {
+        items.value = snapshot
+        refreshFilteredView()
+        nextTick(() => recalcCatalogDots())
+      }
+      ms.error(`${t('common.saveFail')}: ${msg || ''}`)
+    }
+  }
+  catch {
+    if (reqSeq !== groupSortSeq || reqType !== currentGroupType.value)
+      return
+    if (snapshot) {
+      items.value = snapshot
+      refreshFilteredView()
+      nextTick(() => recalcCatalogDots())
+    }
+    ms.error(t('common.networkError'))
+  }
+  finally {
+    if (reqSeq === groupSortSeq)
+      isSavingGroupSort.value = false
+  }
+}
+
+function clearCollapseWatcher(el: HTMLElement) {
+  const cleanup = collapseCleanupMap.get(el)
+  if (cleanup) {
+    cleanup()
+    collapseCleanupMap.delete(el)
+  }
+}
+
+function resetCollapseTransitionStyles(el: HTMLElement) {
+  clearCollapseWatcher(el)
+  el.style.height = ''
+  el.style.opacity = ''
+  el.style.transition = ''
+  el.style.clipPath = ''
+  el.style.willChange = ''
+}
+
+function finishCollapseTransition(el: HTMLElement, done: () => void, fallbackMs: number) {
+  clearCollapseWatcher(el)
+  let finished = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const onEnd = (e: TransitionEvent) => {
+    if (e.target === el && e.propertyName === 'height')
+      complete()
+  }
+
+  function complete() {
+    if (finished)
+      return
+    finished = true
+    el.removeEventListener('transitionend', onEnd)
+    if (timer !== null) {
+      clearTimeout(timer)
+      activeCollapseTimers.delete(timer)
+      timer = null
+    }
+    collapseCleanupMap.delete(el)
+    done()
+  }
+
+  el.addEventListener('transitionend', onEnd)
+  timer = setTimeout(complete, fallbackMs)
+  activeCollapseTimers.add(timer)
+  collapseCleanupMap.set(el, () => {
+    finished = true
+    el.removeEventListener('transitionend', onEnd)
+    if (timer !== null) {
+      clearTimeout(timer)
+      activeCollapseTimers.delete(timer)
+      timer = null
+    }
+  })
+}
+
+function onGroupCollapseBeforeEnter(el: Element) {
+  const target = el as HTMLElement
+  clearCollapseWatcher(target)
+  if (prefersReducedMotion())
+    return
+  target.style.height = '0px'
+  target.style.opacity = '0'
+  target.style.clipPath = 'inset(0 -32px 0 -32px)'
+  target.style.willChange = 'height, opacity'
+}
+
+function onGroupCollapseEnter(el: Element, done: () => void) {
+  const target = el as HTMLElement
+  if (prefersReducedMotion()) {
+    done()
+    return
+  }
+  const endHeight = target.scrollHeight
+  // 触发一次强制回流使初始高度 0 生效，确保展开过渡流畅
+  target.getBoundingClientRect()
+  target.style.transition = 'height 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms cubic-bezier(0.16, 1, 0.3, 1)'
+  target.style.height = `${endHeight}px`
+  target.style.opacity = '1'
+  finishCollapseTransition(target, done, 260)
+}
+
+function onGroupCollapseAfterEnter(el: Element) {
+  resetCollapseTransitionStyles(el as HTMLElement)
+  nextTick(() => recalcCatalogDots())
+}
+
+function onGroupCollapseBeforeLeave(el: Element) {
+  const target = el as HTMLElement
+  clearCollapseWatcher(target)
+  if (prefersReducedMotion())
+    return
+  target.style.height = `${target.scrollHeight}px`
+  target.style.opacity = '1'
+  target.style.clipPath = 'inset(0 -32px 0 -32px)'
+  target.style.willChange = 'height, opacity'
+}
+
+function onGroupCollapseLeave(el: Element, done: () => void) {
+  const target = el as HTMLElement
+  if (prefersReducedMotion()) {
+    done()
+    return
+  }
+  // 触发一次强制回流使起始高度生效，确保收缩过渡流畅
+  target.getBoundingClientRect()
+  target.style.transition = 'height 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms cubic-bezier(0.16, 1, 0.3, 1)'
+  target.style.height = '0px'
+  target.style.opacity = '0'
+  finishCollapseTransition(target, done, 240)
+}
+
+function onGroupCollapseAfterLeave(el: Element) {
+  resetCollapseTransitionStyles(el as HTMLElement)
+  nextTick(() => recalcCatalogDots())
 }
 
 function handleEditItem(item: Panel.ItemInfo) {
@@ -1204,6 +1627,8 @@ function handleAddItem(itemIconGroupId?: number) {
 function handleSwitchGroupType(groupType: 'website' | 'webpage') {
   if (currentGroupType.value === groupType)
     return
+  if (editingGroupId.value !== null)
+    cancelEditGroupTitle()
   currentGroupType.value = groupType
   items.value = []
   filterItems.value = []
@@ -1278,7 +1703,7 @@ function getGroupDotTop(groupId?: number) {
 }
 
 function getGroupSectionStyle(_group: unknown, groupIndex: number) {
-  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 30) : (panelState.panelConfig.groupToGroupGapPx ?? 40)}px`
+  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 40) : (panelState.panelConfig.groupToGroupGapPx ?? 40)}px`
   return { marginTop }
 }
 
@@ -1361,6 +1786,9 @@ onUnmounted(() => {
     clearTimeout(dragResetTimer)
     dragResetTimer = null
   }
+  for (const timer of activeCollapseTimers)
+    clearTimeout(timer)
+  activeCollapseTimers.clear()
 })
 </script>
 
@@ -1396,7 +1824,7 @@ onUnmounted(() => {
         <header v-if="panelState.panelConfig.topHeaderShow" class="sp-hero">
           <div
             class="sp-hero-brand"
-            :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 30}px` }"
+            :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 40}px` }"
           >
             <h1 class="sp-brand-title">
               {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
@@ -1535,6 +1963,30 @@ onUnmounted(() => {
                 >
                   <SvgIcon icon="lucide:circle-user" class="text-[17px]" />
                 </button>
+
+                <button
+                  type="button"
+                  class="sp-tool-btn sp-collapse-all-btn"
+                  :class="{ 'is-collapsed': allGroupsCollapsed }"
+                  :disabled="!hasToggleableGroups"
+                  :aria-expanded="!allGroupsCollapsed"
+                  :title="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                  :aria-label="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                  @click="handleToggleAllGroupsCollapsed"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.85"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="sp-collapse-all-icon"
+                    aria-hidden="true"
+                  >
+                    <path d="m18 15-6-6-6 6" />
+                  </svg>
+                </button>
               </div>
             </div>
 
@@ -1630,297 +2082,433 @@ onUnmounted(() => {
             <span>{{ $t('panelHome.searchNoMatch', { keyword: currentSearchKeyword }) }}</span>
           </div>
 
-          <!-- 分组列表 -->
-          <section
-            v-for="(itemGroup, itemGroupIndex) in filterItems"
-            :key="itemGroup.id ?? itemGroupIndex"
-            :ref="(el) => setGroupRef(el, itemGroup.id)"
-            class="sp-group-section"
-            :style="getGroupSectionStyle(itemGroup, itemGroupIndex)"
-            @mouseenter="handleSetHoverStatus(itemGroup, true)"
-            @mouseleave="handleSetHoverStatus(itemGroup, false)"
+          <!-- 分组列表（支持拖拽手柄排序、悬停行显改名/+、行内改名与整行展开/收缩） -->
+          <VueDraggable
+            v-else
+            v-model="draggableGroups"
+            tag="div"
+            class="sp-group-list"
+            :class="{ 'is-group-dragging': isGroupDragging }"
+            item-key="id"
+            :group="groupDragName"
+            draggable=".sp-group-section"
+            handle=".sp-group-drag-handle"
+            :animation="220"
+            :force-fallback="true"
+            :fallback-on-body="false"
+            :fallback-tolerance="3"
+            :invert-swap="true"
+            :swap-threshold="0.5"
+            :scroll="true"
+            :scroll-sensitivity="72"
+            :scroll-speed="14"
+            fallback-class="sp-group-drag-fallback"
+            ghost-class="sp-group-drag-ghost"
+            chosen-class="sp-group-drag-chosen"
+            drag-class="sp-group-drag-active"
+            :disabled="!canDragGroups"
+            @start="handleGroupDragStart"
+            @end="handleGroupDragEnd"
+            @update="handleGroupDragUpdate"
           >
-            <!-- 分组头部（极简：标题 + 数量 + 悬停显示的 + 添加按钮） -->
-            <div class="sp-group-header">
-              <div class="sp-group-title-wrap">
-                <h2 class="sp-group-title">
-                  {{ itemGroup.title }}
-                </h2>
-                <span v-if="itemGroup.items" class="sp-group-count font-mono-tabular">
-                  {{ itemGroup.items.length }}
-                </span>
+            <section
+              v-for="(itemGroup, itemGroupIndex) in draggableGroups"
+              :key="itemGroup.id ?? itemGroupIndex"
+              :ref="(el) => setGroupRef(el, itemGroup.id)"
+              class="sp-group-section"
+              :class="{
+                'is-collapsed': isGroupCollapsed(itemGroup.id),
+                'is-editing': editingGroupId === itemGroup.id,
+              }"
+              :style="getGroupSectionStyle(itemGroup, itemGroupIndex)"
+            >
+              <!-- 分组头部整行：左侧拖拽手柄 + 标题/行内输入框 + 数量 + 悬停动态显示改名与添加 + 最右侧折叠箭头 -->
+              <div
+                class="sp-group-header"
+                :class="{
+                  'is-collapsed': isGroupCollapsed(itemGroup.id),
+                  'is-editing': editingGroupId === itemGroup.id,
+                }"
+                @click="handleGroupHeaderClick(itemGroup)"
+              >
+                <div class="sp-group-title-wrap">
+                  <div
+                    class="sp-group-title-trigger"
+                    :class="{
+                      'sp-group-drag-handle': isLoggedIn && !isSearching && editingGroupId !== itemGroup.id && canDragGroups,
+                      'is-editing': editingGroupId === itemGroup.id,
+                    }"
+                  >
+                    <span
+                      v-if="isLoggedIn && !isSearching"
+                      class="sp-group-drag-icon"
+                      :class="{ 'is-disabled': !canDragGroups }"
+                      aria-hidden="true"
+                      @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
+                      @click="editingGroupId === itemGroup.id && $event.stopPropagation()"
+                    >
+                      <SvgIcon icon="lucide:grip-vertical" class="sp-group-drag-svg" />
+                    </span>
+
+                    <span
+                      v-if="editingGroupId === itemGroup.id"
+                      class="sp-group-title-editor"
+                      @click.stop
+                      @mousedown.stop
+                      @pointerdown.stop
+                    >
+                      <span class="sp-group-title-mirror" aria-hidden="true">{{ editingGroupTitle || '\u200B' }}</span>
+                      <input
+                        :ref="setGroupTitleInputRef"
+                        v-model="editingGroupTitle"
+                        type="text"
+                        size="1"
+                        maxlength="20"
+                        enterkeyhint="done"
+                        class="sp-group-title-input"
+                        :disabled="isSavingGroupTitle"
+                        :aria-label="t('apps.itemGroupManage.groupName')"
+                        @keydown="(e) => handleGroupTitleKeydown(e, itemGroup)"
+                        @blur="handleGroupTitleBlur(itemGroup)"
+                      >
+                    </span>
+                    <h2 v-else class="sp-group-title">
+                      {{ itemGroup.title }}
+                    </h2>
+                  </div>
+
+                  <span v-if="itemGroup.items" class="sp-group-count font-mono-tabular">
+                    {{ itemGroup.items.length }}
+                  </span>
+
+                  <div
+                    v-if="isLoggedIn"
+                    class="sp-group-hover-actions"
+                    :class="{ 'is-visible': isMobile || editingGroupId === itemGroup.id }"
+                  >
+                    <button
+                      type="button"
+                      class="sp-group-action-btn"
+                      :disabled="editingGroupId === itemGroup.id"
+                      :title="editingGroupId === itemGroup.id ? undefined : t('panelHome.editGroupName')"
+                      :aria-label="t('panelHome.editGroupName')"
+                      @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
+                      @click.stop="startEditGroupTitle(itemGroup)"
+                    >
+                      <SvgIcon icon="lucide:square-pen" class="text-[14px]" />
+                    </button>
+                    <button
+                      type="button"
+                      class="sp-group-action-btn"
+                      :disabled="editingGroupId === itemGroup.id"
+                      :title="editingGroupId === itemGroup.id ? undefined : t('common.add')"
+                      :aria-label="t('common.add')"
+                      @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
+                      @click.stop="handleAddItem(itemGroup.id)"
+                    >
+                      <SvgIcon icon="lucide:plus" class="text-[15px]" />
+                    </button>
+                  </div>
+                </div>
+
                 <button
-                  v-if="isLoggedIn"
                   type="button"
-                  class="sp-group-add-btn"
-                  :class="{ 'is-visible': itemGroup.hoverStatus || isMobile }"
-                  :title="t('common.add')"
-                  :aria-label="t('common.add')"
-                  @click="handleAddItem(itemGroup.id)"
+                  class="sp-group-collapse-btn"
+                  :class="{ 'is-collapsed': isGroupCollapsed(itemGroup.id) }"
+                  :aria-expanded="!isGroupCollapsed(itemGroup.id)"
+                  :title="isGroupCollapsed(itemGroup.id) ? t('panelHome.expandGroup') : t('panelHome.collapseGroup')"
+                  :aria-label="isGroupCollapsed(itemGroup.id) ? t('panelHome.expandGroup') : t('panelHome.collapseGroup')"
+                  @click.stop="handleGroupHeaderClick(itemGroup)"
                 >
-                  <SvgIcon icon="lucide:plus" class="text-[15px]" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="sp-group-collapse-icon"
+                    aria-hidden="true"
+                  >
+                    <path d="m18 15-6-6-6 6" />
+                  </svg>
                 </button>
               </div>
-            </div>
 
-            <!-- 网页收藏分组：支持长按直接拖拽与跨组拖拽 -->
-            <div v-if="currentGroupType === 'webpage'">
-              <div v-if="itemGroup.items">
-                <VueDraggable
-                  v-model="itemGroup.items"
-                  item-key="id"
-                  :group="dragGroupName"
-                  :animation="220"
-                  :delay="350"
-                  :delay-on-touch-only="false"
-                  :touch-start-threshold="6"
-                  :force-fallback="true"
-                  :fallback-on-body="true"
-                  :fallback-tolerance="4"
-                  fallback-class="sp-drag-fallback"
-                  ghost-class="sp-drag-ghost"
-                  chosen-class="sp-drag-chosen"
-                  drag-class="sp-drag-active"
-                  :data-group-id="itemGroup.id"
-                  class="sp-webpage-list show-native-scrollbar"
-                  :class="[
-                    itemGroup.items.length > 10 ? 'is-scrollable' : '',
-                    itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : '',
-                  ]"
-                  :style="{ gap: `${panelState.panelConfig.webpageListGapPx ?? 10}px` }"
-                  :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
-                  @choose="handleDragChoose"
-                  @unchoose="handleDragUnchoose"
-                  @start="handleDragStart"
-                  @end="handleDragEnd"
-                >
-                  <div
-                    v-for="item in itemGroup.items"
-                    :key="item.id"
-                    class="sp-webpage-row group"
-                    :class="{ 'is-pinned': item.pinned }"
-                    @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
-                    @touchstart.passive="(e) => handleItemTouchStart(e, item)"
-                    @touchmove.passive="handleItemTouchMove"
-                    @touchend="handleItemTouchEnd"
-                    @touchcancel="handleItemTouchEnd"
-                  >
-                    <a
-                      :href="getSafeItemHref(item.url)"
-                      :tabindex="getSafeItemHref(item.url) ? undefined : 0"
-                      :target="item.openMethod === 2 ? '_blank' : undefined"
-                      :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
-                      draggable="false"
-                      class="sp-webpage-link"
-                      @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
-                      @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
-                    >
-                      <span class="sp-webpage-indicator" aria-hidden="true" />
-                      <div class="sp-webpage-main">
-                        <NEllipsis
-                          class="sp-webpage-title"
-                          :tooltip="false"
-                          :line-clamp="1"
+              <!-- 分组内容体（支持整行点击平滑收缩/展开） -->
+              <Transition
+                :css="false"
+                @before-enter="onGroupCollapseBeforeEnter"
+                @enter="onGroupCollapseEnter"
+                @after-enter="onGroupCollapseAfterEnter"
+                @enter-cancelled="onGroupCollapseAfterEnter"
+                @before-leave="onGroupCollapseBeforeLeave"
+                @leave="onGroupCollapseLeave"
+                @after-leave="onGroupCollapseAfterLeave"
+                @leave-cancelled="onGroupCollapseAfterLeave"
+              >
+                <div v-show="!isGroupCollapsed(itemGroup.id)" class="sp-group-body">
+                  <!-- 网页收藏分组：支持长按直接拖拽与跨组拖拽 -->
+                  <div v-if="currentGroupType === 'webpage'">
+                    <div v-if="itemGroup.items">
+                      <VueDraggable
+                        v-model="itemGroup.items"
+                        item-key="id"
+                        :group="dragGroupName"
+                        :animation="220"
+                        :delay="350"
+                        :delay-on-touch-only="false"
+                        :touch-start-threshold="6"
+                        :force-fallback="true"
+                        :fallback-on-body="true"
+                        :fallback-tolerance="4"
+                        fallback-class="sp-drag-fallback"
+                        ghost-class="sp-drag-ghost"
+                        chosen-class="sp-drag-chosen"
+                        drag-class="sp-drag-active"
+                        :data-group-id="itemGroup.id"
+                        class="sp-webpage-list show-native-scrollbar"
+                        :class="[
+                          itemGroup.items.length > 10 ? 'is-scrollable' : '',
+                          itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : '',
+                        ]"
+                        :style="{ gap: `${panelState.panelConfig.webpageListGapPx ?? 10}px` }"
+                        :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
+                        @choose="handleDragChoose"
+                        @unchoose="handleDragUnchoose"
+                        @start="handleDragStart"
+                        @end="handleDragEnd"
+                      >
+                        <div
+                          v-for="item in itemGroup.items"
+                          :key="item.id"
+                          class="sp-webpage-row group"
+                          :class="{ 'is-pinned': item.pinned }"
+                          @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
+                          @touchstart.passive="(e) => handleItemTouchStart(e, item)"
+                          @touchmove.passive="handleItemTouchMove"
+                          @touchend="handleItemTouchEnd"
+                          @touchcancel="handleItemTouchEnd"
                         >
-                          {{ item.title }}
-                        </NEllipsis>
-                        <span v-if="item.pinned" class="sp-pin-badge">{{ $t('common.pin') }}</span>
-                      </div>
-                    </a>
+                          <a
+                            :href="getSafeItemHref(item.url)"
+                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :target="item.openMethod === 2 ? '_blank' : undefined"
+                            :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                            draggable="false"
+                            class="sp-webpage-link"
+                            @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
+                          >
+                            <span class="sp-webpage-indicator" aria-hidden="true" />
+                            <div class="sp-webpage-main">
+                              <NEllipsis
+                                class="sp-webpage-title"
+                                :tooltip="false"
+                                :line-clamp="1"
+                              >
+                                {{ item.title }}
+                              </NEllipsis>
+                              <span v-if="item.pinned" class="sp-pin-badge">{{ $t('common.pin') }}</span>
+                            </div>
+                          </a>
 
-                    <div
-                      v-if="isLoggedIn && !isDragging && !isMobile"
-                      class="sp-webpage-row-actions"
-                    >
+                          <div
+                            v-if="isLoggedIn && !isDragging && !isMobile"
+                            class="sp-webpage-row-actions"
+                          >
+                            <button
+                              type="button"
+                              class="sp-row-action-btn"
+                              :title="item.pinned ? $t('common.unpin') : $t('common.pin')"
+                              :aria-label="item.pinned ? $t('common.unpin') : $t('common.pin')"
+                              @click.stop="quickTogglePinWebpage(item)"
+                            >
+                              <SvgIcon class="text-[14px]" :icon="item.pinned ? 'lucide:pin-off' : 'lucide:pin'" />
+                            </button>
+                            <button
+                              type="button"
+                              class="sp-row-action-btn"
+                              :title="t('common.edit')"
+                              :aria-label="t('common.edit')"
+                              @click.stop="quickEditWebpage(item)"
+                            >
+                              <SvgIcon class="text-[14px]" icon="lucide:square-pen" />
+                            </button>
+                            <button
+                              type="button"
+                              class="sp-row-action-btn is-danger"
+                              :title="t('common.delete')"
+                              :aria-label="t('common.delete')"
+                              @click.stop="quickDeleteWebpage(item)"
+                            >
+                              <SvgIcon class="text-[14px]" icon="lucide:trash-2" />
+                            </button>
+                          </div>
+                        </div>
+                      </VueDraggable>
+
                       <button
+                        v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
                         type="button"
-                        class="sp-row-action-btn"
-                        :title="item.pinned ? $t('common.unpin') : $t('common.pin')"
-                        :aria-label="item.pinned ? $t('common.unpin') : $t('common.pin')"
-                        @click.stop="quickTogglePinWebpage(item)"
+                        class="sp-empty-add-row mt-2"
+                        :title="$t('common.add')"
+                        :aria-label="$t('common.add')"
+                        @click="handleAddItem(itemGroup.id)"
                       >
-                        <SvgIcon class="text-[14px]" :icon="item.pinned ? 'lucide:pin-off' : 'lucide:pin'" />
-                      </button>
-                      <button
-                        type="button"
-                        class="sp-row-action-btn"
-                        :title="t('common.edit')"
-                        :aria-label="t('common.edit')"
-                        @click.stop="quickEditWebpage(item)"
-                      >
-                        <SvgIcon class="text-[14px]" icon="lucide:square-pen" />
-                      </button>
-                      <button
-                        type="button"
-                        class="sp-row-action-btn is-danger"
-                        :title="t('common.delete')"
-                        :aria-label="t('common.delete')"
-                        @click.stop="quickDeleteWebpage(item)"
-                      >
-                        <SvgIcon class="text-[14px]" icon="lucide:trash-2" />
+                        <SvgIcon icon="lucide:plus" class="text-[16px]" />
                       </button>
                     </div>
                   </div>
-                </VueDraggable>
 
-                <button
-                  v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
-                  type="button"
-                  class="sp-empty-add-row mt-2"
-                  :title="$t('common.add')"
-                  :aria-label="$t('common.add')"
-                  @click="handleAddItem(itemGroup.id)"
-                >
-                  <SvgIcon icon="lucide:plus" class="text-[16px]" />
-                </button>
-              </div>
-            </div>
+                  <!-- 网站导航分组：详情卡片 / 小图标宫格（长按 350ms 即可组内或跨组拖拽排序） -->
+                  <div v-else>
+                    <!-- 详情卡片 -->
+                    <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
+                      <div v-if="itemGroup.items">
+                        <VueDraggable
+                          v-model="itemGroup.items"
+                          item-key="id"
+                          :group="dragGroupName"
+                          :animation="220"
+                          :delay="350"
+                          :delay-on-touch-only="false"
+                          :touch-start-threshold="6"
+                          :force-fallback="true"
+                          :fallback-on-body="true"
+                          :fallback-tolerance="4"
+                          fallback-class="sp-drag-fallback"
+                          ghost-class="sp-drag-ghost"
+                          chosen-class="sp-drag-chosen"
+                          drag-class="sp-drag-active"
+                          :data-group-id="itemGroup.id"
+                          class="sp-icon-info-grid"
+                          :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
+                          :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
+                          @choose="handleDragChoose"
+                          @unchoose="handleDragUnchoose"
+                          @start="handleDragStart"
+                          @end="handleDragEnd"
+                        >
+                          <a
+                            v-for="item in itemGroup.items"
+                            :key="item.id"
+                            :href="getSafeItemHref(item.url)"
+                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :target="item.openMethod === 2 ? '_blank' : undefined"
+                            :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                            draggable="false"
+                            :aria-label="item.title"
+                            class="sp-item-focus-target sp-item-anchor"
+                            @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
+                            @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
+                            @touchstart.passive="(e) => handleItemTouchStart(e, item)"
+                            @touchmove.passive="handleItemTouchMove"
+                            @touchend="handleItemTouchEnd"
+                            @touchcancel="handleItemTouchEnd"
+                          >
+                            <AppIcon
+                              class="cursor-pointer"
+                              :item-info="item"
+                              :icon-text-color="panelState.panelConfig.iconTextColor"
+                              :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                              :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                              :clean-mode="isCleanMode"
+                              :eager="itemGroupIndex === 0"
+                              :card-style="PanelPanelConfigStyleEnum.info"
+                            />
+                          </a>
+                        </VueDraggable>
 
-            <!-- 网站导航分组：详情卡片 / 小图标宫格（长按 350ms 即可组内或跨组拖拽排序） -->
-            <div v-else>
-              <!-- 详情卡片 -->
-              <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
-                <div v-if="itemGroup.items">
-                  <VueDraggable
-                    v-model="itemGroup.items"
-                    item-key="id"
-                    :group="dragGroupName"
-                    :animation="220"
-                    :delay="350"
-                    :delay-on-touch-only="false"
-                    :touch-start-threshold="6"
-                    :force-fallback="true"
-                    :fallback-on-body="true"
-                    :fallback-tolerance="4"
-                    fallback-class="sp-drag-fallback"
-                    ghost-class="sp-drag-ghost"
-                    chosen-class="sp-drag-chosen"
-                    drag-class="sp-drag-active"
-                    :data-group-id="itemGroup.id"
-                    class="sp-icon-info-grid"
-                    :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                    :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
-                    @choose="handleDragChoose"
-                    @unchoose="handleDragUnchoose"
-                    @start="handleDragStart"
-                    @end="handleDragEnd"
-                  >
-                    <a
-                      v-for="item in itemGroup.items"
-                      :key="item.id"
-                      :href="getSafeItemHref(item.url)"
-                      :tabindex="getSafeItemHref(item.url) ? undefined : 0"
-                      :target="item.openMethod === 2 ? '_blank' : undefined"
-                      :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
-                      draggable="false"
-                      :aria-label="item.title"
-                      class="sp-item-focus-target sp-item-anchor"
-                      @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
-                      @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
-                      @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
-                      @touchstart.passive="(e) => handleItemTouchStart(e, item)"
-                      @touchmove.passive="handleItemTouchMove"
-                      @touchend="handleItemTouchEnd"
-                      @touchcancel="handleItemTouchEnd"
-                    >
-                      <AppIcon
-                        class="cursor-pointer"
-                        :item-info="item"
-                        :icon-text-color="panelState.panelConfig.iconTextColor"
-                        :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
-                        :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
-                        :clean-mode="isCleanMode"
-                        :eager="itemGroupIndex === 0"
-                        :card-style="PanelPanelConfigStyleEnum.info"
-                      />
-                    </a>
-                  </VueDraggable>
+                        <button
+                          v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
+                          type="button"
+                          class="sp-empty-add-card"
+                          @click="handleAddItem(itemGroup.id)"
+                        >
+                          <SvgIcon icon="lucide:plus" class="text-[18px]" />
+                          <span>{{ t('common.add') }}</span>
+                        </button>
+                      </div>
+                    </div>
 
-                  <button
-                    v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
-                    type="button"
-                    class="sp-empty-add-card"
-                    @click="handleAddItem(itemGroup.id)"
-                  >
-                    <SvgIcon icon="lucide:plus" class="text-[18px]" />
-                    <span>{{ t('common.add') }}</span>
-                  </button>
+                    <!-- 极简小图标宫格 -->
+                    <div v-else>
+                      <div v-if="itemGroup.items">
+                        <VueDraggable
+                          v-model="itemGroup.items"
+                          item-key="id"
+                          :group="dragGroupName"
+                          :animation="220"
+                          :delay="350"
+                          :delay-on-touch-only="false"
+                          :touch-start-threshold="6"
+                          :force-fallback="true"
+                          :fallback-on-body="true"
+                          :fallback-tolerance="4"
+                          fallback-class="sp-drag-fallback"
+                          ghost-class="sp-drag-ghost"
+                          chosen-class="sp-drag-chosen"
+                          drag-class="sp-drag-active"
+                          :data-group-id="itemGroup.id"
+                          class="sp-icon-compact-grid"
+                          :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
+                          :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
+                          @choose="handleDragChoose"
+                          @unchoose="handleDragUnchoose"
+                          @start="handleDragStart"
+                          @end="handleDragEnd"
+                        >
+                          <a
+                            v-for="item in itemGroup.items"
+                            :key="item.id"
+                            :href="getSafeItemHref(item.url)"
+                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :target="item.openMethod === 2 ? '_blank' : undefined"
+                            :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                            draggable="false"
+                            :aria-label="item.title"
+                            class="sp-item-focus-target sp-item-anchor"
+                            @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
+                            @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
+                            @touchstart.passive="(e) => handleItemTouchStart(e, item)"
+                            @touchmove.passive="handleItemTouchMove"
+                            @touchend="handleItemTouchEnd"
+                            @touchcancel="handleItemTouchEnd"
+                          >
+                            <AppIcon
+                              class="cursor-pointer"
+                              :item-info="item"
+                              :size="isMobile ? 64 : 60"
+                              :icon-text-color="panelState.panelConfig.iconTextColor"
+                              :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                              :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                              :clean-mode="isCleanMode"
+                              :eager="itemGroupIndex === 0"
+                              :card-style="PanelPanelConfigStyleEnum.icon"
+                            />
+                          </a>
+                        </VueDraggable>
+
+                        <button
+                          v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
+                          type="button"
+                          class="sp-empty-add-tile"
+                          :title="t('common.add')"
+                          :aria-label="t('common.add')"
+                          @click="handleAddItem(itemGroup.id)"
+                        >
+                          <SvgIcon icon="lucide:plus" class="text-[20px]" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <!-- 极简小图标宫格 -->
-              <div v-else>
-                <div v-if="itemGroup.items">
-                  <VueDraggable
-                    v-model="itemGroup.items"
-                    item-key="id"
-                    :group="dragGroupName"
-                    :animation="220"
-                    :delay="350"
-                    :delay-on-touch-only="false"
-                    :touch-start-threshold="6"
-                    :force-fallback="true"
-                    :fallback-on-body="true"
-                    :fallback-tolerance="4"
-                    fallback-class="sp-drag-fallback"
-                    ghost-class="sp-drag-ghost"
-                    chosen-class="sp-drag-chosen"
-                    drag-class="sp-drag-active"
-                    :data-group-id="itemGroup.id"
-                    class="sp-icon-compact-grid"
-                    :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                    :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
-                    @choose="handleDragChoose"
-                    @unchoose="handleDragUnchoose"
-                    @start="handleDragStart"
-                    @end="handleDragEnd"
-                  >
-                    <a
-                      v-for="item in itemGroup.items"
-                      :key="item.id"
-                      :href="getSafeItemHref(item.url)"
-                      :tabindex="getSafeItemHref(item.url) ? undefined : 0"
-                      :target="item.openMethod === 2 ? '_blank' : undefined"
-                      :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
-                      draggable="false"
-                      :aria-label="item.title"
-                      class="sp-item-focus-target sp-item-anchor"
-                      @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
-                      @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
-                      @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
-                      @touchstart.passive="(e) => handleItemTouchStart(e, item)"
-                      @touchmove.passive="handleItemTouchMove"
-                      @touchend="handleItemTouchEnd"
-                      @touchcancel="handleItemTouchEnd"
-                    >
-                      <AppIcon
-                        class="cursor-pointer"
-                        :item-info="item"
-                        :size="isMobile ? 64 : 60"
-                        :icon-text-color="panelState.panelConfig.iconTextColor"
-                        :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
-                        :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
-                        :clean-mode="isCleanMode"
-                        :eager="itemGroupIndex === 0"
-                        :card-style="PanelPanelConfigStyleEnum.icon"
-                      />
-                    </a>
-                  </VueDraggable>
-
-                  <button
-                    v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
-                    type="button"
-                    class="sp-empty-add-tile"
-                    :title="t('common.add')"
-                    :aria-label="t('common.add')"
-                    @click="handleAddItem(itemGroup.id)"
-                  >
-                    <SvgIcon icon="lucide:plus" class="text-[20px]" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
+              </Transition>
+            </section>
+          </VueDraggable>
         </main>
 
         <!-- 自定义页脚（经 XSS 净化） -->
@@ -1969,7 +2557,7 @@ onUnmounted(() => {
     <NBackTop
       :listen-to="() => scrollContainerRef"
       :right="panelState.panelConfig.rightScrollBarShow === false ? 12 : 24"
-      :bottom="Math.max(16, Number(panelState.panelConfig.marginBottom ?? 30))"
+      :bottom="Math.max(16, Number(panelState.panelConfig.marginBottom ?? 40))"
       style="background-color: transparent; border: none; box-shadow: none;"
     >
       <button
@@ -2271,7 +2859,7 @@ onUnmounted(() => {
   position: absolute;
   top: 0;
   left: 0;
-  right: 92px;
+  right: 128px;
   height: var(--sp-topbar-h);
   z-index: 35;
 }
@@ -2352,6 +2940,9 @@ onUnmounted(() => {
 .sp-skeleton-group-header {
   gap: 8px;
   min-height: 24px;
+  padding: 0;
+  margin: 0 0 14px 0;
+  cursor: default;
 }
 
 .sp-skeleton-compact-tile {
@@ -2384,17 +2975,100 @@ onUnmounted(() => {
 }
 
 /* 分组区块 */
+.sp-group-list {
+  display: block;
+}
+
+.sp-group-section {
+  position: relative;
+}
+
 .sp-group-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
   margin-bottom: 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: margin-bottom 200ms var(--sp-ease);
+}
+
+.sp-group-header.is-collapsed {
+  margin-bottom: 0;
+}
+
+.sp-group-header.is-editing {
+  cursor: default;
 }
 
 .sp-group-title-wrap {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.sp-group-title-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sp-group-title-trigger.sp-group-drag-handle {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.sp-group-drag-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: -2px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sp-ink-secondary);
+  opacity: 0.45;
   flex-shrink: 0;
+  transition: opacity var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-group-drag-svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  font-size: 15px;
+}
+
+.sp-group-drag-icon.is-disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.sp-group-section:hover .sp-group-drag-icon:not(.is-disabled),
+.sp-group-header:focus-within .sp-group-drag-icon:not(.is-disabled) {
+  opacity: 0.78;
+}
+
+.sp-group-title-trigger.sp-group-drag-handle:hover .sp-group-drag-icon:not(.is-disabled) {
+  opacity: 1;
+  color: var(--sp-ink);
+}
+
+.sp-home.is-wallpaper-canvas .sp-group-drag-icon {
+  color: var(--sp-bg-text-muted);
+}
+
+.sp-home.is-wallpaper-canvas .sp-group-title-trigger.sp-group-drag-handle:hover .sp-group-drag-icon:not(.is-disabled) {
+  color: var(--sp-bg-text);
 }
 
 .sp-group-title {
@@ -2402,15 +3076,76 @@ onUnmounted(() => {
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sp-home.is-clean-canvas .sp-group-title {
+.sp-home.is-clean-canvas .sp-group-title,
+.sp-home.is-clean-canvas .sp-group-title-editor {
   color: var(--sp-ink);
 }
 
-.sp-home.is-wallpaper-canvas .sp-group-title {
+.sp-home.is-wallpaper-canvas .sp-group-title,
+.sp-home.is-wallpaper-canvas .sp-group-title-editor {
   color: var(--sp-bg-text);
   text-shadow: none;
+}
+
+.sp-group-title-editor {
+  display: inline-grid;
+  align-items: center;
+  max-width: min(280px, 56vw);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.sp-group-title-mirror,
+.sp-group-title-input {
+  grid-area: 1 / 1;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.sp-group-title-mirror {
+  visibility: hidden;
+  white-space: pre;
+  padding-right: 2px;
+  pointer-events: none;
+}
+
+.sp-group-title-input {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  caret-color: currentColor;
+  outline: none;
+  user-select: text;
+}
+
+.sp-group-title-input:focus,
+.sp-group-title-input:focus-visible {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.sp-group-title-input:disabled {
+  opacity: 0.7;
+  cursor: wait;
 }
 
 .sp-group-count {
@@ -2422,9 +3157,31 @@ onUnmounted(() => {
   border: none;
   box-shadow: var(--sp-control-rest-shadow, none);
   color: var(--sp-control-ink-secondary);
+  flex-shrink: 0;
 }
 
-.sp-group-add-btn {
+.sp-group-hover-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-3px);
+  transition: opacity var(--sp-dur-fast) var(--sp-ease),
+              transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-group-section:hover .sp-group-hover-actions,
+.sp-group-header:focus-within .sp-group-hover-actions,
+.sp-group-hover-actions.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.sp-group-action-btn,
+.sp-group-collapse-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2436,32 +3193,87 @@ onUnmounted(() => {
   background: transparent;
   color: var(--sp-ink-secondary);
   cursor: pointer;
-  opacity: 0;
+  flex-shrink: 0;
   transition: opacity var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
               box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
-.sp-group-add-btn.is-visible,
-.sp-group-add-btn:focus-visible {
+.sp-group-action-btn:not(:disabled):hover,
+.sp-group-collapse-btn:hover {
+  background-color: var(--sp-control-bg);
+  color: var(--sp-hover-text-on-surface);
+  box-shadow: var(--sp-control-hover-glow);
+}
+
+.sp-group-action-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sp-group-collapse-btn {
+  opacity: 0.56;
+}
+
+.sp-group-collapse-btn.is-collapsed {
+  opacity: 0.84;
+}
+
+.sp-group-section:hover .sp-group-collapse-btn,
+.sp-group-header:focus-within .sp-group-collapse-btn,
+.sp-group-collapse-btn:focus-visible {
   opacity: 1;
 }
 
-.sp-group-add-btn:hover {
-  background-color: var(--sp-control-bg);
-  color: var(--sp-hover-text-on-surface);
-  box-shadow: var(--sp-control-hover-glow);
+.sp-group-collapse-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 200ms var(--sp-ease);
 }
 
-.sp-home.is-wallpaper-canvas .sp-group-add-btn {
+.sp-group-collapse-btn.is-collapsed .sp-group-collapse-icon {
+  transform: rotate(180deg);
+}
+
+.sp-home.is-wallpaper-canvas .sp-group-action-btn,
+.sp-home.is-wallpaper-canvas .sp-group-collapse-btn {
   color: var(--sp-bg-text-muted);
 }
 
-.sp-home.is-wallpaper-canvas .sp-group-add-btn:hover {
+.sp-home.is-wallpaper-canvas .sp-group-action-btn:not(:disabled):hover,
+.sp-home.is-wallpaper-canvas .sp-group-collapse-btn:hover {
   background-color: var(--sp-control-bg);
   color: var(--sp-hover-text-on-surface);
   box-shadow: var(--sp-control-hover-glow);
+}
+
+.sp-group-body {
+  position: relative;
+}
+
+:deep(.sp-group-drag-fallback) {
+  opacity: 0.78 !important;
+  pointer-events: none !important;
+  z-index: 9999 !important;
+}
+
+:deep(.sp-group-drag-ghost) {
+  opacity: 0.36;
+  border-radius: var(--sp-ui-radius);
+  outline: 1.5px dashed var(--sp-accent);
+  outline-offset: 6px;
+  background-color: var(--sp-accent-tint);
+}
+
+:deep(.sp-group-drag-chosen) {
+  opacity: 0.96;
+}
+
+:deep(.sp-group-drag-active) {
+  opacity: 0.92;
 }
 
 /* 长按跨组拖拽反馈 */
@@ -2864,6 +3676,27 @@ onUnmounted(() => {
   color: var(--sp-hover-text-on-surface);
 }
 
+.sp-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sp-tool-btn:disabled:hover {
+  background-color: transparent;
+  color: var(--sp-search-surface-ink);
+}
+
+.sp-collapse-all-icon {
+  width: 17px;
+  height: 17px;
+  display: block;
+  transition: transform 200ms var(--sp-ease);
+}
+
+.sp-collapse-all-btn.is-collapsed .sp-collapse-all-icon {
+  transform: rotate(180deg);
+}
+
 .sp-tool-btn.is-accent {
   color: var(--sp-accent);
   background-color: var(--sp-accent-tint);
@@ -2906,8 +3739,10 @@ onUnmounted(() => {
     box-shadow: var(--sp-control-rest-shadow, none);
   }
 
-  .sp-group-add-btn:hover,
+  .sp-group-action-btn:hover,
+  .sp-group-collapse-btn:hover,
   .sp-row-action-btn:hover {
+    background-color: transparent;
     box-shadow: none;
   }
 }

@@ -650,22 +650,22 @@ onBeforeUnmount(() => {
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.topMargin') }}</span>
           <NSlider v-model:value="panelState.panelConfig.marginTop" :step="2" :max="160" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginTop ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginTop ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.bottomMargin') }}</span>
           <NSlider v-model:value="panelState.panelConfig.marginBottom" :step="2" :max="160" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginBottom ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginBottom ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.headerToTopbarGap') }}</span>
           <NSlider v-model:value="panelState.panelConfig.searchToBelowGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.searchToBelowGapPx ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.searchToBelowGapPx ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.topbarToFirstGroupGap') }}</span>
           <NSlider v-model:value="panelState.panelConfig.tabsToFirstGroupGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.tabsToFirstGroupGapPx ?? 30 }}px</span>
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.tabsToFirstGroupGapPx ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>

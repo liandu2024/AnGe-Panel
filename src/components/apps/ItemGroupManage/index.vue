@@ -21,7 +21,6 @@ const ms = useMessage()
 const dialog = useDialog()
 const panelState = usePanelState()
 const saving = ref(false)
-const dragging = ref(false)
 let sortSeq = 0
 
 function createDefaultGroup(groupType: 'website' | 'webpage'): Panel.ItemIconGroup {
@@ -68,14 +67,6 @@ function handleSwitchGroupType(groupType: 'website' | 'webpage') {
     return
   currentGroupType.value = groupType
   refreshList()
-}
-
-function handleDragStart() {
-  dragging.value = true
-}
-
-function handleDragEnd() {
-  dragging.value = false
 }
 
 function handleDragSortUpdate() {
@@ -219,7 +210,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="sp-gm-list-wrap" :class="{ 'is-dragging': dragging }">
+    <div class="sp-gm-list-wrap">
       <VueDraggable
         v-model="groups"
         item-key="id"
@@ -228,8 +219,6 @@ onMounted(() => {
         chosen-class="sp-gm-row-chosen"
         :animation="220"
         class="sp-gm-list"
-        @start="handleDragStart"
-        @end="handleDragEnd"
         @update="handleDragSortUpdate"
       >
         <div
@@ -373,14 +362,7 @@ onMounted(() => {
 }
 
 .sp-gm-list-wrap {
-  border-radius: var(--sp-ui-radius);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
-  padding: 10px;
-}
-
-.sp-gm-list-wrap.is-dragging {
-  border-color: var(--sp-hover-border);
+  padding: 0;
 }
 
 .sp-gm-list {

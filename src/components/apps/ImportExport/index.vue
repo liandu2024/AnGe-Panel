@@ -27,7 +27,7 @@ const importRoundModalShow = ref(false)
 const exportRoundModalShow = ref(false)
 const loading = ref(false)
 const uploadLoading = ref(false)
-const version = ref(import.meta.env.VITE_APP_VERSION || '2.14')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.15')
 
 const importObj = ref<ImportJsonResult | null>(null)
 const importItems = ref<string[]>(['icons'])
@@ -480,10 +480,6 @@ async function handleStartImport() {
 }
 
 .sp-io-notice {
-  padding: 10px 12px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--sp-ink-secondary);

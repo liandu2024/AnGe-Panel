@@ -585,11 +585,8 @@ onMounted(() => {
 }
 
 .sp-fm-tip {
-  padding: 9px 12px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
   font-size: 12px;
+  line-height: 1.5;
   color: var(--sp-ink-secondary);
 }
 

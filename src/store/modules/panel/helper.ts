@@ -55,10 +55,10 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     clockShowSecond: false,
     searchBoxShow: true,
     searchBoxSearchIcon: true,
-    marginBottom: 30,
-    marginTop: 30,
+    marginBottom: 40,
+    marginTop: 40,
     marginUnit: 'px',
-    spacingVersion: 2,
+    spacingVersion: 3,
     maxWidth: 1200,
     maxWidthUnit: 'px',
     marginX: 50,
@@ -71,8 +71,8 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     rightScrollBarShow: true,
 
     // Spacing (px)
-    searchToBelowGapPx: 30,
-    tabsToFirstGroupGapPx: 30,
+    searchToBelowGapPx: 40,
+    tabsToFirstGroupGapPx: 40,
     groupToGroupGapPx: 40,
     webpageListGapPx: 10,
   }
@@ -100,37 +100,50 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.backgroundMaskLight = clampWallpaperMask(config?.backgroundMaskLight, DEFAULT_BG_MASK_LIGHT)
   merged.backgroundMaskDark = clampWallpaperMask(config?.backgroundMaskDark, DEFAULT_BG_MASK_DARK)
   merged.controlBgOpacity = clampControlBgOpacity(config?.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
-  // 旧配置（未标记 marginUnit: 'px'）原为 % 单位，平滑迁移至默认 30px
+  const prevSpacingVersion = Number(config?.spacingVersion ?? 0)
+  const isLegacyV1 = !config || prevSpacingVersion < 2
+  const isLegacyV2 = !config || prevSpacingVersion < 3
+
+  // 旧配置（未标记 marginUnit: 'px'）原为 % 单位，平滑迁移至默认 40px
   if (config?.marginUnit !== 'px') {
-    merged.marginTop = 30
-    merged.marginBottom = 30
+    merged.marginTop = 40
+    merged.marginBottom = 40
     merged.marginUnit = 'px'
   }
   else {
-    merged.marginTop = clampSpacing(merged.marginTop, 30, 0, 160)
-    merged.marginBottom = clampSpacing(merged.marginBottom, 30, 0, 160)
+    merged.marginTop = (isLegacyV2 && (config?.marginTop === undefined || config?.marginTop === 30))
+      ? 40
+      : clampSpacing(merged.marginTop, 40, 0, 160)
+    merged.marginBottom = (isLegacyV2 && (config?.marginBottom === undefined || config?.marginBottom === 30))
+      ? 40
+      : clampSpacing(merged.marginBottom, 40, 0, 160)
   }
 
-  // 合并布局后的新边距体系（spacingVersion = 2）：取消冗余上下内边距叠加，并将历史旧默认值平滑升级为 30px
-  const isLegacySpacing = !config || Number(config.spacingVersion ?? 0) < 2
+  // 合并布局后的新边距体系（spacingVersion = 3）：统一默认上下边距与各级纵向间距为 40px，保留用户自定义值
   merged.paddingTop = 0
   merged.paddingBottom = 0
-  merged.marginX = (isLegacySpacing && (config?.marginX === undefined || config?.marginX === 8))
+  merged.marginX = (isLegacyV1 && (config?.marginX === undefined || config?.marginX === 8))
     ? 50
     : clampSpacing(merged.marginX, 50, 0, 100)
-  merged.searchToBelowGapPx = (isLegacySpacing && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 24))
-    ? 30
-    : clampSpacing(merged.searchToBelowGapPx, 30, 0, 120)
-  merged.tabsToFirstGroupGapPx = (isLegacySpacing && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 32))
-    ? 30
-    : clampSpacing(merged.tabsToFirstGroupGapPx, 30, 0, 120)
-  merged.groupToGroupGapPx = (isLegacySpacing && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 32))
+  merged.searchToBelowGapPx = (
+    (isLegacyV1 && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 24))
+    || (isLegacyV2 && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 30))
+  )
+    ? 40
+    : clampSpacing(merged.searchToBelowGapPx, 40, 0, 120)
+  merged.tabsToFirstGroupGapPx = (
+    (isLegacyV1 && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 32))
+    || (isLegacyV2 && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 30))
+  )
+    ? 40
+    : clampSpacing(merged.tabsToFirstGroupGapPx, 40, 0, 120)
+  merged.groupToGroupGapPx = (isLegacyV1 && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 32))
     ? 40
     : clampSpacing(merged.groupToGroupGapPx, 40, 0, 120)
-  merged.webpageListGapPx = (isLegacySpacing && (config?.webpageListGapPx === undefined || config?.webpageListGapPx === 8))
+  merged.webpageListGapPx = (isLegacyV1 && (config?.webpageListGapPx === undefined || config?.webpageListGapPx === 8))
     ? 10
     : clampSpacing(merged.webpageListGapPx, 10, 0, 28)
-  merged.spacingVersion = 2
+  merged.spacingVersion = 3
   return merged
 }
 

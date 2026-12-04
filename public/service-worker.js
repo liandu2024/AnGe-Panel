@@ -1,4 +1,4 @@
-const CACHE_RESET_VERSION = '20261204-v2.14'
+const CACHE_RESET_VERSION = '20261205-v2.15'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting())
