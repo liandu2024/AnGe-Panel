@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
 	<meta charset="UTF-8">
-	<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-	<meta content="yes" name="apple-mobile-web-app-capable"/>
-	<link rel="apple-touch-icon" href="/favicon.ico">
-	<link rel="stylesheet"  href="/custom/index.css">
+	<meta name="color-scheme" content="light dark">
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+	<link rel="icon" href="/favicon.ico?v=2" sizes="any">
+	<meta content="yes" name="apple-mobile-web-app-capable" />
+	<link rel="apple-touch-icon" href="/favicon.ico?v=2">
+	<link rel="stylesheet" href="/custom/index.css">
 	<meta name="viewport"
-		content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover" />
+		content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 	<title>AnGe-Panel</title>
 	<script>
 		(function () {
@@ -22,93 +24,73 @@
 			}
 			window.addEventListener('load', function () {
 				if (!('serviceWorker' in navigator)) {
-					clearCaches()
 					return
 				}
 				navigator.serviceWorker.getRegistrations().then(function (registrations) {
+					if (!registrations || registrations.length === 0)
+						return
 					return Promise.all(registrations.map(function (registration) {
 						return registration.unregister()
-					}))
-				}).then(clearCaches).catch(clearCaches)
+					})).then(clearCaches)
+				}).catch(function () {})
 			})
 		})()
 	</script>
-  <script type="module" crossorigin src="/assets/index-4d989675.js?v=release-v204"></script>
-  <link rel="stylesheet" href="/assets/index-50010fd1.css?v=release-v204">
-  <style>
-    .login-powered{color:#64748b}.login-powered-link{color:#475569}.dark .login-card{color:#1f2937;background-color:#fffffff5!important;border-color:#c7d0dc!important}.dark .login-card .n-input,.dark .login-card .n-base-selection{--n-color:#fff!important;--n-color-focus:#fff!important;--n-color-active:#fff!important;--n-text-color:#111827!important;--n-placeholder-color:#64748b!important;--n-icon-color:#64748b!important;--n-border:1px solid #cbd5e1!important;--n-border-hover:1px solid #7dd3fc!important;--n-border-focus:1px solid #34d399!important;--n-border-active:1px solid #34d399!important;--n-caret-color:#10b981!important;--n-box-shadow-focus:0 0 0 2px #34d39929!important}.dark .login-card .n-input-wrapper,.dark .login-card .n-input__input-el,.dark .login-card .n-base-selection-label{color:#111827!important;background-color:#fff!important}.dark .login-card .n-input__placeholder,.dark .login-card .n-base-selection-placeholder,.dark .login-card .n-input__input-el::placeholder{color:#64748b!important;opacity:1!important}.dark .login-card .svg-icon,.dark .login-card .n-base-suffix,.dark .login-card .n-base-selection-label__render-label{color:#64748b!important}.dark .login-card .login-submit .n-button__content{color:#0f172a!important}.dark a[href="https://ai.superdoor.top"]{color:#d1fae5!important}.dark a[href="https://ai.opendoor.sbs"]{color:#dbeafe!important}.sun-main>.show-native-scrollbar{scrollbar-gutter:stable both-edges}
-  </style>
+  <script type="module" crossorigin src="/assets/index-5b21bb38.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-vue-273298c8.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-naive-aef5eb14.js">
+  <link rel="stylesheet" href="/assets/index-0505fb6f.css">
 </head>
 
-<body class="dark:bg-black">
+<body>
 	<div id="app">
 		<style>
+			:root {
+				color-scheme: light dark;
+			}
+			html, body {
+				margin: 0;
+				padding: 0;
+				background: #EEF1F6;
+				color: #111827;
+			}
 			.loading-wrap {
 				display: flex;
+				flex-direction: column;
 				justify-content: center;
 				align-items: center;
-				height: 100vh;
+				gap: 14px;
+				height: 100dvh;
+				font-family: 'Geist', -apple-system, 'PingFang SC', 'Noto Sans SC', sans-serif;
 			}
-
-			.balls {
-				width: 4em;
-				display: flex;
-				flex-flow: row nowrap;
-				align-items: center;
-				justify-content: space-between;
+			.loading-ring {
+				width: 24px;
+				height: 24px;
+				border-radius: 999px;
+				border: 2px solid #E4E4E7;
+				border-top-color: #0F766E;
+				animation: sp-spin 0.75s linear infinite;
 			}
-
-			.balls div {
-				width: 0.8em;
-				height: 0.8em;
-				border-radius: 50%;
-				background-color: #4b9e5f;
+			@keyframes sp-spin {
+				to { transform: rotate(360deg); }
 			}
-
-			.balls div:nth-of-type(1) {
-				transform: translateX(-100%);
-				animation: left-swing 0.5s ease-in alternate infinite;
-			}
-
-			.balls div:nth-of-type(3) {
-				transform: translateX(-95%);
-				animation: right-swing 0.5s ease-out alternate infinite;
-			}
-
-			@keyframes left-swing {
-
-				50%,
-				100% {
-					transform: translateX(95%);
-				}
-			}
-
-			@keyframes right-swing {
-				50% {
-					transform: translateX(-95%);
-				}
-
-				100% {
-					transform: translateX(100%);
-				}
-			}
-
 			@media (prefers-color-scheme: dark) {
-				body {
-					background: #121212;
+				html, body {
+					background: #0D1117;
+					color: #F3F6FA;
+				}
+				.loading-ring {
+					border-color: rgba(255, 255, 255, 0.12);
+					border-top-color: #2DD4BF;
 				}
 			}
 		</style>
 		<div class="loading-wrap">
-			<div class="balls">
-				<div></div>
-				<div></div>
-				<div></div>
-			</div>
+			<div class="loading-ring"></div>
 		</div>
 	</div>
 	
-	<script src="/custom/index.js"></script>
+	<script defer src="/custom/index.js"></script>
 </body>
 
 </html>

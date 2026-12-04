@@ -1,29 +1,101 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { UploadFileInfo } from 'naive-ui'
-import { NButton, NButtonGroup, NCard, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSpin, NSlider, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
+import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { getList } from '@/api/system/file'
-import { RoundCardModal } from '@/components/common'
-import { useAuthStore, usePanelState } from '@/store'
+import { RoundCardModal, SvgIcon } from '@/components/common'
+import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { set as setUserConfig } from '@/api/panel/userConfig'
 import { PanelPanelConfigStyleEnum } from '@/enums/panel'
+import type { Theme } from '@/store/modules/app/helper'
+import {
+  DEFAULT_CONTROL_BG_OPACITY,
+  clampControlBgOpacity,
+  controlBgRgba,
+} from '@/utils/surfaceAppearance'
 import { t } from '@/locales'
 
 const authStore = useAuthStore()
+const appStore = useAppStore()
 const panelState = usePanelState()
 const ms = useMessage()
-const showWallpaperInput = ref(false)
 
+const showWallpaperInput = ref(false)
 const wallpaperPickerShow = ref(false)
 const wallpaperPickerLoading = ref(false)
 const wallpaperList = ref<File.Info[]>([])
+const saving = ref(false)
+
+const controlOpacityPresets = computed(() => [
+  { label: t('apps.baseSettings.opacityPreset0'), value: 0 },
+  { label: t('apps.baseSettings.opacityPreset30'), value: 30 },
+  { label: t('apps.baseSettings.opacityPreset50'), value: 50 },
+  { label: t('apps.baseSettings.opacityPreset75'), value: 75 },
+  { label: t('apps.baseSettings.opacityPreset100'), value: 100 },
+])
+
+const currentControlOpacity = computed(() =>
+  clampControlBgOpacity(panelState.panelConfig.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY),
+)
+
+const lightControlPreviewBg = computed(() => controlBgRgba(false, currentControlOpacity.value))
+const darkControlPreviewBg = computed(() => controlBgRgba(true, currentControlOpacity.value))
+
+function handleUpdateControlOpacity(val: number) {
+  panelState.panelConfig.controlBgOpacity = clampControlBgOpacity(val, DEFAULT_CONTROL_BG_OPACITY)
+}
+
+let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let suppressNextWatch = false
+
 const wallpaperCountLabel = computed(() => wallpaperList.value.length)
+
+const themeModes = computed<{ label: string; value: Theme }[]>(() => [
+  { label: t('apps.userInfo.themeStyle.auto').trim(), value: 'auto' },
+  { label: t('apps.userInfo.themeStyle.light').trim(), value: 'light' },
+  { label: t('apps.userInfo.themeStyle.dark').trim(), value: 'dark' },
+])
+
+const radiusPresets = computed(() => [
+  { label: t('apps.baseSettings.radiusPresetSquare'), value: 0 },
+  { label: t('apps.baseSettings.radiusPresetSharp'), value: 8 },
+  { label: t('apps.baseSettings.radiusPresetStandard'), value: 12 },
+  { label: t('apps.baseSettings.radiusPresetSoft'), value: 16 },
+])
+
+const iconTypeOptions = computed(() => [
+  { label: t('apps.baseSettings.detailIcon'), value: PanelPanelConfigStyleEnum.info },
+  { label: t('apps.baseSettings.smallIcon'), value: PanelPanelConfigStyleEnum.icon },
+])
+
+const maxWidthUnitOption = [
+  { label: 'px', value: 'px' },
+  { label: '%', value: '%' },
+]
+
+const effectiveRadiusLabel = computed(() => {
+  if (panelState.panelConfig.globalRadiusEnabled === false)
+    return t('apps.baseSettings.radiusSquareLabel')
+  const val = Number(panelState.panelConfig.globalRadiusPx ?? 12)
+  return `${val}px`
+})
+
+function handleSelectRadiusPreset(px: number) {
+  panelState.panelConfig.globalRadiusEnabled = px > 0
+  panelState.panelConfig.globalRadiusPx = px
+}
+
+function handleUpdateMaxWidth(v: string) {
+  const n = Number(v)
+  panelState.panelConfig.maxWidth = (Number.isFinite(n) && n > 0) ? n : 1200
+}
 
 async function loadWallpaperList() {
   wallpaperPickerLoading.value = true
   try {
-    const { data } = await getList<Common.ListResponse<File.Info[]>>('wallpaper')
-    wallpaperList.value = data.list || []
+    const { code, data } = await getList<Common.ListResponse<File.Info[]>>('wallpaper')
+    if (code === 0)
+      wallpaperList.value = data.list || []
   }
   finally {
     wallpaperPickerLoading.value = false
@@ -38,51 +110,9 @@ function openWallpaperPicker() {
 
 function handlePickWallpaper(src: string) {
   panelState.panelConfig.backgroundImageSrc = src
-  setUserConfig({ panel: panelState.panelConfig })
+  panelState.panelConfig.cleanCanvasMode = false
   wallpaperPickerShow.value = false
 }
-
-const isSaveing = ref(false)
-
-const iconTypeOptions = [
-  {
-    label: t('apps.baseSettings.detailIcon'),
-    value: PanelPanelConfigStyleEnum.info,
-  },
-  {
-    label: t('apps.baseSettings.smallIcon'),
-    value: PanelPanelConfigStyleEnum.icon,
-  },
-]
-
-const maxWidthUnitOption = [
-  {
-    label: 'px',
-    value: 'px',
-  },
-  {
-    label: '%',
-    value: '%',
-  },
-]
-
-const floatingToolsPositionOptions = [
-  { label: '右上角', value: 'right-top' },
-  { label: '右中间', value: 'right-middle' },
-  { label: '右下角', value: 'right-bottom' },
-]
-
-watch(panelState.panelConfig, () => {
-  if (!isSaveing.value) {
-    isSaveing.value = true
-
-    setTimeout(() => {
-      panelState.recordState()// 本地记录
-      isSaveing.value = false
-      uploadCloud()
-    }, 1000)
-  }
-})
 
 function handleUploadBackgroundFinish({
   file,
@@ -91,390 +121,859 @@ function handleUploadBackgroundFinish({
   file: UploadFileInfo
   event?: ProgressEvent
 }) {
-  const res = JSON.parse((event?.target as XMLHttpRequest).response)
-  panelState.panelConfig.backgroundImageSrc = res.data.imageUrl
+  try {
+    const raw = (event?.target as XMLHttpRequest | null)?.response
+    const res = raw ? JSON.parse(raw) : null
+    if (res?.code === 0 && res.data?.imageUrl) {
+      panelState.panelConfig.backgroundImageSrc = res.data.imageUrl
+      panelState.panelConfig.cleanCanvasMode = false
+      ms.success(t('common.success'))
+    }
+    else {
+      ms.error(res?.msg || t('common.uploadFail'))
+    }
+  }
+  catch {
+    ms.error(t('common.uploadFail'))
+  }
   return file
 }
 
-function uploadCloud() {
-  setUserConfig({ panel: panelState.panelConfig }).then((res) => {
-    if (res.code === 0)
-      ms.success(t('apps.baseSettings.configSaved'))
-    else
+async function uploadCloud(showToast = true) {
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer)
+    saveDebounceTimer = null
+  }
+  panelState.recordState()
+  saving.value = true
+  try {
+    const res = await setUserConfig({ panel: panelState.panelConfig })
+    if (res.code === 0) {
+      if (showToast)
+        ms.success(t('apps.baseSettings.configSaved'))
+    }
+    else {
       ms.error(t('apps.baseSettings.configFailed', { message: res.msg }))
-  })
+    }
+  }
+  catch {
+    ms.error(t('common.networkError'))
+  }
+  finally {
+    saving.value = false
+  }
 }
 
 function resetPanelConfig() {
+  suppressNextWatch = true
   panelState.resetPanelConfig()
-  uploadCloud()
+  uploadCloud(true)
+  nextTick(() => {
+    suppressNextWatch = false
+  })
 }
+
+// 从「直角 0px」重新开启全局圆角开关时，自动恢复默认 12px 避免界面无响应
+watch(
+  () => panelState.panelConfig.globalRadiusEnabled,
+  (enabled, prev) => {
+    if (enabled === true && prev === false && (!panelState.panelConfig.globalRadiusPx || panelState.panelConfig.globalRadiusPx <= 0))
+      panelState.panelConfig.globalRadiusPx = 12
+  },
+)
+
+watch(
+  () => panelState.panelConfig,
+  () => {
+    if (suppressNextWatch) {
+      suppressNextWatch = false
+      return
+    }
+    panelState.recordState()
+    if (saveDebounceTimer)
+      clearTimeout(saveDebounceTimer)
+    saveDebounceTimer = setTimeout(() => {
+      saveDebounceTimer = null
+      uploadCloud(false)
+    }, 650)
+  },
+  { deep: true },
+)
+
+onBeforeUnmount(() => {
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer)
+    saveDebounceTimer = null
+    // 卸载前落盘最后一次待保存修改
+    panelState.recordState()
+    setUserConfig({ panel: panelState.panelConfig }).catch(() => {})
+  }
+})
 </script>
 
 <template>
-  <div class="bg-slate-200 dark:bg-zinc-900 rounded-[10px] p-[8px] overflow-auto">
-    <NCard style="border-radius:10px" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        LOGO
+  <div class="sp-settings-flow">
+    <!-- 1. 主题与全局圆角 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.themeAndRadiusTitle') }}
+        </h3>
+        <span class="sp-section-desc">{{ $t('apps.baseSettings.themeAndRadiusDesc') }}</span>
       </div>
 
-      <div>
-        <div class="flex items-center mt-[5px] mb-[5px]">
-          <span class="mr-[10px]">显示顶部标题/时间</span>
-          <NSwitch v-model:value="panelState.panelConfig.topHeaderShow" />
+      <div class="sp-setting-row">
+        <div class="sp-row-meta">
+          <div class="sp-row-label">
+            {{ $t('apps.userInfo.theme') }}
+          </div>
+          <div class="sp-row-hint">
+            {{ $t('apps.baseSettings.themeColorHint') }}
+          </div>
         </div>
-        <div>
-          {{ $t('apps.baseSettings.textContent') }}
-        </div>
-        <div class="flex items-center mt-[5px]">
-          <NInput v-model:value="panelState.panelConfig.logoText" type="text" show-count :maxlength="20" placeholder="AnGe-Panel" />
-        </div>
-      </div>
-    </NCard>
-
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('apps.baseSettings.clock') }}
-      </div>
-      <div class="flex items-center mt-[5px]">
-        <span class="mr-[10px]">{{ $t('apps.baseSettings.clockSecondShow') }}</span>
-        <NSwitch v-model:value="panelState.panelConfig.clockShowSecond" />
-      </div>
-    </NCard>
-
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('apps.baseSettings.searchBar') }}
-      </div>
-      <div class="flex items-center mt-[5px]">
-        <span class="mr-[10px]">{{ $t('common.show') }}</span>
-        <NSwitch v-model:value="panelState.panelConfig.searchBoxShow" />
-      </div>
-      <div v-if="panelState.panelConfig.searchBoxShow" class="flex items-center mt-[5px]">
-        <span class="mr-[10px]">{{ $t('apps.baseSettings.searchBarSearchItem') }}</span>
-        <NSwitch v-model:value="panelState.panelConfig.searchBoxSearchIcon" />
-      </div>
-    </NCard>
-
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('common.icon') }}
-      </div>
-      <div class="mt-[5px]">
-        <div>
-          {{ $t('common.style') }}
-        </div>
-        <div class="flex items-center mt-[5px]">
-          <NSelect v-model:value="panelState.panelConfig.iconStyle" :options="iconTypeOptions" />
-        </div>
-      </div>
-
-      <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info" class="mt-[5px]">
-        <div>
-          {{ $t('apps.baseSettings.hideDescription') }}
-        </div>
-        <div class="flex items-center mt-[5px]">
-          <NSwitch v-model:value="panelState.panelConfig.iconTextInfoHideDescription" />
-        </div>
-      </div>
-
-      <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.icon" class="mt-[5px]">
-        <div>
-          {{ $t('apps.baseSettings.hideTitle') }}
-        </div>
-        <div class="flex items-center mt-[5px]">
-          <NSwitch v-model:value="panelState.panelConfig.iconTextIconHideTitle" />
-        </div>
-      </div>
-
-      <div class="mt-[5px]">
-        <div>
-          {{ $t('common.textColor') }}
-        </div>
-        <div class="flex items-center mt-[5px]">
-          <NColorPicker
-            v-model:value="panelState.panelConfig.iconTextColor"
-            :show-alpha="false"
-            size="small"
-            :modes="['hex']"
-            :swatches="[
-              '#000000',
-              '#ffffff',
-              '#18A058',
-              '#2080F0',
-              '#F0A020',
-            ]"
-          />
-        </div>
-      </div>
-    </NCard>
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('apps.baseSettings.wallpaper') }}
-      </div>
-      <NUpload
-        action="/api/file/uploadImg?fileType=wallpaper"
-        :show-file-list="false"
-        name="imgfile"
-        :headers="{
-          token: authStore.token as string,
-        }"
-        :directory-dnd="true"
-        @finish="handleUploadBackgroundFinish"
-      >
-        <NUploadDragger style="width: 100%;">
-          <div
-            class="h-[200px] w-full border bg-slate-100 flex justify-center items-center cursor-pointer rounded-[10px]"
-            :style="{ background: `url(${panelState.panelConfig.backgroundImageSrc}) no-repeat`, backgroundSize: 'cover' }"
+        <div class="sp-segment-group">
+          <button
+            v-for="mode in themeModes"
+            :key="mode.value"
+            type="button"
+            class="sp-segment-btn"
+            :class="{ 'is-active': appStore.theme === mode.value }"
+            @click="appStore.setTheme(mode.value)"
           >
-            <div class="text-shadow text-white">
-              {{ $t('apps.baseSettings.uploadOrDragText') }}
+            {{ mode.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="sp-radius-panel">
+        <div class="sp-setting-row !border-0 !py-0">
+          <div class="sp-row-meta">
+            <div class="sp-row-label flex items-center gap-2">
+              <span>{{ $t('apps.baseSettings.globalRadiusEnabled') }}</span>
+              <span class="sp-value-chip font-mono-tabular">{{ effectiveRadiusLabel }}</span>
+            </div>
+            <div class="sp-row-hint">
+              {{ $t('apps.baseSettings.globalRadiusHint') }}
             </div>
           </div>
-        </NUploadDragger>
-      </NUpload>
-
-      <div class="flex justify-end mt-2">
-        <NButton size="small" quaternary type="info" @click="openWallpaperPicker">
-          选择已上传壁纸（{{ wallpaperCountLabel }}）
-        </NButton>
-      </div>
-
-      <RoundCardModal v-model:show="wallpaperPickerShow" style="max-width: 900px;" size="small" title="选择已上传壁纸">
-        <div class="min-h-[180px]">
-          <div class="flex items-center justify-between mb-2">
-            <NButtonGroup size="small">
-              <NButton @click="loadWallpaperList" :loading="wallpaperPickerLoading">
-                刷新
-              </NButton>
-            </NButtonGroup>
-          </div>
-
-          <NSpin v-show="wallpaperPickerLoading" size="small" />
-          <div v-if="!wallpaperPickerLoading && wallpaperList.length === 0" class="text-slate-500 text-sm">
-            暂无已上传壁纸
-          </div>
-
-          <NGrid v-else cols="2 500:3 800:4" :x-gap="10" :y-gap="10">
-            <NGridItem v-for="(it, idx) in wallpaperList" :key="`wall-pick-${idx}`">
-              <div class="wall-pick-card" @click="handlePickWallpaper(it.src)">
-                <div class="wall-pick-thumb" :style="{ background: `url(${it.src}) center / cover no-repeat` }" />
-                <div class="wall-pick-name">{{ it.fileName }}</div>
-              </div>
-            </NGridItem>
-          </NGrid>
+          <NSwitch v-model:value="panelState.panelConfig.globalRadiusEnabled" />
         </div>
-      </RoundCardModal>
 
-      <div class="flex items-center mt-[5px]">
-        <span class="mr-[10px]">{{ $t('apps.baseSettings.customImageAddress') }}</span>
-        <NSwitch v-model:value="showWallpaperInput" />
-      </div>
-      <div v-if="showWallpaperInput" class="mt-1">
-        <NInput v-model:value="panelState.panelConfig.backgroundImageSrc" type="text" size="small" clearable />
-      </div>
-
-      <div class="flex items-center mt-[10px]">
-        <span class="mr-[10px]">{{ $t('apps.baseSettings.vague') }}</span>
-        <NSlider v-model:value="panelState.panelConfig.backgroundBlur" class="max-w-[200px]" :step="2" :max="20" />
-      </div>
-
-      <div class="flex items-center mt-[10px]">
-        <span class="mr-[10px]">{{ $t('apps.baseSettings.mask') }}</span>
-        <NSlider v-model:value="panelState.panelConfig.backgroundMaskNumber" class="max-w-[200px]" :step="0.1" :max="1" />
-      </div>
-    </NCard>
-
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('apps.baseSettings.contentArea') }}
-      </div>
-
-      <NGrid cols="2">
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[5px]">
-            <span class="mr-[10px]">{{ $t('apps.baseSettings.netModeChangeButtonShow') }}</span>
-            <NSwitch v-model:value="panelState.panelConfig.netModeChangeButtonShow" />
+        <div class="sp-radius-controls" :class="{ 'is-disabled': panelState.panelConfig.globalRadiusEnabled === false }">
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.globalRadiusPx') }}</span>
+            <NSlider
+              v-model:value="panelState.panelConfig.globalRadiusPx"
+              :min="0"
+              :max="24"
+              :step="1"
+              :disabled="panelState.panelConfig.globalRadiusEnabled === false"
+              class="flex-1"
+            />
+            <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.globalRadiusPx ?? 12 }}px</span>
           </div>
-        </NGridItem>
 
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">悬浮按钮位置</span>
-            <NSelect
-              v-model:value="panelState.panelConfig.floatingToolsPosition"
-              :options="floatingToolsPositionOptions"
-              :style="{ width: '140px' }"
+          <div class="sp-preset-row">
+            <button
+              v-for="preset in radiusPresets"
+              :key="preset.value"
+              type="button"
+              class="sp-preset-btn"
+              :class="{
+                'is-active':
+                  (preset.value === 0 && (panelState.panelConfig.globalRadiusEnabled === false || panelState.panelConfig.globalRadiusPx === 0))
+                  || (preset.value > 0 && panelState.panelConfig.globalRadiusEnabled !== false && panelState.panelConfig.globalRadiusPx === preset.value),
+              }"
+              @click="handleSelectRadiusPreset(preset.value)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 统一控件背景色透明度 -->
+      <div class="sp-radius-panel">
+        <div class="sp-setting-row !border-0 !py-0">
+          <div class="sp-row-meta">
+            <div class="sp-row-label flex items-center gap-2">
+              <span>{{ $t('apps.baseSettings.controlBgOpacity') }}</span>
+              <span class="sp-value-chip font-mono-tabular">{{ currentControlOpacity }}%</span>
+            </div>
+            <div class="sp-row-hint">
+              {{ $t('apps.baseSettings.controlBgOpacityHint') }}
+            </div>
+          </div>
+
+          <div class="sp-opacity-swatches" aria-hidden="true">
+            <span class="sp-opacity-swatch-item" :title="$t('apps.baseSettings.swatchLightTitle')">
+              <span class="sp-opacity-swatch sp-checkerboard">
+                <span class="sp-opacity-swatch-fill" :style="{ backgroundColor: lightControlPreviewBg }" />
+              </span>
+              <span class="sp-opacity-swatch-tag">{{ $t('apps.baseSettings.swatchLightTag') }}</span>
+            </span>
+            <span class="sp-opacity-swatch-item" :title="$t('apps.baseSettings.swatchDarkTitle')">
+              <span class="sp-opacity-swatch sp-checkerboard">
+                <span class="sp-opacity-swatch-fill" :style="{ backgroundColor: darkControlPreviewBg }" />
+              </span>
+              <span class="sp-opacity-swatch-tag">{{ $t('apps.baseSettings.swatchDarkTag') }}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="sp-radius-controls">
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.controlBgOpacityLabel') }}</span>
+            <NSlider
+              :value="currentControlOpacity"
+              :min="0"
+              :max="100"
+              :step="1"
+              class="flex-1"
+              @update:value="handleUpdateControlOpacity"
+            />
+            <span class="sp-slider-val font-mono-tabular">{{ currentControlOpacity }}%</span>
+          </div>
+
+          <div class="sp-preset-row">
+            <button
+              v-for="preset in controlOpacityPresets"
+              :key="preset.value"
+              type="button"
+              class="sp-preset-btn"
+              :class="{ 'is-active': currentControlOpacity === preset.value }"
+              @click="handleUpdateControlOpacity(preset.value)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 画布与壁纸 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.canvasWallpaperTitle') }}
+        </h3>
+        <span class="sp-section-desc">{{ $t('apps.baseSettings.canvasWallpaperDesc') }}</span>
+      </div>
+
+      <div class="sp-setting-row">
+        <div class="sp-row-meta">
+          <div class="sp-row-label">
+            {{ $t('apps.baseSettings.cleanCanvasMode') }}
+          </div>
+          <div class="sp-row-hint">
+            {{ $t('apps.baseSettings.cleanCanvasHint') }}
+          </div>
+        </div>
+        <NSwitch v-model:value="panelState.panelConfig.cleanCanvasMode" />
+      </div>
+
+      <div v-if="!panelState.panelConfig.cleanCanvasMode" class="sp-wallpaper-block">
+        <NUpload
+          action="/api/file/uploadImg?fileType=wallpaper"
+          :show-file-list="false"
+          name="imgfile"
+          :headers="{ token: authStore.token as string }"
+          :directory-dnd="true"
+          @finish="handleUploadBackgroundFinish"
+        >
+          <NUploadDragger class="!p-0 overflow-hidden">
+            <div
+              class="sp-wallpaper-preview"
+              :style="{ backgroundImage: `url(${panelState.panelConfig.backgroundImageSrc})` }"
+            >
+              <span class="sp-wallpaper-overlay-text">{{ $t('apps.baseSettings.uploadOrDragText') }}</span>
+            </div>
+          </NUploadDragger>
+        </NUpload>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs" style="color: var(--sp-ink-secondary);">{{ $t('apps.baseSettings.customImageAddress') }}</span>
+            <NSwitch v-model:value="showWallpaperInput" size="small" />
+          </div>
+          <NButton size="small" secondary @click="openWallpaperPicker">
+            {{ $t('apps.baseSettings.pickUploadedWallpaper', { count: wallpaperCountLabel }) }}
+          </NButton>
+        </div>
+
+        <div v-if="showWallpaperInput" class="mt-2">
+          <NInput v-model:value="panelState.panelConfig.backgroundImageSrc" type="text" size="small" clearable />
+        </div>
+
+        <div class="sp-slider-row mt-3">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.vague') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.backgroundBlur" :step="1" :max="20" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.backgroundBlur ?? 0 }}px</span>
+        </div>
+
+        <div class="sp-two-col mt-2.5">
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.maskLight') }}</span>
+            <NSlider v-model:value="panelState.panelConfig.backgroundMaskLight" :step="0.05" :max="0.9" class="flex-1" />
+            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskLight ?? 0) * 100) }}%</span>
+          </div>
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.maskDark') }}</span>
+            <NSlider v-model:value="panelState.panelConfig.backgroundMaskDark" :step="0.05" :max="0.9" class="flex-1" />
+            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskDark ?? 0.5) * 100) }}%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 顶栏与搜索组件 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.topbarSectionTitle') }}
+        </h3>
+      </div>
+
+      <div class="sp-two-col">
+        <div class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.showTopHeader') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.topHeaderShow" size="small" />
+        </div>
+        <div class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.clockSecondShow') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.clockShowSecond" size="small" />
+        </div>
+        <div class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.showSearchBox') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.searchBoxShow" size="small" />
+        </div>
+        <div v-if="panelState.panelConfig.searchBoxShow" class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.searchBarSearchItem') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.searchBoxSearchIcon" size="small" />
+        </div>
+      </div>
+
+      <div class="mt-3">
+        <div class="sp-field-label">
+          {{ $t('apps.baseSettings.brandTitleLabel') }}
+        </div>
+        <NInput
+          v-model:value="panelState.panelConfig.logoText"
+          type="text"
+          show-count
+          :maxlength="20"
+          placeholder="AnGe-Panel"
+        />
+      </div>
+    </section>
+
+    <!-- 4. 图标与卡片展示 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.iconCardSectionTitle') }}
+        </h3>
+      </div>
+
+      <div class="sp-setting-row">
+        <div class="sp-row-meta">
+          <div class="sp-row-label">
+            {{ $t('common.style') }}
+          </div>
+          <div class="sp-row-hint">
+            {{ $t('apps.baseSettings.iconStyleHint') }}
+          </div>
+        </div>
+        <div class="sp-segment-group">
+          <button
+            v-for="opt in iconTypeOptions"
+            :key="opt.value"
+            type="button"
+            class="sp-segment-btn"
+            :class="{ 'is-active': panelState.panelConfig.iconStyle === opt.value }"
+            @click="panelState.panelConfig.iconStyle = opt.value"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="sp-two-col mt-3">
+        <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info" class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.hideDescription') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.iconTextInfoHideDescription" size="small" />
+        </div>
+        <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.icon" class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.hideTitle') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.iconTextIconHideTitle" size="small" />
+        </div>
+        <div v-if="!panelState.panelConfig.cleanCanvasMode" class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.wallpaperTextColor') }}</span>
+          <div class="w-[96px]">
+            <NColorPicker
+              v-model:value="panelState.panelConfig.iconTextColor"
+              :show-alpha="false"
               size="small"
+              :modes="['hex']"
+              :swatches="['#FFFFFF', '#18181B', '#0F766E', '#2DD4BF', '#F59E0B']"
             />
           </div>
-        </NGridItem>
+        </div>
+      </div>
+    </section>
 
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">左侧分组目录</span>
-            <NSwitch v-model:value="panelState.panelConfig.leftCatalogShow" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">右侧滚动进度条</span>
-            <NSwitch v-model:value="panelState.panelConfig.rightScrollBarShow" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">{{ $t('apps.baseSettings.maxWidth') }}</span>
-            <div class="flex">
-              <NInputGroup>
-                <NInput v-model:value="panelState.panelConfig.maxWidth" size="small" type="number" :maxlength="10" :style="{ width: '100px' }" placeholder="1200" />
-                <NSelect v-model:value="panelState.panelConfig.maxWidthUnit" :style="{ width: '80px' }" :options="maxWidthUnitOption" size="small" />
-              </NInputGroup>
-            </div>
-          </div>
-        </NGridItem>
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
-            <NSlider v-model:value="panelState.panelConfig.marginX" class="max-w-[200px]" :step="1" :max="100" />
-          </div>
-        </NGridItem>
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">{{ $t('apps.baseSettings.topMargin') }} (%)</span>
-            <NSlider v-model:value="panelState.panelConfig.marginTop" class="max-w-[200px]" :step="1" :max="50" />
-          </div>
-        </NGridItem>
-        <NGridItem span="12 400:6">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">{{ $t('apps.baseSettings.bottomMargin') }} (%)</span>
-            <NSlider v-model:value="panelState.panelConfig.marginBottom" class="max-w-[200px]" :step="1" :max="50" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">上内边距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.paddingTop" class="max-w-[200px]" :step="2" :max="200" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">下内边距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.paddingBottom" class="max-w-[200px]" :step="2" :max="200" />
-          </div>
-        </NGridItem>
-
-        <!-- Spacing -->
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">搜索框到下面间距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.searchToBelowGapPx" class="max-w-[200px]" :step="1" :max="100" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">网站/网页到第1分组间距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.tabsToFirstGroupGapPx" class="max-w-[200px]" :step="1" :max="120" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">分组与分组间距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" class="max-w-[200px]" :step="1" :max="120" />
-          </div>
-        </NGridItem>
-
-        <NGridItem span="12 400:12">
-          <div class="flex items-center mt-[10px]">
-            <span class="mr-[10px]">网页收藏列表间距 (px)</span>
-            <NSlider v-model:value="panelState.panelConfig.webpageListGapPx" class="max-w-[200px]" :step="1" :max="30" />
-          </div>
-        </NGridItem>
-      </NGrid>
-    </NCard>
-
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <div class="text-slate-500 mb-[5px] font-bold">
-        {{ $t('apps.baseSettings.customFooter') }}
+    <!-- 5. 版面与间距 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.contentArea') }}
+        </h3>
       </div>
 
+      <div class="sp-two-col">
+        <div class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.leftCatalogShow') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.leftCatalogShow" size="small" />
+        </div>
+        <div class="sp-compact-switch">
+          <span>{{ $t('apps.baseSettings.rightScrollBarShow') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.rightScrollBarShow" size="small" />
+        </div>
+      </div>
+
+      <div class="mt-3 flex items-center justify-between gap-3">
+        <span class="sp-field-label !mb-0">{{ $t('apps.baseSettings.maxWidth') }}</span>
+        <NInputGroup style="width: 184px;">
+          <NInput
+            :value="String(panelState.panelConfig.maxWidth ?? 1200)"
+            size="small"
+            placeholder="1200"
+            @update:value="handleUpdateMaxWidth"
+          />
+          <NSelect
+            v-model:value="panelState.panelConfig.maxWidthUnit"
+            :style="{ width: '74px' }"
+            :options="maxWidthUnitOption"
+            size="small"
+          />
+        </NInputGroup>
+      </div>
+
+      <div class="sp-sliders-grid mt-3">
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.marginX" :step="2" :max="100" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.topMargin') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.marginTop" :step="2" :max="160" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginTop ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.bottomMargin') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.marginBottom" :step="2" :max="160" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginBottom ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.headerToTopbarGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.searchToBelowGapPx" :step="2" :max="120" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.searchToBelowGapPx ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.topbarToFirstGroupGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.tabsToFirstGroupGapPx" :step="2" :max="120" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.tabsToFirstGroupGapPx ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" :step="2" :max="120" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 30 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.webpageListGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.webpageListGapPx" :step="1" :max="28" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.webpageListGapPx ?? 10 }}px</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 自定义页脚 -->
+    <section class="sp-section">
+      <div class="sp-section-head">
+        <h3 class="sp-section-title">
+          {{ $t('apps.baseSettings.customFooter') }}
+        </h3>
+        <span class="sp-section-desc">{{ $t('apps.baseSettings.customFooterDesc') }}</span>
+      </div>
       <NInput
         v-model:value="panelState.panelConfig.footerHtml"
         type="textarea"
+        :rows="2"
         clearable
+        :placeholder="$t('apps.baseSettings.customFooterPlaceholder')"
       />
-    </NCard>
+    </section>
 
-    <NCard style="border-radius:10px" class="mt-[10px]" size="small">
-      <NPopconfirm
-        @positive-click="resetPanelConfig"
-      >
+    <!-- 底部操作 -->
+    <div class="sp-settings-footer">
+      <NPopconfirm @positive-click="resetPanelConfig">
         <template #trigger>
-          <NButton size="small" quaternary type="error">
+          <NButton size="small" secondary type="error">
             {{ $t('common.reset') }}
           </NButton>
         </template>
         {{ $t('apps.baseSettings.resetWarnText') }}
       </NPopconfirm>
 
-      <NButton size="small" quaternary type="success" class="ml-[10px]" @click="uploadCloud">
+      <NButton size="small" type="primary" :loading="saving" @click="uploadCloud(true)">
+        <template #icon>
+          <SvgIcon icon="material-symbols:save" />
+        </template>
         {{ $t('common.save') }}
       </NButton>
-    </NCard>
+    </div>
+
+    <!-- 已上传壁纸选择弹窗 -->
+    <RoundCardModal v-model:show="wallpaperPickerShow" style="max-width: 780px; width: 92vw;" size="small" :title="$t('apps.baseSettings.pickWallpaperModalTitle')">
+      <div class="min-h-[180px]">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs" style="color: var(--sp-ink-muted);">{{ $t('apps.baseSettings.pickWallpaperHint') }}</span>
+          <NButton size="small" secondary :loading="wallpaperPickerLoading" @click="loadWallpaperList">
+            {{ $t('common.refresh') }}
+          </NButton>
+        </div>
+
+        <div v-if="wallpaperPickerLoading" class="flex justify-center py-8">
+          <NSpin size="small" />
+        </div>
+        <div v-else-if="wallpaperList.length === 0" class="py-8 text-center text-sm" style="color: var(--sp-ink-muted);">
+          {{ $t('apps.baseSettings.noUploadedWallpaper') }}
+        </div>
+
+        <NGrid v-else cols="2 500:3 800:4" :x-gap="10" :y-gap="10">
+          <NGridItem v-for="it in wallpaperList" :key="it.id ?? it.src">
+            <button type="button" class="sp-wall-card" @click="handlePickWallpaper(it.src)">
+              <div class="sp-wall-thumb" :style="{ backgroundImage: `url(${it.src})` }" />
+              <div class="sp-wall-name">
+                {{ it.fileName }}
+              </div>
+            </button>
+          </NGridItem>
+        </NGrid>
+      </div>
+    </RoundCardModal>
   </div>
 </template>
 
 <style scoped>
-.text-shadow{
-  text-shadow: 0px 0px 5px gray;
+.sp-settings-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
-.wall-pick-card {
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 10px;
+.sp-section {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.sp-section:first-child {
+  padding-top: 2px;
+}
+
+.sp-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.sp-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sp-ink);
+}
+
+.sp-section-desc {
+  font-size: 12px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+
+.sp-row-meta {
+  flex: 1;
+  min-width: 180px;
+}
+
+.sp-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sp-ink);
+}
+
+.sp-row-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-value-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--sp-ui-radius-pill);
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
+  font-weight: 600;
+}
+
+.sp-segment-group {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+}
+
+.sp-segment-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: var(--sp-ui-radius-xs);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sp-ink-secondary);
+  cursor: pointer;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-segment-btn.is-active {
+  background-color: var(--sp-surface);
+  color: var(--sp-accent);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+.sp-radius-panel {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: var(--sp-ui-radius);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+}
+
+.sp-radius-controls {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-radius-controls.is-disabled {
+  opacity: 0.5;
+}
+
+.sp-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sp-preset-btn {
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink-secondary);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: var(--sp-ui-radius-xs);
+  cursor: pointer;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-preset-btn:hover {
+  border-color: var(--sp-border-strong);
+  color: var(--sp-ink);
+}
+
+.sp-preset-btn.is-active {
+  border-color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
+  font-weight: 600;
+}
+
+.sp-opacity-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sp-opacity-swatch-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 4px;
+  border-radius: var(--sp-ui-radius-xs);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+}
+
+.sp-opacity-swatch {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: max(0px, calc(var(--sp-ui-radius-xs) - 2px));
+  border: 1px solid var(--sp-border-strong);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sp-opacity-swatch-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.sp-opacity-swatch-tag {
+  font-size: 11px;
+  color: var(--sp-ink-secondary);
+}
+
+.sp-wallpaper-block {
+  margin-top: 8px;
+}
+
+.sp-wallpaper-preview {
+  height: 148px;
+  width: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sp-wallpaper-overlay-text {
+  padding: 6px 14px;
+  border-radius: var(--sp-ui-radius-pill);
+  background-color: rgba(11, 12, 14, 0.62);
+  color: #FFFFFF;
+  font-size: 12.5px;
+}
+
+.sp-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.sp-compact-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+  font-size: 12.5px;
+  color: var(--sp-ink);
+}
+
+.sp-field-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sp-ink-secondary);
+  margin-bottom: 6px;
+}
+
+.sp-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+
+.sp-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sp-slider-label {
+  font-size: 12px;
+  color: var(--sp-ink-secondary);
+  min-width: 86px;
+  flex-shrink: 0;
+}
+
+.sp-slider-val {
+  font-size: 11.5px;
+  color: var(--sp-ink-muted);
+  min-width: 38px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.sp-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 16px;
+}
+
+.sp-wall-card {
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius-sm);
   overflow: hidden;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.7);
+  background-color: var(--sp-surface);
+  transition: border-color var(--sp-dur-fast) var(--sp-ease), transform var(--sp-dur-fast) var(--sp-ease);
 }
 
-.wall-pick-thumb {
-  height: 120px;
+.sp-wall-card:hover {
+  border-color: var(--sp-accent);
+  transform: translateY(-1px);
+}
+
+.sp-wall-thumb {
+  height: 112px;
   width: 100%;
+  background-size: cover;
+  background-position: center;
 }
 
-.wall-pick-name {
+.sp-wall-name {
   padding: 6px 8px;
   font-size: 12px;
-  color: #475569;
+  color: var(--sp-ink-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wall-pick-card {
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 10px;
-  overflow: hidden;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.7);
-}
 
-.wall-pick-thumb {
-  height: 140px;
-  width: 100%;
-}
-
-.wall-pick-name {
-  padding: 6px 8px;
-  font-size: 12px;
-  color: #475569;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+@media (max-width: 640px) {
+  .sp-two-col,
+  .sp-sliders-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

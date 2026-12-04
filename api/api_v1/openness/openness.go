@@ -1,9 +1,15 @@
 package openness
 
 import (
+	"encoding/json"
+	"math"
+	"net/url"
+	"strconv"
+	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/global"
 	"sun-panel/lib/cmn/systemSetting"
+	"sun-panel/models"
 
 	"github.com/gin-gonic/gin"
 )
@@ -11,15 +17,186 @@ import (
 type Openness struct {
 }
 
+// LoginAppearance 仅向未登录的登录页暴露纯视觉外观参数，严禁包含任何私密配置或用户数据
+type LoginAppearance struct {
+	CleanCanvasMode      bool    `json:"cleanCanvasMode"`
+	BackgroundImageSrc   string  `json:"backgroundImageSrc"`
+	BackgroundBlur       float64 `json:"backgroundBlur"`
+	BackgroundMaskNumber float64 `json:"backgroundMaskNumber"`
+	BackgroundMaskLight  float64 `json:"backgroundMaskLight"`
+	BackgroundMaskDark   float64 `json:"backgroundMaskDark"`
+	GlobalRadiusEnabled  bool    `json:"globalRadiusEnabled"`
+	GlobalRadiusPx       int     `json:"globalRadiusPx"`
+	ControlBgOpacity     int     `json:"controlBgOpacity"`
+}
+
+func defaultLoginAppearance() LoginAppearance {
+	return LoginAppearance{
+		CleanCanvasMode:      true,
+		BackgroundImageSrc:   "",
+		BackgroundBlur:       0,
+		BackgroundMaskNumber: 0,
+		BackgroundMaskLight:  0,
+		BackgroundMaskDark:   0.5,
+		GlobalRadiusEnabled:  true,
+		GlobalRadiusPx:       12,
+		ControlBgOpacity:     50,
+	}
+}
+
+func sanitizeLoginImageSrc(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// 允许站内相对路径（拒绝 // 协议相对路径）
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme == "http" || scheme == "https") && u.Host != "" {
+		return s
+	}
+	return ""
+}
+
+func toFloat64(v interface{}, fallback float64) float64 {
+	switch val := v.(type) {
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return fallback
+		}
+		return val
+	case float32:
+		f := float64(val)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return fallback
+		}
+		return f
+	case int:
+		return float64(val)
+	case int64:
+		return float64(val)
+	case json.Number:
+		if f, err := val.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f
+		}
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f
+		}
+	}
+	return fallback
+}
+
+func toBool(v interface{}, fallback bool) bool {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return fallback
+}
+
+func loadLoginAppearance() LoginAppearance {
+	appearance := defaultLoginAppearance()
+	if global.Db == nil {
+		return appearance
+	}
+
+	var cfg models.UserConfig
+	found := false
+
+	// 优先读取启用的主管理员面板外观配置（单人自托管与多用户团队场景均合理）
+	var adminUser models.User
+	if err := global.Db.Select("id").Where("role = ? AND status = ?", 1, 1).Order("id ASC").First(&adminUser).Error; err == nil && adminUser.ID > 0 {
+		if err := global.Db.Where("user_id = ?", adminUser.ID).First(&cfg).Error; err == nil {
+			found = true
+		}
+	}
+	if !found {
+		if err := global.Db.Order("user_id ASC").First(&cfg).Error; err == nil {
+			found = true
+		}
+	}
+	if !found || strings.TrimSpace(cfg.PanelJson) == "" {
+		return appearance
+	}
+
+	panelMap := map[string]interface{}{}
+	if err := json.Unmarshal([]byte(cfg.PanelJson), &panelMap); err != nil {
+		return appearance
+	}
+
+	appearance.CleanCanvasMode = toBool(panelMap["cleanCanvasMode"], appearance.CleanCanvasMode)
+	if src, ok := panelMap["backgroundImageSrc"].(string); ok {
+		appearance.BackgroundImageSrc = sanitizeLoginImageSrc(src)
+	}
+
+	blur := toFloat64(panelMap["backgroundBlur"], appearance.BackgroundBlur)
+	if blur < 0 {
+		blur = 0
+	} else if blur > 60 {
+		blur = 60
+	}
+	appearance.BackgroundBlur = blur
+
+	mask := toFloat64(panelMap["backgroundMaskNumber"], appearance.BackgroundMaskNumber)
+	if mask < 0 {
+		mask = 0
+	} else if mask > 0.9 {
+		mask = 0.9
+	}
+	appearance.BackgroundMaskNumber = mask
+
+	maskLight := toFloat64(panelMap["backgroundMaskLight"], appearance.BackgroundMaskLight)
+	if maskLight < 0 {
+		maskLight = 0
+	} else if maskLight > 0.9 {
+		maskLight = 0.9
+	}
+	appearance.BackgroundMaskLight = maskLight
+
+	maskDark := toFloat64(panelMap["backgroundMaskDark"], appearance.BackgroundMaskDark)
+	if maskDark < 0 {
+		maskDark = 0
+	} else if maskDark > 0.9 {
+		maskDark = 0.9
+	}
+	appearance.BackgroundMaskDark = maskDark
+
+	appearance.GlobalRadiusEnabled = toBool(panelMap["globalRadiusEnabled"], appearance.GlobalRadiusEnabled)
+
+	radius := int(math.Round(toFloat64(panelMap["globalRadiusPx"], float64(appearance.GlobalRadiusPx))))
+	if radius < 0 {
+		radius = 0
+	} else if radius > 24 {
+		radius = 24
+	}
+	appearance.GlobalRadiusPx = radius
+
+	opacity := int(math.Round(toFloat64(panelMap["controlBgOpacity"], float64(appearance.ControlBgOpacity))))
+	if opacity < 0 {
+		opacity = 0
+	} else if opacity > 100 {
+		opacity = 100
+	}
+	appearance.ControlBgOpacity = opacity
+
+	return appearance
+}
+
 func (a *Openness) LoginConfig(c *gin.Context) {
 	cfg := systemSetting.ApplicationSetting{}
-	if err := global.SystemSetting.GetValueByInterface(systemSetting.SYSTEM_APPLICATION, &cfg); err != nil {
-		apiReturn.Error(c, "配置查询失败："+err.Error())
-		return
+	if global.SystemSetting != nil {
+		_ = global.SystemSetting.GetValueByInterface(systemSetting.SYSTEM_APPLICATION, &cfg)
 	}
 	apiReturn.SuccessData(c, gin.H{
-		"loginCaptcha": cfg.LoginCaptcha,
-		"register":     cfg.Register,
+		"loginCaptcha":    cfg.LoginCaptcha,
+		"register":        cfg.Register,
+		"loginAppearance": loadLoginAppearance(),
 	})
 }
 

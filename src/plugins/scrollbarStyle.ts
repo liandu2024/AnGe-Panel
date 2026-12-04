@@ -9,7 +9,7 @@ const setupScrollbarStyle = () => {
     }
     ::-webkit-scrollbar-thumb {
       background-color: ${lightTheme.Scrollbar.common?.scrollbarColor};
-      border-radius: ${lightTheme.Scrollbar.common?.scrollbarBorderRadius};
+      border-radius: var(--sp-ui-radius-pill, 999px);
     }
     html.dark ::-webkit-scrollbar {
       background-color: transparent;
@@ -17,7 +17,7 @@ const setupScrollbarStyle = () => {
     }
     html.dark ::-webkit-scrollbar-thumb {
       background-color: ${darkTheme.Scrollbar.common?.scrollbarColor};
-      border-radius: ${darkTheme.Scrollbar.common?.scrollbarBorderRadius};
+      border-radius: var(--sp-ui-radius-pill, 999px);
     }
   `
 

@@ -1,6 +1,30 @@
-import { post } from '@/utils/request'
+import { get, post } from '@/utils/request'
 
 // 登录相关
+
+export interface LoginAppearance {
+  cleanCanvasMode: boolean
+  backgroundImageSrc: string
+  backgroundBlur: number
+  backgroundMaskNumber: number
+  backgroundMaskLight: number
+  backgroundMaskDark: number
+  globalRadiusEnabled: boolean
+  globalRadiusPx: number
+  controlBgOpacity: number
+}
+
+export interface LoginConfigResponse {
+  loginCaptcha?: boolean
+  register?: boolean
+  loginAppearance?: LoginAppearance
+}
+
+export function getLoginConfig<T = LoginConfigResponse>() {
+  return get<T>({
+    url: '/openness/loginConfig',
+  })
+}
 
 export function login<T>(data: Login.LoginReqest) {
   return post<T>({

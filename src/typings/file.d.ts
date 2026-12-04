@@ -7,7 +7,9 @@ declare namespace File {
 		method: number
 		ext: string
 		fileType?: 'icon' | 'wallpaper' | ''
+		inUse?: boolean
+		refCount?: number
+		refs?: string[]
 	}
-
 
 }

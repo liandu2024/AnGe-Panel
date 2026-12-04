@@ -1,38 +1,207 @@
-import moment from 'moment'
 import { h } from 'vue'
 import type { NotificationReactive } from 'naive-ui'
-import { NButton, createDiscreteApi } from 'naive-ui'
+import { NButton, createDiscreteApi, darkTheme, lightTheme } from 'naive-ui'
 import { useAuthStore, useNoticeStore, useUserStore } from '@/store'
 import { getAuthInfo } from '@/api/system/user'
 import type { VisitMode } from '@/enums/auth'
 import { getListByDisplayType as getListByDisplayTypeApi } from '@/api/notice'
 
-const noticeStore = useNoticeStore()
-const userStore = useUserStore()
-const authStore = useAuthStore()
+const ALLOWED_FOOTER_TAGS = new Set([
+  'a', 'span', 'p', 'div', 'br', 'strong', 'b', 'em', 'i', 'small', 'code', 'hr',
+])
 
-const { notification } = createDiscreteApi(['notification'])
+function createThemedNotification() {
+  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  return createDiscreteApi(['notification'], {
+    configProviderProps: {
+      theme: isDark ? darkTheme : lightTheme,
+    },
+  }).notification
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+export function formatDatePattern(date: Date, pattern = 'YYYY-MM-DD HH:mm:ss'): string {
+  if (Number.isNaN(date.getTime()))
+    return ''
+  return pattern
+    .replace(/YYYY/g, String(date.getFullYear()))
+    .replace(/MM/g, pad2(date.getMonth() + 1))
+    .replace(/DD/g, pad2(date.getDate()))
+    .replace(/HH/g, pad2(date.getHours()))
+    .replace(/mm/g, pad2(date.getMinutes()))
+    .replace(/ss/g, pad2(date.getSeconds()))
+}
+
 /**
  * 生成指定时间格式
  * @param format 时间格式 默认：'YYYY-MM-DD HH:mm:ss'
- * @returns string
  */
 export function buildTimeString(format?: string): string {
-  if (!format)
-    format = 'YYYY-MM-DD HH:mm:ss'
-
-  return moment().format(format)
+  return formatDatePattern(new Date(), format || 'YYYY-MM-DD HH:mm:ss')
 }
 
-export function timeFormat(timeString?: string) {
-  return moment(timeString).format('YYYY-MM-DD HH:mm:ss')
+export function timeFormat(timeString?: string): string {
+  if (!timeString)
+    return ''
+  return formatDatePattern(new Date(timeString), 'YYYY-MM-DD HH:mm:ss')
 }
 
 /**
- * 创建新的公告
- * @param timeString
+ * 归一化用户输入网址：若未显式输入 http://、https:// 或站内单斜杠 / 路径，且不包含其他协议前缀，则默认补上 https://
  */
+export function normalizeNavigationUrl(raw?: string): string {
+  if (!raw || typeof raw !== 'string')
+    return ''
+  const trimmed = raw.trim()
+  if (!trimmed)
+    return ''
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//'))
+    return trimmed
+  if (trimmed.startsWith('//'))
+    return `https:${trimmed}`
+  if (/^https?:\/\//i.test(trimmed))
+    return trimmed
+  // 含空白或已显式带其他协议（如 ftp://、javascript:、data:、mailto:）时不强行补全，交由安全校验拦截
+  if (/\s/.test(trimmed))
+    return trimmed
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed))
+    return trimmed
+  // 排除 host:port 形态（冒号后紧跟端口数字），拦截其余 scheme: 形态
+  if (/^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(trimmed))
+    return trimmed
+  return `https://${trimmed}`
+}
+
+/**
+ * 校验导航跳转 / iframe 链接协议：仅允许 http:、https: 或站内相对路径（以单斜杠 / 开头），拒绝 javascript:/data:/vbscript:
+ */
+export function isSafeNavigationUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== 'string')
+    return false
+  // 剥离所有 ASCII 控制字符与空白（防止 java\tscript: / \x01javascript: 实体编码绕过）
+  let cleaned = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code > 0x20 && code !== 0x7F)
+      cleaned += raw[i]
+  }
+  if (!cleaned)
+    return false
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//'))
+    return true
+  try {
+    const parsed = new URL(cleaned)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.host)
+  }
+  catch {
+    return false
+  }
+}
+
+function isSafeFooterHref(raw?: string | null): string | null {
+  if (!raw)
+    return null
+  let cleaned = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code > 0x20 && code !== 0x7F)
+      cleaned += raw[i]
+  }
+  if (!cleaned)
+    return null
+  if (cleaned.startsWith('#') || (cleaned.startsWith('/') && !cleaned.startsWith('//')))
+    return cleaned
+  try {
+    const parsed = new URL(cleaned)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:')
+      return parsed.href
+  }
+  catch {
+    return null
+  }
+  return null
+}
+
+function cloneSafeNode(node: Node, outDoc: Document): Node | null {
+  if (node.nodeType === Node.TEXT_NODE)
+    return outDoc.createTextNode(node.textContent || '')
+
+  if (node.nodeType !== Node.ELEMENT_NODE)
+    return null
+
+  const el = node as Element
+  const tag = el.tagName.toLowerCase()
+
+  // 彻底丢弃脚本、样式、svg、math、表单、内嵌框架、noscript 等所有高危容器及其内容
+  if (
+    tag === 'script' || tag === 'style' || tag === 'svg' || tag === 'math'
+    || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'noscript'
+    || tag === 'template' || tag === 'form' || tag === 'input' || tag === 'textarea'
+    || tag === 'button' || tag === 'meta' || tag === 'link' || tag === 'base'
+  )
+    return null
+
+  if (!ALLOWED_FOOTER_TAGS.has(tag)) {
+    const frag = outDoc.createDocumentFragment()
+    el.childNodes.forEach((child) => {
+      const safeChild = cloneSafeNode(child, outDoc)
+      if (safeChild)
+        frag.appendChild(safeChild)
+    })
+    return frag
+  }
+
+  const safeEl = outDoc.createElement(tag)
+  const titleAttr = el.getAttribute('title')
+  if (titleAttr)
+    safeEl.setAttribute('title', titleAttr.slice(0, 120))
+
+  if (tag === 'a') {
+    const safeHref = isSafeFooterHref(el.getAttribute('href'))
+    if (safeHref)
+      safeEl.setAttribute('href', safeHref)
+    if (el.getAttribute('target') === '_blank') {
+      safeEl.setAttribute('target', '_blank')
+      safeEl.setAttribute('rel', 'noopener noreferrer')
+    }
+  }
+
+  el.childNodes.forEach((child) => {
+    const safeChild = cloneSafeNode(child, outDoc)
+    if (safeChild)
+      safeEl.appendChild(safeChild)
+  })
+  return safeEl
+}
+
+/**
+ * 严格白名单重建用户自定义页脚 HTML（免疫控制字符伪协议、SVG/MathML、内联 style 与 mXSS）
+ */
+export function sanitizeFooterHtml(raw?: string): string {
+  if (!raw || typeof raw !== 'string')
+    return ''
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined')
+    return ''
+
+  const parsed = new DOMParser().parseFromString(raw, 'text/html')
+  const outDoc = document.implementation.createHTMLDocument('')
+  const container = outDoc.createElement('div')
+  parsed.body.childNodes.forEach((child) => {
+    const safeChild = cloneSafeNode(child, outDoc)
+    if (safeChild)
+      container.appendChild(safeChild)
+  })
+  return container.innerHTML
+}
+
 export function noticeCreate(info: Notice.NoticeInfo) {
+  const noticeStore = useNoticeStore()
+  const userStore = useUserStore()
+  const notification = createThemedNotification()
+
   const option: any = {
     title: info.title,
     content: info.content,
@@ -40,10 +209,9 @@ export function noticeCreate(info: Notice.NoticeInfo) {
   }
 
   const btns: any = []
-
   let n: NotificationReactive
-  // 链接按钮
-  if (info.url !== '') {
+
+  if (info.url && isSafeNavigationUrl(info.url)) {
     btns.push(
       h(
         NButton,
@@ -51,7 +219,7 @@ export function noticeCreate(info: Notice.NoticeInfo) {
           text: true,
           type: 'info',
           onClick: () => {
-            window.open(info.url, '_blank')
+            window.open(info.url, '_blank', 'noopener,noreferrer')
             n.destroy()
           },
         },
@@ -71,14 +239,10 @@ export function noticeCreate(info: Notice.NoticeInfo) {
           style: { marginLeft: '20px' },
           onClick: () => {
             if (info.id) {
-              if (info.isLogin === 1 && userStore.userInfo.username) {
+              if (info.isLogin === 1 && userStore.userInfo.username)
                 noticeStore.setReadByUsername(userStore.userInfo.username, info.id)
-                console.log('设置用户已读', info.id)
-              }
-              else {
+              else
                 noticeStore.setReadByGlobal(info.id)
-                console.log('设置全局已读', info.id)
-              }
             }
             n.destroy()
           },
@@ -93,34 +257,35 @@ export function noticeCreate(info: Notice.NoticeInfo) {
   n = notification.create(option)
 }
 
-export function setTitle(titile: string) {
-  document.title = titile
+export function setTitle(title: string) {
+  document.title = title
 }
 
-export function getTitle(titile: string) {
-  document.title = titile
+export function getTitle(title: string) {
+  document.title = title
 }
 
-//
 export async function updateLocalUserInfo() {
+  const userStore = useUserStore()
+  const authStore = useAuthStore()
+
   interface Req {
     user: User.Info
     visitMode: VisitMode
   }
 
-  const { data } = await getAuthInfo<Req>()
-  userStore.updateUserInfo({ headImage: data.user.headImage, name: data.user.name })
-  authStore.setUserInfo(data.user)
-  authStore.setVisitMode(data.visitMode)
+  const { code, data } = await getAuthInfo<Req>()
+  if (code === 0 && data?.user) {
+    userStore.updateUserInfo({ headImage: data.user.headImage, name: data.user.name })
+    authStore.setUserInfo(data.user)
+    authStore.setVisitMode(data.visitMode)
+  }
 }
 
 export async function getNotice(displayType: number | number[]) {
-  let param: number[]
-  if (typeof displayType === 'number')
-    param = [displayType]
-  else
-    param = displayType
-
+  const noticeStore = useNoticeStore()
+  const userStore = useUserStore()
+  const param = typeof displayType === 'number' ? [displayType] : displayType
   const { data } = await getListByDisplayTypeApi<Common.ListResponse<Notice.NoticeInfo[]>>(param)
 
   for (let i = 0; i < data.list.length; i++) {
@@ -130,55 +295,17 @@ export async function getNotice(displayType: number | number[]) {
   }
 }
 
-// 权限受限暂时不用
-// export async function getFaviconUrl(url: string, extName = 'ico'): Promise<string | null> {
-//   try {
-//     // 获取网址的域名
-//     const { protocol, host } = new URL(url)
-//     const domain = `${protocol}//${host}`
-
-//     // 构建 favicon URL
-//     const faviconUrl = `${domain}/favicon.${extName}`
-
-//     // 检查 favicon 是否存在，包含 CORS 头部
-//     const response = await fetch(faviconUrl, { method: 'HEAD', mode: 'cors' })
-
-//     // 如果请求成功，返回 favicon URL
-//     if (response.ok) {
-//       return faviconUrl
-//     }
-//     else {
-//       console.log('Favicon not found.')
-//       return null
-//     }
-//   }
-//   catch (error) {
-//     // 如果出现错误，返回 null，表示找不到 favicon
-//     console.error('Error:', error)
-//     return null
-//   }
-// }
-
 export function getFaviconUrl(url: string): string {
-  // 获取网址的域名
   const { protocol, host } = new URL(url)
-  const domain = `${protocol}//${host}`
-  // 构建 favicon URL
-  return `${domain}/favicon.ico`
+  return `${protocol}//${host}/favicon.ico`
 }
 
-/**
- * @description: 获取随机码
- * @param {number} size
- * @param {array} seed ["a","b"m"c]
- * @return {string}
- */
 export function randomCode(size: number, seed?: Array<string>) {
   seed = seed || ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'm', 'n', 'p', 'Q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
     '2', '3', '4', '5', '6', '7', '8', '9',
-  ]// 数组
-  const seedlength = seed.length// 数组长度
+  ]
+  const seedlength = seed.length
   let createPassword = ''
   for (let i = 0; i < size; i++) {
     const j = Math.floor(Math.random() * seedlength)
@@ -187,37 +314,31 @@ export function randomCode(size: number, seed?: Array<string>) {
   return createPassword
 }
 
-// 复制文字到剪切板
 export async function copyToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard) {
-    // 使用 Clipboard API
     try {
       await navigator.clipboard.writeText(text)
       return true
     }
-    catch (err) {
-      console.error('copy fail', err)
-      return false
+    catch {
+      // fallback below
     }
   }
-  else {
-    // 兼容旧版浏览器
-    const textArea = document.createElement('textarea')
-    textArea.value = text
-    document.body.appendChild(textArea)
-    textArea.select()
+  const textArea = document.createElement('textarea')
+  textArea.value = text
+  textArea.style.position = 'fixed'
+  textArea.style.top = '-9999px'
+  document.body.appendChild(textArea)
+  textArea.select()
 
-    try {
-      document.execCommand('copy')
-      return true
-    }
-    catch (err) {
-      console.error('copy fail', err)
-      return false
-    }
-    finally {
-      document.body.removeChild(textArea)
-    }
+  try {
+    return document.execCommand('copy')
+  }
+  catch {
+    return false
+  }
+  finally {
+    document.body.removeChild(textArea)
   }
 }
 
@@ -227,4 +348,86 @@ export function bytesToSize(bytes: number) {
     return '0B'
   const i = parseInt(String(Math.floor(Math.log(bytes) / Math.log(1024))))
   return `${(bytes / 1024 ** i).toFixed(1)} ${sizes[i]}`
+}
+
+const MULTI_PART_TLDS = new Set([
+  'com.cn',
+  'net.cn',
+  'org.cn',
+  'gov.cn',
+  'edu.cn',
+  'ac.cn',
+  'com.hk',
+  'com.tw',
+  'com.sg',
+  'com.au',
+  'com.br',
+  'com.mx',
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'co.kr',
+])
+
+export function capitalizeFirst(text: string): string {
+  if (!text)
+    return ''
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * 从 URL 中解析主域名与子域名前缀（均为小写）：
+ * - antigravity.google.com -> { prefix: 'antigravity', domain: 'google' }
+ * - https://ai.opendoor.cn -> { prefix: 'ai', domain: 'opendoor' }
+ * - www.baidu.com -> { prefix: '', domain: 'baidu' }
+ * - www.antigravity.google.com -> { prefix: 'antigravity', domain: 'google' }
+ */
+export function extractDomainParts(rawUrl?: string): { prefix: string; domain: string } {
+  const trimmed = (rawUrl || '').trim()
+  if (!trimmed)
+    return { prefix: '', domain: '' }
+
+  const normalized = normalizeNavigationUrl(trimmed)
+  if (!normalized || normalized.startsWith('/'))
+    return { prefix: '', domain: '' }
+
+  let host = ''
+  try {
+    host = new URL(normalized).hostname.toLowerCase()
+  }
+  catch {
+    return { prefix: '', domain: '' }
+  }
+
+  host = host.replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+  if (!host || /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':'))
+    return { prefix: '', domain: '' }
+
+  const parts = host.split('.').filter(Boolean)
+  if (parts.length === 0)
+    return { prefix: '', domain: '' }
+  if (parts.length === 1)
+    return { prefix: '', domain: parts[0] }
+
+  let tldLen = 1
+  if (parts.length >= 3) {
+    const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`
+    if (MULTI_PART_TLDS.has(lastTwo))
+      tldLen = 2
+  }
+
+  const domainIdx = parts.length - tldLen - 1
+  if (domainIdx < 0)
+    return { prefix: '', domain: parts[0] }
+
+  const domain = parts[domainIdx]
+  const prefixParts = parts.slice(0, domainIdx)
+  while (prefixParts.length > 0 && prefixParts[0] === 'www')
+    prefixParts.shift()
+
+  const prefix = prefixParts[0] || ''
+  return { prefix, domain }
 }

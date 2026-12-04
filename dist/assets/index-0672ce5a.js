@@ -1,0 +1,1 @@
+import{g as l,p as n}from"./index-5b21bb38.js";function a(){return l({url:"/openness/loginConfig"})}function g(e){return n({url:"/login",data:e})}function t(){return n({url:"/logout"})}const u=[{label:"简体中文",key:"zh-CN",value:"zh-CN"},{label:"繁體中文",key:"zh-TW",value:"zh-TW"},{label:"English",key:"en-US",value:"en-US"}];export{g as a,t as b,a as g,u as l};

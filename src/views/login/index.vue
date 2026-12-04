@@ -1,239 +1,557 @@
 <script setup lang="ts">
-import { NButton, NCard, NForm, NFormItem, NGradientText, NInput, NSelect, useMessage } from 'naive-ui'
-import { ref } from 'vue'
-import { login } from '@/api'
-import { useAppStore, useAuthStore } from '@/store'
+import { NButton, NDropdown, NForm, NFormItem, NInput, useMessage } from 'naive-ui'
+import { computed, h, onMounted, ref } from 'vue'
+import { getLoginConfig, login } from '@/api'
+import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { SvgIcon } from '@/components/common'
 import { router } from '@/router'
 import { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
-import type { Language } from '@/store/modules/app/helper'
+import type { Language, Theme } from '@/store/modules/app/helper'
+import defaultBackground from '@/assets/defaultBackground.webp'
+import srcSvglogo from '@/assets/logo.svg'
 
-// const userStore = useUserStore()
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const panelState = usePanelState()
 const ms = useMessage()
 const loading = ref(false)
-const languageValue = ref<Language>(appStore.language)
-
-// const isShowCaptcha = ref<boolean>(false)
-// const isShowRegister = ref<boolean>(false)
 
 const form = ref<Login.LoginReqest>({
   username: '',
   password: '',
 })
 
-const loginPost = async () => {
+const effectiveBackgroundSrc = computed(() => {
+  const raw = (panelState.panelConfig.backgroundImageSrc || '').trim()
+  if (!raw)
+    return ''
+  // 兼容旧版本构建哈希变更导致的内置默认壁纸路径失效
+  if (raw.startsWith('/assets/defaultBackground'))
+    return defaultBackground
+  return raw
+})
+
+const hasWallpaper = computed(() =>
+  panelState.panelConfig.cleanCanvasMode === false && effectiveBackgroundSrc.value !== '',
+)
+
+const currentThemeLabel = computed(() => {
+  if (appStore.theme === 'light')
+    return t('panelHome.themeLight')
+  if (appStore.theme === 'dark')
+    return t('panelHome.themeDark')
+  return t('panelHome.themeAuto')
+})
+
+const currentThemeAria = computed(() =>
+  t('panelHome.themePrefix', { mode: currentThemeLabel.value }),
+)
+
+const currentLanguageLabel = computed(() => {
+  if (appStore.language === 'auto')
+    return t('login.languageAuto')
+  const matched = languageOptions.find(opt => opt.value === appStore.language)
+  return matched?.label || t('login.languageAuto')
+})
+
+const currentLanguageAria = computed(() =>
+  t('login.languagePrefix', { lang: currentLanguageLabel.value }),
+)
+
+function renderMonitorSvg(size = 15) {
+  return h(
+    'svg',
+    {
+      'viewBox': '0 0 24 24',
+      'width': size,
+      'height': size,
+      'fill': 'none',
+      'stroke': 'currentColor',
+      'stroke-width': '1.9',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'style': 'flex-shrink: 0; opacity: 0.88;',
+      'aria-hidden': 'true',
+    },
+    [
+      h('rect', { x: '2.5', y: '3.5', width: '19', height: '13', rx: '2.2' }),
+      h('path', { d: 'M8.5 20.5h7M12 16.5v4' }),
+    ],
+  )
+}
+
+function renderCheckSvg(size = 14) {
+  return h(
+    'svg',
+    {
+      'viewBox': '0 0 24 24',
+      'width': size,
+      'height': size,
+      'fill': 'none',
+      'stroke': 'currentColor',
+      'stroke-width': '2.2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'style': 'flex-shrink: 0;',
+      'aria-hidden': 'true',
+    },
+    [
+      h('path', { d: 'M5 12.5 9.5 17 19 7.5' }),
+    ],
+  )
+}
+
+const themeDropdownOptions = computed(() => {
+  const itemsList: Array<{ key: Theme; text: string }> = [
+    { key: 'auto', text: t('panelHome.themeAuto') },
+    { key: 'light', text: t('panelHome.themeLight') },
+    { key: 'dark', text: t('panelHome.themeDark') },
+  ]
+  return itemsList.map(opt => ({
+    key: opt.key,
+    label: () => {
+      const active = appStore.theme === opt.key
+      const iconVNode = opt.key === 'auto'
+        ? renderMonitorSvg(15)
+        : h(SvgIcon, {
+          icon: opt.key === 'light' ? 'lucide:sun' : 'lucide:moon',
+          style: 'font-size: 15px; opacity: 0.88; flex-shrink: 0;',
+        })
+      return h(
+        'div',
+        {
+          class: 'sp-login-menu-row',
+          style: active ? { color: 'var(--sp-accent)', fontWeight: '600' } : undefined,
+        },
+        [
+          iconVNode,
+          h('span', { class: 'flex-1' }, opt.text),
+          active ? renderCheckSvg(14) : null,
+        ],
+      )
+    },
+  }))
+})
+
+const languageDropdownOptions = computed(() => {
+  const itemsList: Array<{ key: Language; text: string }> = [
+    { key: 'auto', text: t('login.languageAuto') },
+    ...languageOptions.map(opt => ({ key: opt.value as Language, text: opt.label })),
+  ]
+  return itemsList.map(opt => ({
+    key: opt.key,
+    label: () => {
+      const active = appStore.language === opt.key
+      return h(
+        'div',
+        {
+          class: 'sp-login-menu-row',
+          style: active ? { color: 'var(--sp-accent)', fontWeight: '600' } : undefined,
+        },
+        [
+          h('span', { class: 'flex-1' }, opt.text),
+          active ? renderCheckSvg(14) : null,
+        ],
+      )
+    },
+  }))
+})
+
+function handleSelectTheme(key: string | number) {
+  if (key === 'auto' || key === 'light' || key === 'dark')
+    appStore.setTheme(key)
+}
+
+function handleSelectLanguage(key: string | number) {
+  if (key === 'auto' || key === 'zh-CN' || key === 'zh-TW' || key === 'en-US')
+    appStore.setLanguage(key)
+}
+
+async function handleSubmit() {
+  const username = form.value.username.trim()
+  const password = form.value.password
+  if (!username || !password) {
+    ms.warning(`${t('login.usernamePlaceholder')} / ${t('login.passwordPlaceholder')}`)
+    return
+  }
+  if (loading.value)
+    return
+
   loading.value = true
   try {
-    const res = await login<Login.LoginResponse>(form.value)
-    if (res.code === 0) {
+    const res = await login<Login.LoginResponse>({ username, password })
+    if (res.code === 0 && res.data?.token) {
       authStore.setToken(res.data.token)
       authStore.setUserInfo(res.data)
-
-      setTimeout(() => {
-        ms.success(`Hi ${res.data.name},${t('login.welcomeMessage')}`)
-        loading.value = false
-        router.push({ path: '/' })
-      }, 500)
+      ms.success(`Hi ${res.data.name || res.data.username}, ${t('login.welcomeMessage')}`)
+      router.push({ path: '/' })
     }
-    else {
-      loading.value = false
-      // captchaRef.value.refresh()
+    else if (res.msg) {
+      ms.error(res.msg)
     }
   }
-  catch (error) {
+  catch {
+    ms.error(t('common.networkError'))
+  }
+  finally {
     loading.value = false
-    // 请检查网络或者服务器错误
-    console.log(error)
   }
 }
 
-function handleSubmit() {
-  // 点击登录按钮触发
-  loginPost()
-}
-
-function handleChangeLanuage(value: Language) {
-  languageValue.value = value
-  appStore.setLanguage(value)
-}
+onMounted(() => {
+  getLoginConfig().then((res) => {
+    if (res.code === 0 && res.data?.loginAppearance)
+      panelState.applyLoginAppearance(res.data.loginAppearance)
+  }).catch(() => {
+    // 保持默认或本地外观配置
+  })
+})
 </script>
 
 <template>
-  <div class="login-container">
-    <NCard class="login-card" style="border-radius: 20px;">
-      <div class="mb-5 flex items-center justify-end">
-        <div class="mr-2">
-          <SvgIcon icon="ion-language" style="width: 20;height: 20;" />
-        </div>
-        <div class="min-w-[100px]">
-          <NSelect v-model:value="languageValue" class="login-select" size="small" :options="languageOptions" @update-value="handleChangeLanuage" />
-        </div>
+  <div class="sp-login-page" :class="hasWallpaper ? 'is-wallpaper' : 'is-clean'">
+    <!-- 背景壁纸与遮罩层（已设置背景图且未开启纯净画布时显示） -->
+    <template v-if="hasWallpaper">
+      <div
+        class="sp-login-wallpaper-layer"
+        :style="{
+          filter: `blur(${panelState.panelConfig.backgroundBlur || 0}px)`,
+          backgroundImage: `url(${effectiveBackgroundSrc})`,
+        }"
+      />
+      <div class="sp-login-wallpaper-mask" />
+    </template>
+
+    <main class="sp-login-card" :class="{ 'is-wallpaper-card': hasWallpaper }">
+      <!-- 卡片顶部内置工具栏：左主题选择（默认跟随系统），右三语选择（默认跟随系统） -->
+      <div class="sp-login-card-toolbar">
+        <NDropdown
+          trigger="click"
+          placement="bottom-start"
+          :options="themeDropdownOptions"
+          @select="handleSelectTheme"
+        >
+          <button
+            type="button"
+            class="sp-login-ctrl-btn"
+            :title="currentThemeAria"
+            :aria-label="currentThemeAria"
+          >
+            <svg
+              v-if="appStore.theme === 'auto'"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-login-ctrl-icon"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
+              <path d="M8.5 20.5h7M12 16.5v4" />
+            </svg>
+            <SvgIcon v-else :icon="appStore.theme === 'light' ? 'lucide:sun' : 'lucide:moon'" class="text-[14px] shrink-0" />
+            <span class="sp-login-ctrl-text">{{ currentThemeLabel }}</span>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              class="sp-login-ctrl-chevron"
+              aria-hidden="true"
+            >
+              <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </NDropdown>
+
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          :options="languageDropdownOptions"
+          @select="handleSelectLanguage"
+        >
+          <button
+            type="button"
+            class="sp-login-ctrl-btn"
+            :title="currentLanguageAria"
+            :aria-label="currentLanguageAria"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-login-ctrl-icon"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3.5 9h17M3.5 15h17" />
+              <path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" />
+            </svg>
+            <span class="sp-login-ctrl-text">{{ currentLanguageLabel }}</span>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              class="sp-login-ctrl-chevron"
+              aria-hidden="true"
+            >
+              <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </NDropdown>
       </div>
 
-      <div class="login-title  ">
-        <NGradientText :size="30" type="success" class="!font-bold">
+      <div class="sp-login-brand">
+        <div class="sp-login-mark" aria-hidden="true">
+          <img :src="srcSvglogo" width="52" height="52" alt="AnGe-Panel" class="sp-login-logo-img">
+        </div>
+        <h1 class="sp-login-title">
           {{ $t('common.appName') }}
-        </NGradientText>
+        </h1>
+        <p class="sp-login-subtitle">
+          {{ $t('login.subtitle') }}
+        </p>
       </div>
-      <NForm :model="form" label-width="100px" @keydown.enter="handleSubmit">
+
+      <NForm :model="form" :show-label="false" @keydown.enter="handleSubmit">
         <NFormItem>
-          <NInput v-model:value="form.username" class="login-input" :placeholder="$t('login.usernamePlaceholder')">
+          <NInput
+            v-model:value="form.username"
+            size="large"
+            :input-props="{ autocomplete: 'username' }"
+            :placeholder="$t('login.usernamePlaceholder')"
+          >
             <template #prefix>
-              <SvgIcon icon="ph:user-bold" />
+              <SvgIcon icon="ph:user-bold" class="opacity-65" />
             </template>
           </NInput>
         </NFormItem>
 
         <NFormItem>
-          <NInput v-model:value="form.password" class="login-input" type="password" :placeholder="$t('login.passwordPlaceholder')">
+          <NInput
+            v-model:value="form.password"
+            size="large"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'current-password' }"
+            :placeholder="$t('login.passwordPlaceholder')"
+          >
             <template #prefix>
-              <SvgIcon icon="mdi:password-outline" />
+              <SvgIcon icon="mdi:password-outline" class="opacity-65" />
             </template>
           </NInput>
         </NFormItem>
 
-        <!-- <NFormItem v-if="isShowCaptcha">
-          <div class="w-[120px] h-[34px] mr-[20px] rounded border flex cursor-pointer">
-            <Captcha ref="captchaRef" src="/api/captcha/getImage" />
-          </div>
-          <NInput v-model:value="form.vcode" type="text" placeholder="请输入图像验证码" />
-        </NFormItem> -->
-        <NFormItem style="margin-top: 10px">
-          <NButton class="login-submit" type="primary" block :loading="loading" @click="handleSubmit">
+        <div class="mt-2">
+          <NButton
+            type="primary"
+            size="large"
+            block
+            :loading="loading"
+            @click="handleSubmit"
+          >
             {{ $t('login.loginButton') }}
           </NButton>
-        </NFormItem>
-
-        <!-- <div class="flex justify-end">
-          <NButton v-if="isShowRegister" quaternary type="info" class="flex" @click="$router.push({ path: '/register' })">
-            注册
-          </NButton>
-          <NButton quaternary type="info" class="flex" @click="$router.push({ path: '/resetPassword' })">
-            忘记密码?
-          </NButton>
-        </div> -->
-
-        <div class="login-powered flex justify-center">
-          Powered By <a href="https://github.com/liandu2024/AnGe-Panel" target="_blank" class="login-powered-link ml-[5px]">AnGe-Panel</a>
         </div>
       </NForm>
-    </NCard>
+
+      <div class="sp-login-footer">
+        Powered by
+        <a
+          href="https://github.com/liandu2024/AnGe-Panel"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="sp-login-link"
+        >AnGe-Panel</a>
+      </div>
+    </main>
   </div>
 </template>
 
-  <style>
-    .login-container {
-        padding: 20px;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 100vh;
-        background-color: #e6edf9;
-    }
+<style scoped>
+.sp-login-page {
+  position: relative;
+  min-height: 100vh;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--sp-canvas);
+  color: var(--sp-ink);
+  box-sizing: border-box;
+  overflow: hidden;
+}
 
-    /* 夜间模式 */
-    .dark .login-container{
-      background-color: rgb(43, 43, 43);
-    }
+.sp-login-page.is-clean {
+  background-image: radial-gradient(var(--sp-border) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
 
-    @media (min-width: 600px) {
-        .login-card {
-            width: auto;
-            margin: 0px 10px;
-        }
-        .login-button {
-            width: 100%;
-        }
-    }
+.sp-login-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transform: scale(1.06);
+  pointer-events: none;
+}
 
-    .login-card {
-        margin: 20px;
-        width: 100%;
-        max-width: 360px;
-        min-width: 0;
-        border: 1px solid #c7d0dc !important;
-        outline: none;
-        background-color: rgba(255, 255, 255, 0.96);
-        box-shadow: none !important;
-    }
+.sp-login-wallpaper-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background-color: var(--sp-wallpaper-mask-bg, rgba(0, 0, 0, 0));
+  pointer-events: none;
+  transition: background-color 220ms var(--sp-ease);
+}
 
-    @media (min-width: 600px) {
-      .login-card {
-        max-width: 420px;
-      }
-    }
+.sp-login-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 400px;
+  padding: 18px 28px 26px;
+  border-radius: var(--sp-ui-radius);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  box-shadow: var(--sp-shadow-lg);
+  box-sizing: border-box;
+  transition: border-radius var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              border-color var(--sp-dur-fast) var(--sp-ease);
+}
 
-  .login-title{
-    text-align: center;
-    margin: 20px;
-  }
+.sp-login-card.is-wallpaper-card {
+  background-color: rgba(255, 255, 255, 0.86);
+  border-color: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
 
-  .login-input,
-  .login-submit,
-  .login-select {
-    --n-border-radius: 10px !important;
-  }
+:global(.dark) .sp-login-card.is-wallpaper-card {
+  background-color: rgba(24, 30, 40, 0.82);
+  border-color: rgba(255, 255, 255, 0.16);
+}
 
-  .login-card .n-input .n-input-wrapper,
-  .login-card .n-button,
-  .login-card .n-base-selection .n-base-selection-label {
-    border-radius: 10px !important;
-  }
+.sp-login-card-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
 
-  .login-powered {
-    color: #64748b;
-  }
+.sp-login-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
 
-  .login-powered-link {
-    color: #475569;
-  }
+.sp-login-ctrl-btn:hover {
+  border-color: var(--sp-accent);
+  color: var(--sp-ink);
+}
 
-  .dark .login-card {
-    color: #1f2937;
-    background-color: rgba(255, 255, 255, 0.96) !important;
-    border-color: #c7d0dc !important;
-  }
+.sp-login-ctrl-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
 
-  .dark .login-card .n-input,
-  .dark .login-card .n-base-selection {
-    --n-color: #ffffff !important;
-    --n-color-focus: #ffffff !important;
-    --n-color-active: #ffffff !important;
-    --n-text-color: #111827 !important;
-    --n-placeholder-color: #64748b !important;
-    --n-icon-color: #64748b !important;
-    --n-border: 1px solid #cbd5e1 !important;
-    --n-border-hover: 1px solid #7dd3fc !important;
-    --n-border-focus: 1px solid #34d399 !important;
-    --n-border-active: 1px solid #34d399 !important;
-    --n-caret-color: #10b981 !important;
-    --n-box-shadow-focus: 0 0 0 2px rgba(52, 211, 153, 0.16) !important;
-  }
+.sp-login-ctrl-text {
+  font-weight: 500;
+}
 
-  .dark .login-card .n-input-wrapper,
-  .dark .login-card .n-input__input-el,
-  .dark .login-card .n-base-selection-label {
-    color: #111827 !important;
-    background-color: #ffffff !important;
-  }
+.sp-login-ctrl-chevron {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  opacity: 0.6;
+}
 
-  .dark .login-card .n-input__placeholder,
-  .dark .login-card .n-base-selection-placeholder,
-  .dark .login-card .n-input__input-el::placeholder {
-    color: #64748b !important;
-    opacity: 1 !important;
-  }
+.sp-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 24px;
+}
 
-  .dark .login-card .svg-icon,
-  .dark .login-card .n-base-suffix,
-  .dark .login-card .n-base-selection-label__render-label {
-    color: #64748b !important;
-  }
+.sp-login-mark {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
 
-  .dark .login-card .login-submit .n-button__content {
-    color: #0f172a !important;
-  }
-  </style>
+.sp-login-logo-img {
+  width: 52px;
+  height: 52px;
+  display: block;
+  object-fit: contain;
+}
+
+.sp-login-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--sp-ink);
+}
+
+.sp-login-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-login-footer {
+  margin-top: 22px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-login-link {
+  margin-left: 4px;
+  color: var(--sp-ink-secondary);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.sp-login-link:hover {
+  color: var(--sp-accent);
+}
+
+:global(.sp-login-menu-row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 108px;
+}
+</style>

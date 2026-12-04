@@ -1,292 +1,1519 @@
 <script setup lang="ts">
-import { NButton, NColorPicker, NGrid, NGridItem, NInput, NRadio, NSpin, NUpload, NUploadDragger } from 'naive-ui'
+import { NButton, NColorPicker, NInput, NSpin, NUpload, NUploadDragger, useMessage, useOsTheme } from 'naive-ui'
 import type { UploadFileInfo } from 'naive-ui'
-import { computed, defineProps, ref } from 'vue'
-import { ItemIcon, RoundCardModal } from '@/components/common'
-import { useAuthStore } from '@/store'
-import { getList } from '@/api/system/file'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import IconScaleInput from '@/components/common/IconScaleInput/index.vue'
+import ItemIcon from '@/components/common/ItemIcon/index.vue'
+import { useAppStore, useAuthStore } from '@/store'
+import { deletes as deleteUploadedFiles, getList as getUploadedFileList } from '@/api/system/file'
+import {
+  downloadIconifyIcon,
+  downloadIgoutuIcon,
+  downloadSiteIcon,
+  fetchSiteIconCandidates,
+  searchIconifyIcons,
+  searchIgoutuIcons,
+} from '@/api/panel/itemIcon'
 import { apiRespErrMsg } from '@/utils/request/apiMessage'
+import { extractDomainParts, normalizeNavigationUrl } from '@/utils/cmn'
+import { clampIconScale } from '@/utils/iconScale'
+import { t } from '@/locales'
+
+type EditorTab = 'site' | 'igoutu' | 'iconify' | 'image' | 'text'
 
 const props = defineProps<{
   itemIcon: Panel.ItemIcon | null
+  itemTitle?: string
+  itemUrl?: string
 }>()
+
 const emit = defineEmits<{
-  (e: 'update:itemIcon', visible: Panel.ItemIcon): void // 定义修改父组件（prop内）的值的事件
+  (e: 'update:itemIcon', value: Panel.ItemIcon): void
 }>()
+
+const ms = useMessage()
 const authStore = useAuthStore()
+const appStore = useAppStore()
+const osTheme = useOsTheme()
 
-const iconPickerShow = ref(false)
-const iconPickerLoading = ref(false)
-const iconList = ref<File.Info[]>([])
-
-async function loadIconList() {
-  iconPickerLoading.value = true
-  try {
-    const { data } = await getList<Common.ListResponse<File.Info[]>>('icon')
-    iconList.value = data.list || []
-  }
-  finally {
-    iconPickerLoading.value = false
-  }
-}
-
-function openIconPicker() {
-  iconPickerShow.value = true
-  if (iconList.value.length === 0)
-    loadIconList()
-}
-
-function handlePickIcon(src: string) {
-  itemIconInfo.value.src = src
-  emit('update:itemIcon', itemIconInfo.value || null)
-  iconPickerShow.value = false
-}
-
-// 默认图标背景色
-const defautSwatchesBackground = [
-  '#00000000',
-  '#000000',
-  '#ffffff',
-  '#18A058',
-  '#2080F0',
-  '#F0A020',
-  'rgba(208, 48, 80, 1)',
-  '#C418D1FF',
-]
-
-const initData: Panel.ItemIcon = {
-  itemType: 2,
-  backgroundColor: '#2a2a2a6b',
-}
-
-const itemIconInfo = computed({
-  get() {
-    const v = {
-      ...initData,
-      ...props.itemIcon,
-      backgroundColor: props.itemIcon?.backgroundColor || initData.backgroundColor,
-    }
-    return v
-  },
-  set() {
-    handleChange()
-  },
+const isDarkNow = computed(() => {
+  if (appStore.theme === 'dark')
+    return true
+  if (appStore.theme === 'light')
+    return false
+  return osTheme.value === 'dark'
 })
 
-function handleIconTypeRadioChange(type: number) {
-  // checkedValueRef.value = type
-  itemIconInfo.value.itemType = type
-  handleChange()
+const defaultBg = '#00000000'
+const swatchColors = [
+  '#00000000',
+  '#FFFFFF',
+  '#F4F4F5',
+  '#18181B',
+  '#0F766E',
+  '#15803D',
+  '#B45309',
+  '#B91C1C',
+]
+
+function normalizeIcon(src?: Panel.ItemIcon | null): Panel.ItemIcon {
+  return {
+    itemType: src?.itemType ?? 2,
+    src: src?.src ?? '',
+    text: src?.text ?? '',
+    backgroundColor: src?.backgroundColor ?? defaultBg,
+    scale: clampIconScale(src?.scale),
+  }
 }
 
-function handleChange() {
-  emit('update:itemIcon', itemIconInfo.value || null)
+// 本地已上传 / 已下载图标库与在线搜索状态（前置声明避免 TDZ）
+const uploadedIcons = ref<File.Info[]>([])
+const uploadedLoading = ref(false)
+const deletingFileId = ref<number | null>(null)
+const searchKeyword = ref('')
+const searchResults = ref<Panel.IgoutuSearchItem[]>([])
+const iconifyResults = ref<Panel.IconifySearchItem[]>([])
+
+const searchTotal = ref(0)
+const searching = ref(false)
+const searchedQuery = ref('')
+const downloadingId = ref('')
+const searchError = ref('')
+
+const iconifyTotal = ref(0)
+const iconifySearchedQuery = ref('')
+const iconifySearchError = ref('')
+
+const siteUrlInput = ref((props.itemUrl || '').trim())
+const siteCandidates = ref<Panel.SiteIconCandidate[]>([])
+const siteFetching = ref(false)
+const siteFetchedUrl = ref('')
+const siteError = ref('')
+let siteAbort: AbortController | null = null
+let siteUrlTouched = false
+let isUnmounted = false
+
+function resolveTabFromIcon(icon?: Panel.ItemIcon | null): EditorTab {
+  if (icon?.itemType === 1)
+    return 'text'
+  const src = (icon?.src || '').trim()
+  if (src.includes('/iconify/'))
+    return 'iconify'
+  if (src.includes('/igoutu/'))
+    return 'igoutu'
+  if (/^https?:\/\//i.test(src))
+    return 'image'
+  return 'site'
 }
 
-function handleResetBackgroundColor() {
-  itemIconInfo.value.backgroundColor = initData.backgroundColor
-  handleChange()
+const localIcon = ref<Panel.ItemIcon>(normalizeIcon(props.itemIcon))
+const activeTab = ref<EditorTab>(resolveTabFromIcon(props.itemIcon))
+
+watch(
+  () => props.itemUrl,
+  (val) => {
+    const nextUrl = (val || '').trim()
+    if (!siteUrlTouched || !siteUrlInput.value.trim()) {
+      if (siteUrlInput.value !== nextUrl) {
+        siteUrlInput.value = nextUrl
+        siteCandidates.value = []
+        siteFetchedUrl.value = ''
+        siteError.value = ''
+      }
+    }
+  },
+)
+
+watch(
+  () => props.itemIcon,
+  (val) => {
+    const next = normalizeIcon(val)
+    const srcChanged = next.src !== localIcon.value.src
+    if (
+      next.itemType !== localIcon.value.itemType
+      || srcChanged
+      || next.text !== localIcon.value.text
+      || next.backgroundColor !== localIcon.value.backgroundColor
+      || next.scale !== localIcon.value.scale
+    )
+      localIcon.value = next
+
+    // 外部抓站自动写入了图片图标，若当前停留在文字 Tab 则自动切回对应图片视图
+    if (srcChanged && next.itemType === 2 && next.src && activeTab.value === 'text')
+      activeTab.value = resolveTabFromIcon(next)
+  },
+  { deep: true },
+)
+
+function emitIcon(patch?: Partial<Panel.ItemIcon>) {
+  if (patch)
+    localIcon.value = normalizeIcon({ ...localIcon.value, ...patch })
+  emit('update:itemIcon', { ...localIcon.value })
 }
 
-const handleUploadFinish = ({
+async function loadUploadedIcons() {
+  uploadedLoading.value = true
+  try {
+    const res = await getUploadedFileList<Common.ListResponse<File.Info[]>>('icon')
+    if (res.code === 0 && Array.isArray(res.data?.list))
+      uploadedIcons.value = res.data.list
+  }
+  catch {
+    // ignore
+  }
+  finally {
+    uploadedLoading.value = false
+  }
+}
+
+function isOnlineTab(tab: EditorTab) {
+  return tab === 'igoutu' || tab === 'iconify'
+}
+
+function cancelSiteFetch() {
+  if (siteAbort) {
+    siteAbort.abort()
+    siteAbort = null
+  }
+  siteFetching.value = false
+}
+
+async function runSiteFetch(rawUrl: string) {
+  const u = normalizeNavigationUrl(rawUrl)
+  cancelSiteFetch()
+  siteError.value = ''
+  if (!u) {
+    siteCandidates.value = []
+    siteFetchedUrl.value = ''
+    return
+  }
+  if (siteUrlInput.value !== u)
+    siteUrlInput.value = u
+  const controller = new AbortController()
+  siteAbort = controller
+  siteFetching.value = true
+  try {
+    const res = await fetchSiteIconCandidates(u, { signal: controller.signal })
+    if (siteAbort !== controller)
+      return
+    if (res.code === 0 && res.data) {
+      siteCandidates.value = Array.isArray(res.data.items) ? res.data.items : []
+      siteFetchedUrl.value = u
+    }
+    else {
+      siteCandidates.value = []
+      siteError.value = res.msg || t('iconItem.siteIconFetchFailed')
+    }
+  }
+  catch (err: any) {
+    if (controller.signal.aborted)
+      return
+    siteCandidates.value = []
+    siteError.value = err?.message || t('iconItem.siteIconFetchFailed')
+  }
+  finally {
+    if (siteAbort === controller) {
+      siteFetching.value = false
+      siteAbort = null
+    }
+  }
+}
+
+function handleUseItemUrl() {
+  const u = (props.itemUrl || '').trim()
+  if (!u)
+    return
+  siteUrlTouched = false
+  siteUrlInput.value = u
+  runSiteFetch(u)
+}
+
+async function handleSelectSiteIcon(item: Panel.SiteIconCandidate) {
+  if (downloadingId.value)
+    return
+  if (item.downloaded && item.localSrc) {
+    emitIcon({ itemType: 2, src: item.localSrc })
+    return
+  }
+  downloadingId.value = item.id
+  try {
+    const res = await downloadSiteIcon(item.id)
+    if (isUnmounted)
+      return
+    if (res.code === 0 && res.data?.src) {
+      emitIcon({ itemType: 2, src: res.data.src })
+      item.downloaded = true
+      item.localSrc = res.data.src
+      loadUploadedIcons()
+    }
+    else {
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${res.msg || ''}`)
+    }
+  }
+  catch (err: any) {
+    if (!isUnmounted)
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${err?.message || ''}`)
+  }
+  finally {
+    downloadingId.value = ''
+  }
+}
+
+function switchTab(tab: EditorTab) {
+  if (isOnlineTab(activeTab.value) && activeTab.value !== tab)
+    cancelSearch()
+  if (activeTab.value === 'site' && tab !== 'site')
+    cancelSiteFetch()
+  activeTab.value = tab
+  if (tab === 'text') {
+    emitIcon({ itemType: 1 })
+  }
+  else {
+    emitIcon({ itemType: 2 })
+    if (uploadedIcons.value.length === 0)
+      loadUploadedIcons()
+    if (tab === 'site') {
+      if (!siteUrlInput.value.trim() && props.itemUrl?.trim())
+        siteUrlInput.value = props.itemUrl.trim()
+      const target = siteUrlInput.value.trim()
+      if (target && siteFetchedUrl.value !== target)
+        runSiteFetch(target)
+      return
+    }
+    // 切换在线图标库时若已有关键词且未搜过当前库，自动触发一次搜索避免重复输入
+    const q = searchKeyword.value.trim()
+    if (tab === 'igoutu' && q && searchedQuery.value !== q)
+      runIgoutuSearch(q)
+    else if (tab === 'iconify' && q && iconifySearchedQuery.value !== q)
+      runIconifySearch(q)
+  }
+}
+
+function isMonoLocalIcon(src?: string) {
+  return Boolean(src && src.toLowerCase().includes('/iconify-mono--'))
+}
+
+const downloadedIgoutuIcons = computed(() => {
+  const kw = searchKeyword.value.trim().toLowerCase()
+  return uploadedIcons.value.filter((item) => {
+    if (!kw)
+      return true
+    return (item.fileName || '').toLowerCase().includes(kw) || (item.src || '').toLowerCase().includes(kw)
+  })
+})
+
+function isIconSelected(src?: string) {
+  return Boolean(src) && localIcon.value.itemType === 2 && localIcon.value.src === src
+}
+
+function getDeleteTooltip(item: File.Info): string {
+  if (item.inUse && item.refs && item.refs.length > 0) {
+    const shown = item.refs.slice(0, 3).join('、')
+    const suffix = item.refs.length > 3 ? ` 等 ${item.refCount || item.refs.length} 处` : ''
+    return `正在被使用（${shown}${suffix}），无法删除`
+  }
+  if (isIconSelected(item.src))
+    return '当前正在编辑选中，无法删除'
+  return '删除本地图标'
+}
+
+function isDeleteBlocked(item: File.Info): boolean {
+  return Boolean(item.inUse) || isIconSelected(item.src)
+}
+
+async function handleDeleteUploadedIcon(item: File.Info) {
+  if (!item.id || isDeleteBlocked(item) || deletingFileId.value !== null)
+    return
+  deletingFileId.value = item.id
+  try {
+    const res = await deleteUploadedFiles([item.id])
+    if (res.code === 0) {
+      // 同步清除在线搜索结果中的已下载缓存标记，避免再次点击命中 404
+      searchResults.value.forEach((s) => {
+        if (s.localSrc && s.localSrc === item.src) {
+          s.downloaded = false
+          s.localSrc = ''
+        }
+      })
+      iconifyResults.value.forEach((s) => {
+        if (s.localSrc && s.localSrc === item.src) {
+          s.downloaded = false
+          s.localSrc = ''
+        }
+      })
+      siteCandidates.value.forEach((s) => {
+        if (s.localSrc && s.localSrc === item.src) {
+          s.downloaded = false
+          s.localSrc = ''
+        }
+      })
+      ms.success(t('common.deleteSuccess'))
+      await loadUploadedIcons()
+    }
+    else {
+      ms.error(res.msg || t('common.deleteFail'))
+    }
+  }
+  catch (e: any) {
+    ms.error(e?.message || t('common.deleteFail'))
+  }
+  finally {
+    deletingFileId.value = null
+  }
+}
+
+// 在线搜索定时与取消控制（350ms 防抖 + AbortController 自动取消过期请求）
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchAbort: AbortController | null = null
+let skipNextSearchWatch = false
+
+const itemDomainParts = computed(() => extractDomainParts(props.itemUrl))
+const itemDomainPrefix = computed(() => itemDomainParts.value.prefix)
+const itemDomainCore = computed(() => itemDomainParts.value.domain)
+
+function runActiveSearch(rawQuery: string) {
+  if (activeTab.value === 'iconify')
+    runIconifySearch(rawQuery)
+  else
+    runIgoutuSearch(rawQuery)
+}
+
+function handleUseItemDomainPrefix() {
+  const prefix = itemDomainPrefix.value
+  if (!prefix)
+    return
+  if (searchKeyword.value !== prefix)
+    skipNextSearchWatch = true
+  searchKeyword.value = prefix
+  runActiveSearch(prefix)
+}
+
+function handleUseItemDomain() {
+  const domain = itemDomainCore.value
+  if (!domain)
+    return
+  if (searchKeyword.value !== domain)
+    skipNextSearchWatch = true
+  searchKeyword.value = domain
+  runActiveSearch(domain)
+}
+
+function handleUseItemTitle() {
+  const title = (props.itemTitle || '').trim()
+  if (!title)
+    return
+  if (searchKeyword.value !== title)
+    skipNextSearchWatch = true
+  searchKeyword.value = title
+  runActiveSearch(title)
+}
+
+function cancelSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  if (searchAbort) {
+    searchAbort.abort()
+    searchAbort = null
+  }
+  searching.value = false
+}
+
+async function runIgoutuSearch(rawQuery: string) {
+  const q = rawQuery.trim()
+  cancelSearch()
+  searchError.value = ''
+  if (!q) {
+    searchResults.value = []
+    searchTotal.value = 0
+    searchedQuery.value = ''
+    return
+  }
+  const controller = new AbortController()
+  searchAbort = controller
+  searching.value = true
+  try {
+    const res = await searchIgoutuIcons(q, { amount: 40, offset: 0, signal: controller.signal })
+    if (searchAbort !== controller)
+      return
+    if (res.code === 0 && res.data) {
+      searchResults.value = Array.isArray(res.data.items) ? res.data.items : []
+      searchTotal.value = Number(res.data.total || 0)
+      searchedQuery.value = q
+    }
+    else {
+      searchResults.value = []
+      searchTotal.value = 0
+      searchError.value = res.msg || t('iconItem.igoutuSearchFailed')
+    }
+  }
+  catch (err: any) {
+    if (controller.signal.aborted)
+      return
+    searchResults.value = []
+    searchTotal.value = 0
+    searchError.value = err?.message || t('iconItem.igoutuSearchFailed')
+  }
+  finally {
+    if (searchAbort === controller) {
+      searching.value = false
+      searchAbort = null
+    }
+  }
+}
+
+async function runIconifySearch(rawQuery: string) {
+  const q = rawQuery.trim()
+  cancelSearch()
+  iconifySearchError.value = ''
+  if (!q) {
+    iconifyResults.value = []
+    iconifyTotal.value = 0
+    iconifySearchedQuery.value = ''
+    return
+  }
+  const controller = new AbortController()
+  searchAbort = controller
+  searching.value = true
+  try {
+    const res = await searchIconifyIcons(q, { limit: 48, signal: controller.signal })
+    if (searchAbort !== controller)
+      return
+    if (res.code === 0 && res.data) {
+      iconifyResults.value = Array.isArray(res.data.items) ? res.data.items : []
+      iconifyTotal.value = Number(res.data.total || 0)
+      iconifySearchedQuery.value = q
+    }
+    else {
+      iconifyResults.value = []
+      iconifyTotal.value = 0
+      iconifySearchError.value = res.msg || t('iconItem.iconifySearchFailed')
+    }
+  }
+  catch (err: any) {
+    if (controller.signal.aborted)
+      return
+    iconifyResults.value = []
+    iconifyTotal.value = 0
+    iconifySearchError.value = err?.message || t('iconItem.iconifySearchFailed')
+  }
+  finally {
+    if (searchAbort === controller) {
+      searching.value = false
+      searchAbort = null
+    }
+  }
+}
+
+watch(searchKeyword, (kw) => {
+  if (!isOnlineTab(activeTab.value))
+    return
+  if (skipNextSearchWatch) {
+    skipNextSearchWatch = false
+    return
+  }
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  const q = kw.trim()
+  if (!q) {
+    cancelSearch()
+    searchResults.value = []
+    searchTotal.value = 0
+    searchedQuery.value = ''
+    searchError.value = ''
+    iconifyResults.value = []
+    iconifyTotal.value = 0
+    iconifySearchedQuery.value = ''
+    iconifySearchError.value = ''
+    return
+  }
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    runActiveSearch(q)
+  }, 350)
+})
+
+async function handleSelectIgoutu(item: Panel.IgoutuSearchItem) {
+  if (downloadingId.value)
+    return
+  // 已经下载到本地直接选中复用
+  if (item.downloaded && item.localSrc) {
+    emitIcon({ itemType: 2, src: item.localSrc })
+    return
+  }
+  downloadingId.value = item.id
+  try {
+    const res = await downloadIgoutuIcon({
+      id: item.id,
+      name: item.name,
+      commonName: item.commonName,
+      platform: item.platform,
+      category: item.category,
+    })
+    if (isUnmounted)
+      return
+    if (res.code === 0 && res.data?.src) {
+      emitIcon({ itemType: 2, src: res.data.src })
+      item.downloaded = true
+      item.localSrc = res.data.src
+      loadUploadedIcons()
+    }
+    else {
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${res.msg || ''}`)
+    }
+  }
+  catch (err: any) {
+    if (!isUnmounted)
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${err?.message || ''}`)
+  }
+  finally {
+    downloadingId.value = ''
+  }
+}
+
+async function handleSelectIconify(item: Panel.IconifySearchItem) {
+  if (downloadingId.value)
+    return
+  if (item.downloaded && item.localSrc) {
+    emitIcon({ itemType: 2, src: item.localSrc })
+    return
+  }
+  downloadingId.value = item.id
+  try {
+    const res = await downloadIconifyIcon({
+      prefix: item.prefix,
+      name: item.name,
+      collection: item.collection,
+    })
+    if (isUnmounted)
+      return
+    if (res.code === 0 && res.data?.src) {
+      emitIcon({ itemType: 2, src: res.data.src })
+      item.downloaded = true
+      item.localSrc = res.data.src
+      loadUploadedIcons()
+    }
+    else {
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${res.msg || ''}`)
+    }
+  }
+  catch (err: any) {
+    if (!isUnmounted)
+      ms.error(`${t('iconItem.igoutuDownloadFailed')}: ${err?.message || ''}`)
+  }
+  finally {
+    downloadingId.value = ''
+  }
+}
+
+function handlePickLocalIcon(src: string) {
+  emitIcon({ itemType: 2, src })
+}
+
+function handleUploadFinish({
   file,
   event,
 }: {
   file: UploadFileInfo
   event?: ProgressEvent
-}) => {
-  const res = JSON.parse((event?.target as XMLHttpRequest).response)
-  if (res.code === 0) {
-    const imageUrl = res.data.imageUrl
-    itemIconInfo.value.src = imageUrl
-    emit('update:itemIcon', itemIconInfo.value || null)
+}) {
+  try {
+    const res = JSON.parse((event?.target as XMLHttpRequest).response)
+    if (res.code === 0 && res.data?.imageUrl) {
+      emitIcon({ itemType: 2, src: res.data.imageUrl })
+      loadUploadedIcons()
+    }
+    else {
+      apiRespErrMsg(res)
+    }
   }
-  else {
-    apiRespErrMsg(res)
-    // ms.error(`${t('common.uploadFail')}:${res.msg}`)
+  catch {
+    ms.error(t('common.uploadFail'))
   }
-
   return file
 }
+
+onMounted(() => {
+  loadUploadedIcons()
+})
+
+onBeforeUnmount(() => {
+  isUnmounted = true
+  cancelSearch()
+  cancelSiteFetch()
+})
 </script>
 
 <template>
-  <div>
-    <div class="mb-[10px]">
-      <NRadio
-        :checked="itemIconInfo.itemType === 1 "
-        :value="1"
-        name="iconType"
-        @change="handleIconTypeRadioChange(1)"
+  <div class="sp-icon-editor w-full">
+    <!-- 五段式图标来源切换器 -->
+    <div class="sp-segmented" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="sp-segmented-item"
+        :class="{ 'is-active': activeTab === 'site' }"
+        @click="switchTab('site')"
       >
-        {{ $t('common.text') }}
-      </NRadio>
-
-      <NRadio
-        :checked="itemIconInfo.itemType === 2"
-        :value="2"
-        name="iconType"
-        @change="handleIconTypeRadioChange(2)"
+        {{ $t('iconItem.siteIconTab') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="sp-segmented-item"
+        :class="{ 'is-active': activeTab === 'igoutu' }"
+        @click="switchTab('igoutu')"
       >
-        {{ $t('common.image') }}
-      </NRadio>
-
-      <NRadio
-        :checked="itemIconInfo.itemType === 3"
-        :value="3"
-        name="iconType"
-        @change="handleIconTypeRadioChange(3)"
+        {{ $t('iconItem.igoutuTab') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="sp-segmented-item"
+        :class="{ 'is-active': activeTab === 'iconify' }"
+        @click="switchTab('iconify')"
       >
-        {{ $t('iconItem.onlineIcon') }}
-      </NRadio>
+        {{ $t('iconItem.iconifyOnlineIcon') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="sp-segmented-item"
+        :class="{ 'is-active': activeTab === 'image' }"
+        @click="switchTab('image')"
+      >
+        {{ $t('iconItem.localOrExternalTab') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="sp-segmented-item"
+        :class="{ 'is-active': activeTab === 'text' }"
+        @click="switchTab('text')"
+      >
+        {{ $t('iconItem.textIconTab') }}
+      </button>
     </div>
 
-    <div class="mb-[10px]">
-      <div class="flex">
-        <div>
-          <div class="border rounded-2xl bg-slate-200 overflow-hidden rounded-2xl transparent-grid">
-            <ItemIcon :item-icon="itemIconInfo" />
-          </div>
-        </div>
-        <!-- 文字 -->
-        <div class="ml-[20px]">
-          <!-- <NImage :src="model.icon" preview-disabled /> -->
-          <div v-if="itemIconInfo.itemType === 1">
-            <NInput v-model:value="itemIconInfo.text" class="mb-[5px]" size="small" type="text" @input="handleChange" />
-          </div>
-
-          <div v-if="itemIconInfo.itemType === 3">
-            <div>
-              <NInput v-model:value="itemIconInfo.text" class="mb-[5px]" size="small" type="text" :placeholder="$t('iconItem.inputIconName')" @input="handleChange" />
-
-              <NButton quaternary type="info">
-                <a target="_blank" href="https://icon-sets.iconify.design/">{{ $t('iconItem.onlineIconLibrary') }}</a>
-              </NButton>
-            </div>
-          </div>
-
-          <!-- 图片 -->
-          <div v-if="itemIconInfo.itemType === 2">
-            <NInput v-model:value="itemIconInfo.src" class="mb-[5px] w-full" size="small" type="text" :placeholder="$t('iconItem.inputIconUrlOrUpload')" @input="handleChange" />
-
-            <div class="flex flex-col gap-2">
-              <NUpload
-                action="/api/file/uploadImg?fileType=icon"
-                :show-file-list="false"
-                name="imgfile"
-                accept="image/*"
-                :headers="{
-                  token: authStore.token as string,
-                }"
-                @finish="handleUploadFinish"
-              >
-                <NUploadDragger>
-                  <div class="upload-drop-zone">
-                    <NButton size="small" type="primary" ghost>
-                      {{ $t('iconItem.selectUpload') }}
-                    </NButton>
-                    <span class="ml-2 text-xs text-slate-500">或拖拽图片到这里</span>
-                  </div>
-                </NUploadDragger>
-              </NUpload>
-
-              <NButton size="small" quaternary type="info" @click="openIconPicker" block>
-                选择已上传
-              </NButton>
-            </div>
-
-            <RoundCardModal v-model:show="iconPickerShow" style="max-width: 720px;" size="small" title="选择已上传图标">
-              <div class="min-h-[160px]">
-                <NSpin v-show="iconPickerLoading" size="small" />
-                <div v-if="!iconPickerLoading && iconList.length === 0" class="text-slate-500 text-sm">
-                  暂无已上传图标
-                </div>
-
-                <NGrid v-else cols="2 400:4 700:6" :x-gap="8" :y-gap="8">
-                  <NGridItem v-for="(it, idx) in iconList" :key="`icon-pick-${idx}`">
-                    <div class="pick-card" @click="handlePickIcon(it.src)">
-                      <div class="pick-thumb transparent-grid">
-                        <img :src="it.src" class="pick-img" alt="icon">
-                      </div>
-                      <div class="pick-name">{{ it.fileName }}</div>
-                    </div>
-                  </NGridItem>
-                </NGrid>
-              </div>
-            </RoundCardModal>
-          </div>
-        </div>
+    <!-- 实时预览 + 像素加减调节 + 背景色 -->
+    <div class="sp-preview-row">
+      <div class="sp-preview-well sp-checkerboard">
+        <ItemIcon :item-icon="localIcon" :size="60" />
       </div>
 
-      <div class="flex items-center mt-[10px]">
-        <div class="w-auto text-slate-500 mr-[10px]">
-          {{ $t('common.backgroundColor') }}
-        </div>
-        <div class="w-[150px] flex items-center mr-[10px]">
-          <NColorPicker
-            v-model:value="itemIconInfo.backgroundColor"
-            size="small"
-            :modes="['hex']"
-            :swatches="defautSwatchesBackground"
-            @complete="handleChange"
-            @update-value="handleChange"
+      <div class="sp-preview-controls">
+        <div class="sp-control-line">
+          <span class="sp-control-label">{{ $t('iconItem.scaleLabel') }}</span>
+          <IconScaleInput
+            :model-value="localIcon.scale"
+            @update:model-value="(v) => emitIcon({ scale: v })"
           />
         </div>
-        <div v-if="itemIconInfo.backgroundColor !== initData.backgroundColor" class="w-auto text-slate-500 mr-[10px] cursor-pointer">
-          <NButton quaternary type="info" @click="handleResetBackgroundColor">
+        <div class="sp-control-hint">
+          {{ $t('iconItem.scaleHint') }}
+        </div>
+
+        <div class="sp-control-line mt-2">
+          <span class="sp-control-label">{{ $t('common.backgroundColor') }}</span>
+          <div class="w-[140px]">
+            <NColorPicker
+              :value="localIcon.backgroundColor"
+              size="small"
+              :modes="['hex']"
+              :swatches="swatchColors"
+              @update:value="(v: string) => emitIcon({ backgroundColor: v })"
+            />
+          </div>
+          <NButton
+            v-if="localIcon.backgroundColor !== defaultBg"
+            size="tiny"
+            quaternary
+            @click="emitIcon({ backgroundColor: defaultBg })"
+          >
             {{ $t('common.reset') }}
           </NButton>
         </div>
       </div>
     </div>
+
+    <!-- 模式 0：从目标网站抓取多清晰度站点图标（Favicon / Apple Touch / SVG / 公网高清源） -->
+    <div v-if="activeTab === 'site'" class="sp-igoutu-box">
+      <div class="sp-igoutu-search-bar">
+        <NInput
+          v-model:value="siteUrlInput"
+          size="small"
+          clearable
+          :placeholder="$t('iconItem.siteIconPlaceholder')"
+          @update:value="() => { siteUrlTouched = true }"
+          @keydown.enter.prevent="runSiteFetch(siteUrlInput)"
+        >
+          <template #prefix>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3.5 h-3.5 opacity-60">
+              <circle cx="10" cy="10" r="7" />
+              <path d="M3.5 10h13M10 3c2 2.2 2 11.8 0 14M10 3c-2 2.2-2 11.8 0 14" stroke-linecap="round" />
+            </svg>
+          </template>
+        </NInput>
+        <NButton
+          size="small"
+          secondary
+          :disabled="!(itemUrl || '').trim()"
+          :title="$t('iconItem.useItemUrlTitle')"
+          @click="handleUseItemUrl"
+        >
+          {{ $t('iconItem.useItemUrl') }}
+        </NButton>
+        <NButton
+          size="small"
+          type="primary"
+          :disabled="!siteUrlInput.trim()"
+          :loading="siteFetching"
+          @click="runSiteFetch(siteUrlInput)"
+        >
+          {{ $t('iconItem.siteIconFetch') }}
+        </NButton>
+      </div>
+
+      <!-- 站点候选图标网格 -->
+      <div v-if="siteFetching || siteError || siteCandidates.length > 0 || (siteFetchedUrl && siteFetchedUrl === siteUrlInput.trim())" class="sp-section-block">
+        <div class="sp-section-head">
+          <span>{{ $t('iconItem.siteIconResults') }}</span>
+          <span v-if="!siteFetching && siteCandidates.length > 0" class="font-mono-tabular">
+            {{ $t('iconItem.igoutuTotalCount', { count: String(siteCandidates.length) }) }}
+          </span>
+        </div>
+
+        <div v-if="siteFetching" class="sp-empty-state">
+          <NSpin size="small" />
+          <span>{{ $t('iconItem.siteIconFetching') }}</span>
+        </div>
+
+        <div v-else-if="siteError" class="sp-empty-state sp-error-text">
+          <span>{{ siteError }}</span>
+        </div>
+
+        <div v-else-if="siteCandidates.length > 0" class="sp-igoutu-grid">
+          <button
+            v-for="item in siteCandidates"
+            :key="item.id"
+            type="button"
+            class="sp-igoutu-cell"
+            :class="{ 'is-selected': item.localSrc && isIconSelected(item.localSrc) }"
+            :disabled="downloadingId !== ''"
+            :title="`${item.host} · ${item.label} (${item.source})`"
+            @click="handleSelectSiteIcon(item)"
+          >
+            <div class="sp-igoutu-thumb">
+              <NSpin v-if="downloadingId === item.id" size="small" />
+              <img
+                v-else
+                :src="item.previewUrl"
+                :alt="item.label"
+                loading="lazy"
+                decoding="async"
+                class="sp-igoutu-img"
+              >
+            </div>
+            <span class="sp-igoutu-name">{{ item.label }}</span>
+            <span v-if="item.downloaded" class="sp-igoutu-badge">
+              {{ $t('iconItem.igoutuDownloaded') }}
+            </span>
+            <span v-else class="sp-igoutu-meta">
+              {{ item.source }}
+            </span>
+          </button>
+        </div>
+
+        <div v-else class="sp-empty-state">
+          <span>{{ $t('iconItem.siteIconNoMatch') }}</span>
+        </div>
+      </div>
+
+      <!-- 本地已存图标快速复用 -->
+      <div v-if="uploadedIcons.length > 0" class="sp-section-block">
+        <div class="sp-section-head">
+          <span>{{ $t('iconItem.localSavedIcons') }}</span>
+          <span class="font-mono-tabular">
+            {{ uploadedIcons.length > 24 ? $t('iconItem.topNOfTotal', { shown: 24, total: uploadedIcons.length }) : uploadedIcons.length }}
+          </span>
+        </div>
+        <div class="sp-local-strip">
+          <div
+            v-for="item in uploadedIcons.slice(0, 24)"
+            :key="item.id || item.src"
+            class="sp-local-chip"
+            :class="{ 'is-selected': isIconSelected(item.src) }"
+            :title="item.fileName"
+            @click="handlePickLocalIcon(item.src)"
+          >
+            <img
+              :src="item.src"
+              :alt="item.fileName"
+              loading="lazy"
+              class="sp-local-chip-img"
+              :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+            >
+            <span class="sp-local-chip-name">{{ item.fileName }}</span>
+            <button
+              type="button"
+              class="sp-local-chip-del"
+              :class="{ 'is-blocked': isDeleteBlocked(item) }"
+              :disabled="isDeleteBlocked(item) || deletingFileId === item.id"
+              :title="getDeleteTooltip(item)"
+              @click.stop="handleDeleteUploadedIcon(item)"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="w-3 h-3">
+                <path d="M3.5 4.5h9M6 4.5V3.2h4v1.3M5 4.5l.5 8h5l.5-8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-igoutu-footer">
+        <span>{{ $t('iconItem.siteIconFooterLeft') }}</span>
+        <span>{{ $t('iconItem.autoSaveLocalLib') }}</span>
+      </div>
+    </div>
+
+    <!-- 模式 1 & 2：igoutu.cn / Iconify 在线图标搜索与本地已下载复用 -->
+    <div v-else-if="activeTab === 'igoutu' || activeTab === 'iconify'" class="sp-igoutu-box">
+      <div class="sp-igoutu-search-bar">
+        <NInput
+          v-model:value="searchKeyword"
+          size="small"
+          clearable
+          :placeholder="activeTab === 'iconify' ? $t('iconItem.iconifySearchPlaceholder') : $t('iconItem.igoutuSearchPlaceholder')"
+          @keydown.enter.prevent="runActiveSearch(searchKeyword)"
+        >
+          <template #prefix>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3.5 h-3.5 opacity-60">
+              <circle cx="9" cy="9" r="5.5" />
+              <path d="m13.5 13.5 3.5 3.5" stroke-linecap="round" />
+            </svg>
+          </template>
+        </NInput>
+        <NButton
+          size="small"
+          secondary
+          :disabled="!itemDomainPrefix"
+          :title="itemDomainPrefix ? $t('iconItem.useItemDomainPrefixTitle', { prefix: itemDomainPrefix }) : $t('iconItem.useItemDomainPrefixTitleEmpty')"
+          @click="handleUseItemDomainPrefix"
+        >
+          {{ $t('iconItem.useItemDomainPrefix') }}
+        </NButton>
+        <NButton
+          size="small"
+          secondary
+          :disabled="!itemDomainCore"
+          :title="itemDomainCore ? $t('iconItem.useItemDomainTitle', { domain: itemDomainCore }) : $t('iconItem.useItemDomainTitleEmpty')"
+          @click="handleUseItemDomain"
+        >
+          {{ $t('iconItem.useItemDomain') }}
+        </NButton>
+        <NButton
+          size="small"
+          secondary
+          :disabled="!(itemTitle || '').trim()"
+          :title="$t('iconItem.useItemTitleTip')"
+          @click="handleUseItemTitle"
+        >
+          {{ $t('iconItem.useItemTitle') }}
+        </NButton>
+        <NButton size="small" type="primary" :loading="searching" @click="runActiveSearch(searchKeyword)">
+          {{ $t('common.search') }}
+        </NButton>
+      </div>
+
+      <!-- 已下载 / 已上传本地图标复用条 -->
+      <div v-if="downloadedIgoutuIcons.length > 0" class="sp-section-block">
+        <div class="sp-section-head">
+          <span>{{ $t('iconItem.localSavedIcons') }}</span>
+          <span class="font-mono-tabular">
+            {{ downloadedIgoutuIcons.length > 24 ? $t('iconItem.topNOfTotal', { shown: 24, total: downloadedIgoutuIcons.length }) : downloadedIgoutuIcons.length }}
+          </span>
+        </div>
+        <div class="sp-local-strip">
+          <div
+            v-for="item in downloadedIgoutuIcons.slice(0, 24)"
+            :key="item.id || item.src"
+            class="sp-local-chip"
+            :class="{ 'is-selected': isIconSelected(item.src) }"
+            :title="item.fileName"
+            @click="handlePickLocalIcon(item.src)"
+          >
+            <img
+              :src="item.src"
+              :alt="item.fileName"
+              loading="lazy"
+              class="sp-local-chip-img"
+              :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+            >
+            <span class="sp-local-chip-name">{{ item.fileName }}</span>
+            <button
+              type="button"
+              class="sp-local-chip-del"
+              :class="{ 'is-blocked': isDeleteBlocked(item) }"
+              :disabled="isDeleteBlocked(item) || deletingFileId === item.id"
+              :title="getDeleteTooltip(item)"
+              @click.stop="handleDeleteUploadedIcon(item)"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="w-3 h-3">
+                <path d="M3.5 4.5h9M6 4.5V3.2h4v1.3M5 4.5l.5 8h5l.5-8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- igoutu 在线搜索结果网格 -->
+      <div v-if="activeTab === 'igoutu' && (searching || searchError || searchKeyword.trim())" class="sp-section-block">
+        <div v-if="searchKeyword.trim()" class="sp-section-head">
+          <span>{{ $t('iconItem.igoutuOnlineResults') }}</span>
+          <span v-if="!searching && searchedQuery === searchKeyword.trim() && searchTotal > 0" class="font-mono-tabular">
+            {{ $t('iconItem.igoutuTotalCount', { count: String(searchTotal) }) }}
+          </span>
+        </div>
+
+        <div v-if="searching" class="sp-empty-state">
+          <NSpin size="small" />
+          <span>{{ $t('iconItem.igoutuSearching') }}</span>
+        </div>
+
+        <div v-else-if="searchError" class="sp-empty-state sp-error-text">
+          <span>{{ searchError }}</span>
+        </div>
+
+        <div v-else-if="searchResults.length > 0" class="sp-igoutu-grid">
+          <button
+            v-for="item in searchResults"
+            :key="item.id"
+            type="button"
+            class="sp-igoutu-cell"
+            :class="{ 'is-selected': item.localSrc && isIconSelected(item.localSrc) }"
+            :disabled="downloadingId !== ''"
+            :title="`${item.name}${item.platform ? ` (${item.platform})` : ''}`"
+            @click="handleSelectIgoutu(item)"
+          >
+            <div class="sp-igoutu-thumb">
+              <NSpin v-if="downloadingId === item.id" size="small" />
+              <img
+                v-else
+                :src="item.previewUrl"
+                :alt="item.name"
+                loading="lazy"
+                decoding="async"
+                class="sp-igoutu-img"
+              >
+            </div>
+            <span class="sp-igoutu-name">{{ item.name }}</span>
+            <span v-if="item.downloaded" class="sp-igoutu-badge">
+              {{ $t('iconItem.igoutuDownloaded') }}
+            </span>
+            <span v-else-if="item.platform" class="sp-igoutu-meta">
+              {{ item.platform }}
+            </span>
+          </button>
+        </div>
+
+        <div v-else-if="searchedQuery === searchKeyword.trim()" class="sp-empty-state">
+          <span>{{ $t('iconItem.igoutuNoMatch') }}</span>
+        </div>
+      </div>
+
+      <!-- Iconify 在线搜索结果网格 -->
+      <div v-if="activeTab === 'iconify' && (searching || iconifySearchError || searchKeyword.trim())" class="sp-section-block">
+        <div v-if="searchKeyword.trim()" class="sp-section-head">
+          <span>{{ $t('iconItem.igoutuOnlineResults') }}</span>
+          <span v-if="!searching && iconifySearchedQuery === searchKeyword.trim() && iconifyTotal > 0" class="font-mono-tabular">
+            {{ $t('iconItem.igoutuTotalCount', { count: String(iconifyTotal) }) }}
+          </span>
+        </div>
+
+        <div v-if="searching" class="sp-empty-state">
+          <NSpin size="small" />
+          <span>{{ $t('iconItem.iconifySearching') }}</span>
+        </div>
+
+        <div v-else-if="iconifySearchError" class="sp-empty-state sp-error-text">
+          <span>{{ iconifySearchError }}</span>
+        </div>
+
+        <div v-else-if="iconifyResults.length > 0" class="sp-igoutu-grid">
+          <button
+            v-for="item in iconifyResults"
+            :key="item.id"
+            type="button"
+            class="sp-igoutu-cell"
+            :class="{ 'is-selected': item.localSrc && isIconSelected(item.localSrc) }"
+            :disabled="downloadingId !== ''"
+            :title="`${item.id} (${item.collection})`"
+            @click="handleSelectIconify(item)"
+          >
+            <div class="sp-igoutu-thumb">
+              <NSpin v-if="downloadingId === item.id" size="small" />
+              <img
+                v-else
+                :src="item.previewUrl"
+                :alt="item.name"
+                loading="lazy"
+                decoding="async"
+                class="sp-igoutu-img"
+                :class="{ 'sp-mono-invert': isDarkNow && !item.palette }"
+              >
+            </div>
+            <span class="sp-igoutu-name">{{ item.name }}</span>
+            <span v-if="item.downloaded" class="sp-igoutu-badge">
+              {{ $t('iconItem.igoutuDownloaded') }}
+            </span>
+            <span v-else class="sp-igoutu-meta">
+              {{ item.prefix }}
+            </span>
+          </button>
+        </div>
+
+        <div v-else-if="iconifySearchedQuery === searchKeyword.trim()" class="sp-empty-state">
+          <span>{{ $t('iconItem.iconifyNoMatch') }}</span>
+        </div>
+      </div>
+
+      <!-- 协议来源署名 -->
+      <div class="sp-igoutu-footer">
+        <a
+          v-if="activeTab === 'iconify'"
+          href="https://icon-sets.iconify.design/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="sp-attribution-link"
+        >
+          Icons by icon-sets.iconify.design
+        </a>
+        <a
+          v-else
+          href="https://igoutu.cn/icons"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="sp-attribution-link"
+        >
+          Icons by igoutu.cn
+        </a>
+        <span>{{ $t('iconItem.autoSaveLocalLib') }}</span>
+      </div>
+    </div>
+
+    <!-- 模式 2：本地上传或自定义图片 URL -->
+    <div v-else-if="activeTab === 'image'" class="sp-image-box">
+      <NInput
+        :value="localIcon.src"
+        size="small"
+        clearable
+        :placeholder="$t('iconItem.inputIconUrlOrUpload')"
+        @update:value="(v: string) => emitIcon({ itemType: 2, src: v })"
+      />
+
+      <NUpload
+        action="/api/file/uploadImg?fileType=icon"
+        :show-file-list="false"
+        name="imgfile"
+        accept="image/*"
+        :headers="{ token: authStore.token as string }"
+        class="mt-2.5"
+        @finish="handleUploadFinish"
+      >
+        <NUploadDragger class="sp-upload-dragger">
+          <div class="flex items-center justify-center gap-2 py-2">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4 opacity-70">
+              <path d="M10 13V4m0 0L6.5 7.5M10 4l3.5 3.5M4 13.5v1.5A1.5 1.5 0 0 0 5.5 16.5h9a1.5 1.5 0 0 0 1.5-1.5v-1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="text-xs">{{ $t('iconItem.uploadDragHint', { action: $t('iconItem.selectUpload') }) }}</span>
+          </div>
+        </NUploadDragger>
+      </NUpload>
+
+      <div v-if="uploadedIcons.length > 0" class="sp-section-block mt-3">
+        <div class="sp-section-head">
+          <span>{{ $t('iconItem.pickUploadedIcons') }}</span>
+          <span class="font-mono-tabular">{{ uploadedIcons.length }}</span>
+        </div>
+        <div class="sp-igoutu-grid sp-igoutu-grid--compact">
+          <button
+            v-for="item in uploadedIcons"
+            :key="item.id || item.src"
+            type="button"
+            class="sp-igoutu-cell"
+            :class="{ 'is-selected': isIconSelected(item.src) }"
+            :title="item.fileName"
+            @click="handlePickLocalIcon(item.src)"
+          >
+            <div class="sp-igoutu-thumb">
+              <img
+                :src="item.src"
+                :alt="item.fileName"
+                loading="lazy"
+                class="sp-igoutu-img"
+                :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+              >
+            </div>
+            <span class="sp-igoutu-name">{{ item.fileName }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模式 3：文字图标 -->
+    <div v-else class="sp-text-box">
+      <NInput
+        :value="localIcon.text"
+        size="small"
+        clearable
+        :maxlength="6"
+        show-count
+        :placeholder="$t('iconItem.textIconPlaceholder')"
+        @update:value="(v: string) => emitIcon({ itemType: 1, text: v })"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.transparent-grid {
-    background-image: linear-gradient(45deg, #fff 25%, transparent 25%, transparent 75%, #fff 75%),
-                      linear-gradient(45deg, #fff 25%, transparent 25%, transparent 75%, #fff 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 8px 8px;
+.sp-icon-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.upload-drop-zone {
-    border: 1px dashed #94a3b8;
-    border-radius: 8px;
-    padding: 8px 10px;
-    display: inline-flex;
-    align-items: center;
-    cursor: pointer;
+.sp-segmented {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 3px;
+  background-color: var(--sp-subtle);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius-sm);
 }
 
-.pick-card {
-    border: 1px solid rgba(148, 163, 184, 0.35);
-    border-radius: 10px;
-    overflow: hidden;
-    cursor: pointer;
-    background: rgba(255, 255, 255, 0.7);
+@media (max-width: 540px) {
+  .sp-segmented {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
-.pick-thumb {
-    height: 72px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.sp-segmented-item {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sp-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 4px;
+  white-space: nowrap;
+  border-radius: var(--sp-ui-radius-xs);
+  cursor: pointer;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease), border-color var(--sp-dur-fast) var(--sp-ease);
 }
 
-.pick-img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    display: block;
+.sp-segmented-item:hover:not(.is-active) {
+  color: var(--sp-ink);
 }
 
-.pick-name {
-    padding: 6px 8px;
-    font-size: 12px;
-    color: #475569;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.sp-segmented-item.is-active {
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  border-color: var(--sp-border);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+.sp-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px;
+  background-color: var(--sp-canvas);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius);
+}
+
+.sp-preview-well {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius);
+  overflow: hidden;
+}
+
+.sp-preview-controls {
+  flex: 1;
+  min-width: 0;
+}
+
+.sp-control-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sp-control-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sp-ink-secondary);
+  min-width: 52px;
+}
+
+.sp-control-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--sp-ink-muted);
+  line-height: 1.4;
+}
+
+.sp-igoutu-box {
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius);
+  background-color: var(--sp-surface);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sp-igoutu-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 540px) {
+  .sp-igoutu-search-bar {
+    flex-wrap: wrap;
+  }
+
+  .sp-igoutu-search-bar :deep(.n-input) {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+
+  .sp-igoutu-search-bar :deep(.n-button) {
+    flex: 1 1 auto;
+  }
+}
+
+.sp-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--sp-ink-muted);
+  padding: 0 2px;
+}
+
+.sp-local-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+.sp-local-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 150px;
+  padding: 4px 6px 4px 6px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: var(--sp-canvas);
+  cursor: pointer;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-local-chip:hover {
+  border-color: var(--sp-border-strong);
+  background-color: var(--sp-subtle);
+}
+
+.sp-local-chip.is-selected {
+  border-color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+}
+
+.sp-local-chip-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.sp-local-chip-name {
+  font-size: 12px;
+  color: var(--sp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-local-chip-del {
+  border: none;
+  background: transparent;
+  color: var(--sp-ink-muted);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--sp-ui-radius-xs);
+}
+
+.sp-local-chip-del:hover:not(:disabled) {
+  color: var(--sp-crimson);
+}
+
+.sp-local-chip-del.is-blocked {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.sp-igoutu-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sp-igoutu-grid--compact {
+  max-height: 168px;
+}
+
+@media (max-width: 540px) {
+  .sp-igoutu-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sp-igoutu-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius-sm);
+  background-color: var(--sp-canvas);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease), transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-igoutu-cell:hover:not(:disabled) {
+  border-color: var(--sp-border-strong);
+  background-color: var(--sp-subtle);
+  transform: translateY(-1px);
+}
+
+.sp-igoutu-cell.is-selected {
+  border-color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+}
+
+.sp-igoutu-cell:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.sp-igoutu-thumb {
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sp-igoutu-img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+}
+
+.sp-mono-invert {
+  filter: brightness(0) invert(0.95);
+}
+
+.sp-igoutu-name {
+  width: 100%;
+  font-size: 11px;
+  color: var(--sp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-igoutu-meta {
+  font-size: 10px;
+  color: var(--sp-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.sp-igoutu-badge {
+  font-size: 10px;
+  color: var(--sp-accent);
+  font-weight: 500;
+}
+
+.sp-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 12px;
+  font-size: 12px;
+  color: var(--sp-ink-muted);
+  text-align: center;
+}
+
+.sp-error-text {
+  color: var(--sp-crimson);
+}
+
+.sp-igoutu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--sp-border);
+  padding-top: 8px;
+  font-size: 11px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-attribution-link {
+  color: var(--sp-ink-secondary);
+  text-decoration: none;
+  transition: color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-attribution-link:hover {
+  color: var(--sp-accent);
+}
+
+.sp-upload-dragger {
+  padding: 8px 12px !important;
+  border-radius: var(--sp-ui-radius-sm) !important;
 }
 </style>

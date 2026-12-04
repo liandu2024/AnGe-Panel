@@ -5,4 +5,7 @@ type ApiPanel struct {
 	UserConfig    UserConfig
 	UsersApi      UsersApi
 	ItemIconGroup ItemIconGroup
+	IgoutuIcon    IgoutuIcon
+	IconifyIcon   IconifyIcon
+	SiteIcon      SiteIcon
 }

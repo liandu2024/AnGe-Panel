@@ -1,6 +1,6 @@
 {
   "name": "ange-panel",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "private": false,
   "description": "AnGe-Panel Web",
   "author": "BraisedHunter <95302870@qq.com>",
@@ -9,12 +9,12 @@
     "vue"
   ],
   "scripts": {
-    "dev": "node ./scripts/guard-frontend-build.js && vite",
+    "dev": "vite",
     "build": "run-p type-check build-only",
     "build:frontend": "run-p add-version type-check build-only",
     "add-version": "node ./add-frontend-version.js",
     "preview": "vite preview",
-    "build-only": "node ./scripts/guard-frontend-build.js && vite build",
+    "build-only": "vite build",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

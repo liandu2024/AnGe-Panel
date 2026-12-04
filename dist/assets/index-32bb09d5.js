@@ -1,0 +1,1 @@
+import{_ as e,i as a}from"./index-5b21bb38.js";import{U as o,a1 as r,Y as c,_ as t}from"./vendor-vue-273298c8.js";const n=["href"];function _(s,l,d,i,p,f){return o(),r("svg",{class:t(s.svgClass),"aria-hidden":"true"},[c("use",{class:"svg-use",href:s.symbolId},null,8,n)],2)}const h=e(a,[["render",_],["__scopeId","data-v-bc0bc726"]]);export{h as S};

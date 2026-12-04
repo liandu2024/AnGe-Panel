@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"log"
 	"os"
 	"path"
@@ -59,11 +60,20 @@ func (d *MySQLConfig) Connect() (db *gorm.DB, err error) {
 		},
 		DisableForeignKeyConstraintWhenMigrating: true,
 	})
-	sqlDb, _ := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	sqlDb, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
 	sqlDb.SetMaxIdleConns(10)  // SetMaxIdleConns 设置空闲连接池中连接的最大数量
 	sqlDb.SetMaxOpenConns(100) // SetMaxOpenConns 设置打开数据库连接的最大数量。
-	wait_timeout := d.WaitTimeout
-	sqlDb.SetConnMaxLifetime(time.Duration(wait_timeout * int(time.Second))) // SetConnMaxLifetime 设置了连接可复用的最大时间。
+	waitTimeout := d.WaitTimeout
+	if waitTimeout <= 0 {
+		waitTimeout = 100
+	}
+	sqlDb.SetConnMaxLifetime(time.Duration(waitTimeout) * time.Second) // SetConnMaxLifetime 设置了连接可复用的最大时间。
 	return
 }
 
@@ -102,6 +112,17 @@ func (d *SQLiteConfig) Connect() (db *gorm.DB, err error) {
 				SingularTable: true,
 			},
 		})
+		if err != nil {
+			return nil, err
+		}
+		if sqlDb, dbErr := db.DB(); dbErr == nil {
+			sqlDb.SetMaxOpenConns(1)
+			sqlDb.SetMaxIdleConns(1)
+		}
+		// 启用 WAL 模式与忙等待超时，提升并发读性能并避免 SQLITE_BUSY
+		db.Exec("PRAGMA journal_mode=WAL;")
+		db.Exec("PRAGMA synchronous=NORMAL;")
+		db.Exec("PRAGMA busy_timeout=5000;")
 	}
 
 	return
@@ -188,12 +209,17 @@ func NotFoundAndCreateExampleData(db *gorm.DB) error {
 
 	// 示例网站数据（网站模式）
 	sites := []models.ItemIcon{
-		{Title: "Google", Url: "https://www.google.com", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://www.google.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 1},
-		{Title: "GitHub", Url: "https://github.com", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://github.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 2},
-		{Title: "Baidu", Url: "https://www.baidu.com", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://www.baidu.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 3},
-		{Title: "知乎", Url: "https://www.zhihu.com", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://www.zhihu.com/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 1},
-		{Title: "CSDN", Url: "https://blog.csdn.net", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://blog.csdn.net/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 2},
-		{Title: "YouTube", Url: "https://www.youtube.com", Icon: datatype.ItemIconIconInfo{ItemType: 1, Src: "https://www.youtube.com/favicon.ico"}, ItemIconGroupId: int(groups[2].ID), UserId: userID, Sort: 1},
+		{Title: "Google", Url: "https://www.google.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.google.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 1},
+		{Title: "GitHub", Url: "https://github.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://github.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 2},
+		{Title: "Baidu", Url: "https://www.baidu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.baidu.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 3},
+		{Title: "知乎", Url: "https://www.zhihu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.zhihu.com/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 1},
+		{Title: "CSDN", Url: "https://blog.csdn.net", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://blog.csdn.net/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 2},
+		{Title: "YouTube", Url: "https://www.youtube.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.youtube.com/favicon.ico"}, ItemIconGroupId: int(groups[2].ID), UserId: userID, Sort: 1},
+	}
+	for i := range sites {
+		if b, err := json.Marshal(sites[i].Icon); err == nil {
+			sites[i].IconJson = string(b)
+		}
 	}
 	if err := db.Create(&sites).Error; err != nil {
 		return err

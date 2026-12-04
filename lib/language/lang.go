@@ -30,7 +30,7 @@ func NewLang(langPath string) *LangStructObj {
 // [common]
 // lang=zh-cn
 func (l *LangStructObj) Get(key string) string {
-	if key == "" {
+	if l == nil || l.LangContet == nil || key == "" {
 		return key
 	}
 	keyArr := strings.Split(key, ".")

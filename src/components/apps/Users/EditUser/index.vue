@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineEmits, defineProps, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, NSelect, useMessage } from 'naive-ui'
 import { edit as userManageEdit } from '@/api/panel/users'
@@ -12,62 +12,61 @@ interface Props {
   userInfo?: User.Info
 }
 
+interface Emit {
+  (e: 'update:visible', visible: boolean): void
+  (e: 'done', id: number): void
+}
+
 const props = defineProps<Props>()
 const emit = defineEmits<Emit>()
 const message = useMessage()
 
-interface Emit {
-  (e: 'update:visible', visible: boolean): void
-  (e: 'done', id: number): void// 创建完成
+function createInitialForm(): User.Info {
+  return {
+    name: '',
+    username: '',
+    password: '',
+    role: 2,
+    status: 1,
+  }
 }
 
-const formInitValue = {
-  name: '',
-  username: '',
-  role: 2,
-  status: 3,
-}
-
-const model = ref<User.Info>(formInitValue)
+const model = ref<User.Info>(createInitialForm())
 const formRef = ref<FormInst | null>(null)
+const saving = ref(false)
 
-const roleOtions = ref([
-  {
-    label: t('common.role.regularUser'),
-    value: 2,
-  },
-  {
-    label: t('common.role.admin'),
-    value: 1,
-  },
-])
+const roleOptions = [
+  { label: t('common.role.regularUser'), value: 2 },
+  { label: t('common.role.admin'), value: 1 },
+]
 
-const rules: FormRules = {
+const rules = computed<FormRules>(() => ({
   username: [
     {
       required: true,
       trigger: 'blur',
       message: t('adminSettingUsers.formRules.usernameRequired'),
     },
+    {
+      min: 5,
+      trigger: 'blur',
+      message: t('adminSettingUsers.formRules.usernameRequired'),
+    },
   ],
   role: {
     required: true,
-    trigger: 'blur',
+    trigger: 'change',
     type: 'number',
     message: t('adminSettingUsers.formRules.roleRequired'),
   },
-  // status: {
-  //   required: true,
-  //   trigger: 'blur',
-  //   type: 'number',
-  //   message: '请选择账号状态',
-  // },
-  password: {
-    trigger: 'blur',
-  },
-}
+  password: props.userInfo?.id
+    ? { trigger: 'blur' }
+    : [
+        { required: true, trigger: 'blur', message: t('adminSettingUsers.passwordPlaceholder') },
+        { min: 6, max: 20, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
+      ],
+}))
 
-// 更新值父组件传来的值
 const show = computed({
   get: () => props.visible,
   set: (visible: boolean) => {
@@ -75,36 +74,50 @@ const show = computed({
   },
 })
 
-watch(show, (newValue, oldValue) => {
+watch(show, (isOpen) => {
+  if (!isOpen)
+    return
   if (props.userInfo?.id)
-    model.value = props.userInfo || {}
-
+    model.value = { ...props.userInfo, password: '' }
   else
-    model.value = formInitValue
+    model.value = createInitialForm()
 })
 
-const add = async () => {
-  const res = await userManageEdit<User.Info>(model.value)
-  if (res.code === 0)
-    emit('done', res.data.id as number)
-
-  else if (res.code !== -1)
-    message.warning(t('common.failed'))
+async function saveUser() {
+  saving.value = true
+  try {
+    const res = await userManageEdit<User.Info>({
+      ...model.value,
+      username: (model.value.username || '').trim(),
+      name: (model.value.name || '').trim(),
+    })
+    if (res.code === 0)
+      emit('done', (res.data?.id ?? model.value.id ?? 0) as number)
+    else if (res.code !== -1)
+      message.warning(res.msg || t('common.failed'))
+  }
+  finally {
+    saving.value = false
+  }
 }
 
-const handleValidateButtonClick = (e: MouseEvent) => {
+function handleValidateButtonClick(e: MouseEvent) {
   e.preventDefault()
   formRef.value?.validate((errors) => {
     if (!errors)
-      add()
-    else
-      console.log(errors)
+      saveUser()
   })
 }
 </script>
 
 <template>
-  <RoundCardModal v-model:show="show" size="small" preset="card" style="width: 400px" :title="`${userInfo?.id ? $t('common.edit') : $t('common.add')}`">
+  <RoundCardModal
+    v-model:show="show"
+    size="small"
+    preset="card"
+    style="width: 420px; max-width: 92vw;"
+    :title="`${userInfo?.id ? $t('common.edit') : $t('common.add')}`"
+  >
     <NForm ref="formRef" :model="model" :rules="rules">
       <NFormItem path="username" :label="$t('common.username')">
         <NInput v-model:value="model.username" type="text" :placeholder="$t('common.inputPlaceholder')" />
@@ -115,20 +128,25 @@ const handleValidateButtonClick = (e: MouseEvent) => {
       </NFormItem>
 
       <NFormItem path="role" :label="$t('adminSettingUsers.role')">
-        <NSelect
-          v-model:value="model.role"
-          :options="roleOtions"
-        />
+        <NSelect v-model:value="model.role" :options="roleOptions" />
       </NFormItem>
 
       <NFormItem path="password" :label="$t('common.password')">
-        <NInput v-model:value="model.password" type="password" :placeholder="`${userInfo?.id ? $t('adminSettingUsers.EditpasswordPlaceholder') : $t('adminSettingUsers.passwordPlaceholder')}`" />
+        <NInput
+          v-model:value="model.password"
+          type="password"
+          show-password-on="click"
+          :placeholder="userInfo?.id ? $t('adminSettingUsers.EditpasswordPlaceholder') : $t('adminSettingUsers.passwordPlaceholder')"
+        />
       </NFormItem>
     </NForm>
 
     <template #footer>
-      <div class="float-right">
-        <NButton type="success" size="small" @click="handleValidateButtonClick">
+      <div class="flex justify-end gap-2">
+        <NButton size="small" secondary @click="show = false">
+          {{ $t('common.cancel') }}
+        </NButton>
+        <NButton type="primary" size="small" :loading="saving" @click="handleValidateButtonClick">
           {{ $t('common.save') }}
         </NButton>
       </div>

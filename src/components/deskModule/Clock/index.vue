@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAppStore } from '@/store'
+import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
 import { t } from '@/locales'
 
 const props = defineProps<{
   hideSecond?: boolean
 }>()
+
+const appStore = useAppStore()
 
 interface CurrentDate {
   time: string
@@ -14,8 +18,8 @@ interface CurrentDate {
 
 const currentDate = ref<CurrentDate>({
   time: '--:--',
-  date: '------',
-  week: '--',
+  date: '',
+  week: '',
 })
 
 function updateCurrentDate() {
@@ -31,11 +35,8 @@ function updateCurrentDate() {
     currentDate.value.time = `${hours}:${minutes}`
   }
 
-  // 获取当前的日期
   const day = now.getDate()
-  const month = now.getMonth() + 1 // 月份从0开始，所以要加1
-  // const year = now.getFullYear()
-
+  const month = now.getMonth() + 1
   const daysOfWeek = [
     t('deskModule.clock.sun'),
     t('deskModule.clock.mon'),
@@ -45,39 +46,72 @@ function updateCurrentDate() {
     t('deskModule.clock.fri'),
     t('deskModule.clock.sat'),
   ]
-  // const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
   currentDate.value.week = daysOfWeek[now.getDay()]
-  currentDate.value.date = `${month}-${day}`
+  if (resolveEffectiveLanguage(appStore.language) === 'en-US')
+    currentDate.value.date = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  else
+    currentDate.value.date = `${month}月${day}日`
 }
 
-const updateClock = () => {
-  updateCurrentDate()
-}
+let intervalId: ReturnType<typeof setInterval> | null = null
 
-const intervalId = setInterval(updateClock, 1000)
-
-onMounted(() => {
-  updateClock()
+watch([() => props.hideSecond, () => appStore.language], () => {
   updateCurrentDate()
 })
 
+onMounted(() => {
+  updateCurrentDate()
+  intervalId = setInterval(updateCurrentDate, 1000)
+})
+
 onBeforeUnmount(() => {
-  clearInterval(intervalId)
+  if (intervalId !== null) {
+    clearInterval(intervalId)
+    intervalId = null
+  }
 })
 </script>
 
 <template>
-  <div class="clock w-full text-center">
-    <span class="clock-time text-2xl sm:text-2xl md:text-3xl font-[600]">
+  <div class="sp-clock">
+    <span class="sp-clock-time font-mono-tabular">
       {{ currentDate.time }}
     </span>
-    <div class="hidden sm:hidden md:block">
-      <span class="clock-date mr-1">
-        {{ currentDate.date }}
-      </span>
-      <span class="clock-week">
-        {{ currentDate.week }}
-      </span>
-    </div>
+    <span class="sp-clock-meta">
+      <span>{{ currentDate.date }}</span>
+      <span>{{ currentDate.week }}</span>
+    </span>
   </div>
 </template>
+
+<style scoped>
+.sp-clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.sp-clock-time {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.sp-clock-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  opacity: 0.72;
+}
+
+@media (max-width: 640px) {
+  .sp-clock-time {
+    font-size: 22px;
+  }
+  .sp-clock-meta {
+    display: none;
+  }
+}
+</style>

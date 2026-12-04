@@ -33,14 +33,6 @@ const routes: RouteRecordRaw[] = [
     name: 'notFound',
     redirect: '/404',
   },
-
-  {
-    path: '/test',
-    name: 'test',
-    component: () => import('@/views/exception/test/index.vue'),
-  },
-
-  // adminRouter,
 ]
 
 export const router = createRouter({

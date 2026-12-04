@@ -3,8 +3,10 @@ package cmn
 import (
 	// "calendar-note-gin/assets"
 	"crypto/md5"
+	crand "crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"math/rand"
 	"os"
 	"path"
@@ -62,10 +64,26 @@ func RandNum(n int) int {
 	return rand.Intn(n)
 }
 
-// 随机生成编码
+// 随机生成编码（使用 crypto/rand 确保密码学安全随机性）
 // 随机码字典内容 参考常量 RAND_CODE_MODE*
 func BuildRandCode(count int, secret_content string) (code string) {
-	return BuildRandCodeBySeed(count, secret_content, time.Now().UnixNano()+int64(rand.Intn(100)))
+	if secret_content == "" {
+		secret_content = RAND_CODE_MODE1
+	}
+	if count <= 0 {
+		return ""
+	}
+	alphabetLen := big.NewInt(int64(len(secret_content)))
+	var b strings.Builder
+	b.Grow(count)
+	for i := 0; i < count; i++ {
+		n, err := crand.Int(crand.Reader, alphabetLen)
+		if err != nil {
+			return BuildRandCodeBySeed(count, secret_content, time.Now().UnixNano())
+		}
+		b.WriteByte(secret_content[n.Int64()])
+	}
+	return b.String()
 }
 
 // 随机生成编码 参考常量 RAND_CODE_MODE*

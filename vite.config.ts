@@ -44,12 +44,12 @@ export default defineConfig((env) => {
       proxy: {
         '/api': {
           target: viteEnv.VITE_APP_API_BASE_URL,
-          changeOrigin: true, // 允许跨域
+          changeOrigin: true,
           rewrite: path => path.replace('/api/', '/api/'),
         },
         '/uploads': {
           target: viteEnv.VITE_APP_API_BASE_URL,
-          changeOrigin: true, // 允许跨域
+          changeOrigin: true,
           rewrite: path => path.replace('/uploads/', '/uploads/'),
         },
       },
@@ -57,12 +57,43 @@ export default defineConfig((env) => {
     build: {
       reportCompressedSize: false,
       sourcemap: false,
+      chunkSizeWarningLimit: 1200,
       commonjsOptions: {
         ignoreTryCatch: false,
       },
-      terserOptions: {
-        compress: {
-          drop_console: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules'))
+              return undefined
+            if (
+              id.includes('/naive-ui/')
+              || id.includes('/vueuc/')
+              || id.includes('/vooks/')
+              || id.includes('/seemly/')
+              || id.includes('/css-render/')
+              || id.includes('/@css-render/')
+              || id.includes('/treemate/')
+              || id.includes('/evtd/')
+              || id.includes('/vdirs/')
+              || id.includes('/async-validator/')
+            )
+              return 'vendor-naive'
+            if (
+              id.includes('/vue/')
+              || id.includes('/@vue/')
+              || id.includes('/vue-router/')
+              || id.includes('/pinia/')
+              || id.includes('/vue-i18n/')
+              || id.includes('/@intlify/')
+            )
+              return 'vendor-vue'
+            if (id.includes('/vue-draggable-plus/') || id.includes('/sortablejs/'))
+              return 'vendor-draggable'
+            if (id.includes('/@iconify/'))
+              return 'vendor-iconify'
+            return undefined
+          },
         },
       },
     },

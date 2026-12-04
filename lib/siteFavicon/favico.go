@@ -1,176 +1,566 @@
 package siteFavicon
 
 import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sun-panel/lib/cmn"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
 )
 
-func IsHTTPURL(url string) bool {
+const (
+	faviconHTTPTimeout = 8 * time.Second
+	faviconMaxHTMLSize = 512 * 1024
+	faviconUserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+)
+
+var (
+	reDangerousSVG = regexp.MustCompile(`(?is)<\s*(script|foreignobject|iframe|object|embed)\b|javascript\s*:|vbscript\s*:|\bon[a-z]+\s*=`)
+	safeClientOnce sync.Once
+	safeClientInst *http.Client
+)
+
+// isBlockedRemoteIP 阻断回环、链路本地/云元数据（169.254.0.0/16, fe80::/10）、组播与未指定地址，防止 SSRF 与云元数据泄露。
+// 为兼容家庭/企业内网自部署 NAS 面板，保留 RFC1918 局域网地址访问能力。
+func isBlockedRemoteIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	// 显式阻断 IPv4 0.0.0.0/8 与 169.254.0.0/16（含 AWS/GCP/Alibaba 元数据 169.254.169.254）
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 0 || (ip4[0] == 169 && ip4[1] == 254) {
+			return true
+		}
+	}
+	return false
+}
+
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, errors.New("unable to resolve target host")
+	}
+	var allowedIP net.IP
+	for _, ipAddr := range ips {
+		if isBlockedRemoteIP(ipAddr.IP) {
+			return nil, fmt.Errorf("blocked remote ip: %s", ipAddr.IP.String())
+		}
+		if allowedIP == nil {
+			allowedIP = ipAddr.IP
+		}
+	}
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(allowedIP.String(), port))
+}
+
+// SafeHTTPClient 返回全站共享的防 SSRF（阻断回环/云元数据/DNS 重绑定）单例 HTTP 客户端
+func SafeHTTPClient() *http.Client {
+	safeClientOnce.Do(func() {
+		transport := &http.Transport{
+			DialContext:           safeDialContext,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 6 * time.Second,
+			IdleConnTimeout:       30 * time.Second,
+			MaxIdleConns:          32,
+			MaxIdleConnsPerHost:   8,
+		}
+		safeClientInst = &http.Client{
+			Timeout:   faviconHTTPTimeout,
+			Transport: transport,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 5 {
+					return errors.New("too many redirects")
+				}
+				if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+					return errors.New("unsupported redirect scheme")
+				}
+				return nil
+			},
+		}
+	})
+	return safeClientInst
+}
+
+func IsHTTPURL(rawURL string) bool {
 	httpPattern := `^(http://|https://|//)`
-	match, err := regexp.MatchString(httpPattern, url)
+	match, err := regexp.MatchString(httpPattern, rawURL)
 	if err != nil {
 		return false
 	}
 	return match
 }
 
-func GetOneFaviconURL(urlStr string) (string, error) {
-	iconURLs, err := getFaviconURL(urlStr)
+func ValidateTargetURL(rawURL string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return nil, errors.New("only http and https urls are supported")
+	}
+	if parsed.Host == "" {
+		return nil, errors.New("missing url host")
+	}
+	return parsed, nil
+}
 
-	for _, v := range iconURLs {
-		// 标准的路径地址
-		if IsHTTPURL(v) {
-			return v, nil
-		} else {
-			urlInfo, _ := url.Parse(urlStr)
-			fullUrl := urlInfo.Scheme + "://" + urlInfo.Host + "/" + strings.TrimPrefix(v, "/")
-			return fullUrl, nil
+func resolveIconURL(baseURL *url.URL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return ""
+	}
+	ref, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	resolved := baseURL.ResolveReference(ref)
+	if resolved.Scheme != "http" && resolved.Scheme != "https" {
+		return ""
+	}
+	return resolved.String()
+}
+
+// SiteIconCandidate 描述从目标站点及公共图标源解析出的单个候选图标
+type SiteIconCandidate struct {
+	URL      string
+	Label    string
+	Source   string
+	Priority int
+}
+
+// IsPublicHostname 判断主机名是否为适合使用公网 Favicon 兜底服务的公网域名（严格排除 IP、localhost 及内网私有后缀）
+func IsPublicHostname(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" {
+		return false
+	}
+	if strings.Contains(h, ":") {
+		if parsedHost, _, err := net.SplitHostPort(h); err == nil {
+			h = parsedHost
 		}
 	}
-	return "", fmt.Errorf("not found ico")
+	h = strings.Trim(h, "[]")
+	if h == "" || h == "localhost" || !strings.Contains(h, ".") {
+		return false
+	}
+	if net.ParseIP(h) != nil {
+		return false
+	}
+	for _, suffix := range []string{".local", ".lan", ".internal", ".home", ".home.arpa", ".localhost", ".localdomain", ".intranet", ".corp"} {
+		if strings.HasSuffix(h, suffix) {
+			return false
+		}
+	}
+	return true
+}
+
+func parseSizesScore(sizes string) (int, string) {
+	s := strings.ToLower(strings.TrimSpace(sizes))
+	if s == "" {
+		return 0, ""
+	}
+	if s == "any" {
+		return 512, "SVG"
+	}
+	best := 0
+	bestLabel := ""
+	for _, token := range strings.Fields(s) {
+		parts := strings.Split(token, "x")
+		if len(parts) != 2 {
+			continue
+		}
+		w, errW := strconv.Atoi(parts[0])
+		h, errH := strconv.Atoi(parts[1])
+		if errW == nil && errH == nil && w > 0 && h > 0 {
+			dim := w
+			if h > dim {
+				dim = h
+			}
+			if dim > best {
+				best = dim
+				bestLabel = fmt.Sprintf("%dx%d", w, h)
+			}
+		}
+	}
+	return best, bestLabel
+}
+
+// FetchPageIconsWithClient 单次拉取目标页 HTML 并解析全部站点图标候选（附带根路径及公网高清源兜底）
+func FetchPageIconsWithClient(ctx context.Context, client *http.Client, urlStr string) (pageTitle string, candidates []SiteIconCandidate) {
+	parsedBase, err := ValidateTargetURL(urlStr)
+	if err != nil {
+		return "", nil
+	}
+	if client == nil {
+		client = SafeHTTPClient()
+	}
+
+	seen := make(map[string]struct{})
+	addCandidate := func(u, label, source string, prio int) {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			return
+		}
+		if _, ok := seen[u]; ok {
+			return
+		}
+		seen[u] = struct{}{}
+		candidates = append(candidates, SiteIconCandidate{
+			URL:      u,
+			Label:    label,
+			Source:   source,
+			Priority: prio,
+		})
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, parsedBase.String(), nil)
+	if err == nil {
+		req.Header.Set("User-Agent", faviconUserAgent)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+		if resp, doErr := client.Do(req); doErr == nil {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, faviconMaxHTMLSize))
+			_ = resp.Body.Close()
+			if readErr == nil && resp.StatusCode >= 200 && resp.StatusCode < 400 {
+				if doc, parseErr := goquery.NewDocumentFromReader(bytes.NewReader(body)); parseErr == nil {
+					pageTitle = strings.TrimSpace(doc.Find("title").First().Text())
+					doc.Find("link").Each(func(_ int, s *goquery.Selection) {
+						relRaw, _ := s.Attr("rel")
+						href, _ := s.Attr("href")
+						rel := strings.ToLower(strings.TrimSpace(relRaw))
+						if !strings.Contains(rel, "icon") || strings.TrimSpace(href) == "" {
+							return
+						}
+						resolved := resolveIconURL(parsedBase, href)
+						if resolved == "" {
+							return
+						}
+						typeAttr, _ := s.Attr("type")
+						sizesAttr, _ := s.Attr("sizes")
+						dim, sizeLabel := parseSizesScore(sizesAttr)
+						isSVG := strings.Contains(strings.ToLower(typeAttr), "svg") || strings.HasSuffix(strings.ToLower(strings.SplitN(resolved, "?", 2)[0]), ".svg")
+						isApple := strings.Contains(rel, "apple-touch-icon")
+
+						prio := 50
+						label := "站点图标"
+						source := "HTML"
+						if isSVG {
+							prio = 100
+							label = "SVG 矢量"
+							source = "HTML"
+						} else if isApple {
+							prio = 90
+							label = "Apple 图标"
+							source = "HTML"
+							if sizeLabel != "" {
+								label = sizeLabel
+							}
+						} else if dim >= 96 {
+							prio = 85
+							label = sizeLabel
+						} else if dim > 0 {
+							prio = 60 + dim/10
+							label = sizeLabel
+						}
+						addCandidate(resolved, label, source, prio)
+					})
+					doc.Find(`meta[name="msapplication-TileImage"]`).Each(func(_ int, s *goquery.Selection) {
+						if content, ok := s.Attr("content"); ok && strings.TrimSpace(content) != "" {
+							if resolved := resolveIconURL(parsedBase, content); resolved != "" {
+								addCandidate(resolved, "Tile 图标", "HTML", 78)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
+	cancel()
+
+	// 站点根路径常见高清图标兜底
+	origin := parsedBase.Scheme + "://" + parsedBase.Host
+	addCandidate(origin+"/apple-touch-icon.png", "Apple 图标", "站点根路径", 72)
+	addCandidate(origin+"/favicon.svg", "SVG 图标", "站点根路径", 70)
+	addCandidate(origin+"/favicon.ico", "favicon.ico", "站点根路径", 55)
+
+	// 仅公网标准域名启用第三方高清图标源（防 Cloudflare 盾阻断抓取，且绝不泄露内网地址）
+	hostname := parsedBase.Hostname()
+	if IsPublicHostname(hostname) {
+		escaped := url.QueryEscape(hostname)
+		addCandidate("https://www.google.com/s2/favicons?domain="+escaped+"&sz=128", "高清 128px", "Google", 68)
+		addCandidate("https://icons.duckduckgo.com/ip3/"+url.PathEscape(hostname)+".ico", "站点图标", "DuckDuckGo", 62)
+		addCandidate("https://favicon.im/"+url.PathEscape(hostname)+"?larger=true", "高清源", "Favicon.im", 60)
+	}
+
+	// 按优先级降序稳定排序（切片极短，直接冒泡/插入即可避免额外 import）
+	for i := 1; i < len(candidates); i++ {
+		cur := candidates[i]
+		j := i - 1
+		for j >= 0 && candidates[j].Priority < cur.Priority {
+			candidates[j+1] = candidates[j]
+			j--
+		}
+		candidates[j+1] = cur
+	}
+
+	if len(candidates) > 12 {
+		candidates = candidates[:12]
+	}
+	return pageTitle, candidates
+}
+
+// FetchPageMeta 单次拉取目标页 HTML 并同时提取页面标题与最佳图标 URL（带 /favicon.ico 兜底），避免重复抓取 HTML
+func FetchPageMeta(urlStr string) (pageTitle string, iconURL string) {
+	parsedBase, err := ValidateTargetURL(urlStr)
+	if err != nil {
+		return "", ""
+	}
+
+	client := SafeHTTPClient()
+	req, err := http.NewRequest(http.MethodGet, parsedBase.String(), nil)
+	if err == nil {
+		req.Header.Set("User-Agent", faviconUserAgent)
+		if resp, doErr := client.Do(req); doErr == nil {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, faviconMaxHTMLSize))
+			_ = resp.Body.Close()
+			if readErr == nil && resp.StatusCode >= 200 && resp.StatusCode < 400 {
+				if doc, parseErr := goquery.NewDocumentFromReader(bytes.NewReader(body)); parseErr == nil {
+					pageTitle = strings.TrimSpace(doc.Find("title").First().Text())
+					doc.Find("link").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+						rel, _ := s.Attr("rel")
+						href, _ := s.Attr("href")
+						if strings.Contains(strings.ToLower(rel), "icon") && strings.TrimSpace(href) != "" {
+							if resolved := resolveIconURL(parsedBase, href); resolved != "" {
+								iconURL = resolved
+								return false
+							}
+						}
+						return true
+					})
+				}
+			}
+		}
+	}
+
+	if iconURL == "" {
+		fallback := parsedBase.Scheme + "://" + parsedBase.Host + "/favicon.ico"
+		if probeRemoteExists(fallback) {
+			iconURL = fallback
+		} else if IsPublicHostname(parsedBase.Hostname()) {
+			googleFallback := "https://www.google.com/s2/favicons?domain=" + url.QueryEscape(parsedBase.Hostname()) + "&sz=128"
+			if probeRemoteExists(googleFallback) {
+				iconURL = googleFallback
+			}
+		}
+	}
+	return pageTitle, iconURL
+}
+
+func probeRemoteExists(targetURL string) bool {
+	if _, err := ValidateTargetURL(targetURL); err != nil {
+		return false
+	}
+	client := SafeHTTPClient()
+	req, err := http.NewRequest(http.MethodHead, targetURL, nil)
+	if err == nil {
+		req.Header.Set("User-Agent", faviconUserAgent)
+		if resp, doErr := client.Do(req); doErr == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return resp.ContentLength != 0
+			}
+			// 部分站点禁用 HEAD（405/403），尝试小范围 GET 探活
+			if resp.StatusCode != http.StatusMethodNotAllowed && resp.StatusCode != http.StatusForbidden {
+				return false
+			}
+		}
+	}
+
+	reqGet, err := http.NewRequest(http.MethodGet, targetURL, nil)
+	if err != nil {
+		return false
+	}
+	reqGet.Header.Set("User-Agent", faviconUserAgent)
+	reqGet.Header.Set("Range", "bytes=0-31")
+	respGet, err := client.Do(reqGet)
+	if err != nil {
+		return false
+	}
+	defer respGet.Body.Close()
+	if respGet.StatusCode != http.StatusOK && respGet.StatusCode != http.StatusPartialContent {
+		return false
+	}
+	buf, _ := io.ReadAll(io.LimitReader(respGet.Body, 32))
+	return len(buf) > 0
+}
+
+func GetOneFaviconURL(urlStr string) (string, error) {
+	_, iconURL := FetchPageMeta(urlStr)
+	if iconURL == "" {
+		return "", fmt.Errorf("not found ico")
+	}
+	return iconURL, nil
 }
 
 // 获取远程文件的大小
-func GetRemoteFileSize(url string) (int64, error) {
-	resp, err := http.Head(url)
+func GetRemoteFileSize(targetURL string) (int64, error) {
+	if _, err := ValidateTargetURL(targetURL); err != nil {
+		return 0, err
+	}
+	client := SafeHTTPClient()
+	req, err := http.NewRequest(http.MethodHead, targetURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("User-Agent", faviconUserAgent)
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
 
-	// 检查HTTP响应状态
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return 0, fmt.Errorf("HTTP request failed, status code: %d", resp.StatusCode)
 	}
-
-	// 获取Content-Length字段，即文件大小
-	size := resp.ContentLength
-	return size, nil
+	return resp.ContentLength, nil
 }
 
-// 下载图片
-func DownloadImage(url, savePath string, maxSize int64) (*os.File, error) {
-	// 获取远程文件大小
-	fileSize, err := GetRemoteFileSize(url)
-	if err != nil {
-		return nil, err
+// IsSafeSVGContent 检查字节序列是否为合法且不含脚本/事件处理器的安全 SVG
+func IsSafeSVGContent(data []byte) bool {
+	trimmed := bytes.TrimSpace(data)
+	lower := bytes.ToLower(trimmed)
+	if !bytes.HasPrefix(lower, []byte("<svg")) && !(bytes.HasPrefix(lower, []byte("<?xml")) && bytes.Contains(lower, []byte("<svg"))) {
+		return false
+	}
+	return !reDangerousSVG.Match(trimmed)
+}
+
+// DetectImageExt 基于真实字节魔数/安全 SVG 检测图片扩展名
+func DetectImageExt(data []byte) (string, error) {
+	return detectImageExt(data)
+}
+
+func detectImageExt(data []byte) (string, error) {
+	sniff := strings.ToLower(http.DetectContentType(data))
+	switch {
+	case strings.HasPrefix(sniff, "image/png"):
+		return ".png", nil
+	case strings.HasPrefix(sniff, "image/jpeg"):
+		return ".jpg", nil
+	case strings.HasPrefix(sniff, "image/gif"):
+		return ".gif", nil
+	case strings.HasPrefix(sniff, "image/webp"):
+		return ".webp", nil
+	case len(data) >= 4 && data[0] == 0x00 && data[1] == 0x00 && data[2] == 0x01 && data[3] == 0x00:
+		return ".ico", nil
 	}
 
-	// 判断文件大小是否在阈值内
-	if fileSize > maxSize {
-		return nil, fmt.Errorf("文件太大，不下载。大小：%d字节", fileSize)
+	if IsSafeSVGContent(data) {
+		return ".svg", nil
 	}
 
-	// 发送HTTP GET请求获取图片数据
-	response, err := http.Get(url)
+	return "", errors.New("downloaded content is not a valid safe image")
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(b)
+}
+
+// DownloadImage 下载远程图标并强制验证真实图像魔数与字节上限，返回落盘文件路径
+func DownloadImage(targetURL, savePath string, maxSize int64) (string, error) {
+	if _, err := ValidateTargetURL(targetURL); err != nil {
+		return "", err
+	}
+	if maxSize <= 0 {
+		maxSize = 1024 * 1024
+	}
+
+	client := SafeHTTPClient()
+	req, err := http.NewRequest(http.MethodGet, targetURL, nil)
 	if err != nil {
-		return nil, err
+		return "", err
+	}
+	req.Header.Set("User-Agent", faviconUserAgent)
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
+
+	response, err := client.Do(req)
+	if err != nil {
+		return "", err
 	}
 	defer response.Body.Close()
 
-	// 检查HTTP响应状态
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP request failed, status code: %d", response.StatusCode)
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("HTTP request failed, status code: %d", response.StatusCode)
+	}
+	if response.ContentLength > maxSize {
+		return "", fmt.Errorf("文件太大，不下载。大小：%d字节", response.ContentLength)
 	}
 
-	urlFileName := path.Base(url)
-	fileExt := path.Ext(url)
-	fileName := cmn.Md5(fmt.Sprintf("%s%s", urlFileName, time.Now().String())) + fileExt
-
-	destination := savePath + "/" + fileName
-
-	// 创建本地文件用于保存图片
-	file, err := os.Create(destination)
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	defer file.Close()
+	if int64(len(data)) > maxSize {
+		return "", fmt.Errorf("文件太大，不下载。超过限制：%d字节", maxSize)
+	}
+	if len(data) == 0 {
+		return "", errors.New("empty image body")
+	}
 
-	// 将图片数据写入本地文件
-	_, err = io.Copy(file, response.Body)
+	fileExt, err := detectImageExt(data)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return file, nil
+
+	fileName := randomHex(16) + fileExt
+	cleanSaveDir := strings.TrimRight(savePath, "/")
+	destination := cleanSaveDir + "/" + fileName
+	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+		return "", err
+	}
+
+	if err := os.WriteFile(destination, data, 0644); err != nil {
+		return "", err
+	}
+	return destination, nil
 }
 
 func GetOneFaviconURLAndUpload(urlStr string) (string, bool) {
-	//www.iqiyipic.com/pcwimg/128-128-logo.png
-	iconURLs, err := getFaviconURL(urlStr)
+	u, err := GetOneFaviconURL(urlStr)
 	if err != nil {
 		return "", false
 	}
-
-	for _, v := range iconURLs {
-		// 标准的路径地址
-		if IsHTTPURL(v) {
-			return v, true
-		} else {
-			urlInfo, _ := url.Parse(urlStr)
-			fullUrl := urlInfo.Scheme + "://" + urlInfo.Host + "/" + strings.TrimPrefix(v, "/")
-			return fullUrl, true
-		}
-	}
-	return "", false
-}
-
-func getFaviconURL(url string) ([]string, error) {
-	var icons []string
-	icons = make([]string, 0)
-	client := &http.Client{}
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return icons, err
-	}
-
-	// 设置User-Agent头字段，模拟浏览器请求
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return icons, err
-	}
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return icons, errors.New("HTTP request failed with status code " + strconv.Itoa(resp.StatusCode))
-	}
-
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
-	if err != nil {
-		return icons, err
-	}
-
-	// 查找所有link标签，筛选包含rel属性为"icon"的标签
-	doc.Find("link").Each(func(i int, s *goquery.Selection) {
-		rel, _ := s.Attr("rel")
-		href, _ := s.Attr("href")
-
-		if strings.Contains(rel, "icon") && href != "" {
-			// fmt.Println(href)
-			icons = append(icons, href)
-		}
-	})
-
-	if len(icons) == 0 {
-		return icons, errors.New("favicon not found on the page")
-	}
-
-	return icons, nil
+	return u, true
 }

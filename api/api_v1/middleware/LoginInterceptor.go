@@ -37,11 +37,16 @@ func LoginInterceptor(c *gin.Context) {
 
 	// 直接返回缓存的用户信息
 	if userInfo, success := global.UserToken.Get(token); success {
+		if userInfo.Status != 1 {
+			global.UserToken.Delete(token)
+			global.CUserToken.Delete(cToken)
+			apiReturn.ErrorByCode(c, 1004)
+			c.Abort()
+			return
+		}
 		c.Set("userInfo", userInfo)
 		return
 	}
-
-	global.Logger.Debug("准备查询数据库的用户资料", token)
 
 	mUser := models.User{}
 	// 去库中查询是否存在该用户；否则返回错误
@@ -49,8 +54,14 @@ func LoginInterceptor(c *gin.Context) {
 		apiReturn.ErrorCode(c, 1001, global.Lang.Get("login.err_token_expire"), nil)
 		c.Abort()
 		return
+	} else if info.Status != 1 {
+		global.CUserToken.Delete(cToken)
+		apiReturn.ErrorByCode(c, 1004)
+		c.Abort()
+		return
 	} else {
 		// 通过 设置当前用户信息
+		info.Password = ""
 		global.UserToken.SetDefault(info.Token, info)
 		global.CUserToken.SetDefault(cToken, token)
 		c.Set("userInfo", info)

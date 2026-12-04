@@ -2,7 +2,6 @@ package panel
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
@@ -40,6 +39,13 @@ func (a UsersApi) Create(c *gin.Context) {
 	if len(param.Username) < 5 {
 		apiReturn.ErrorParamFomat(c, "The account must be no less than 5 characters long")
 		return
+	}
+	if len(param.Password) < 6 || len(param.Password) > 64 {
+		apiReturn.ErrorParamFomat(c, "Password length must be between 6 and 64 characters")
+		return
+	}
+	if param.Role != 1 && param.Role != 2 {
+		param.Role = 2
 	}
 
 	mUser := models.User{
@@ -80,8 +86,19 @@ func (a UsersApi) Deletes(c *gin.Context) {
 		return
 	}
 
+	var deletedTokens []string
 	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
 		mitemIconGroup := models.ItemIconGroup{}
+
+		var victims []models.User
+		if err := tx.Select("id, token").Where("id in ?", param.UserIds).Find(&victims).Error; err != nil {
+			return err
+		}
+		for _, victim := range victims {
+			if victim.Token != "" {
+				deletedTokens = append(deletedTokens, victim.Token)
+			}
+		}
 
 		for _, v := range param.UserIds {
 			// 删除图标
@@ -97,17 +114,12 @@ func (a UsersApi) Deletes(c *gin.Context) {
 				return err
 			}
 			// 删除用户配置
-			if err := tx.Delete(&models.ModuleConfig{}, "user_id=?", v).Error; err != nil {
+			if err := tx.Delete(&models.UserConfig{}, "user_id=?", v).Error; err != nil {
 				return err
 			}
-			// // 删除文件记录（不删除资源文件）
-			// if err := tx.Delete(&models.File{}, "user_id=?", v).Error; err != nil {
-			// 	return err
-			// }
 		}
 
 		if err := tx.Delete(&models.User{}, &param.UserIds).Error; err != nil {
-			apiReturn.ErrorDatabase(c, err.Error())
 			return err
 		}
 
@@ -127,6 +139,9 @@ func (a UsersApi) Deletes(c *gin.Context) {
 	} else if txErr != nil {
 		apiReturn.ErrorDatabase(c, txErr.Error())
 		return
+	}
+	for _, tok := range deletedTokens {
+		global.UserToken.Delete(tok)
 	}
 
 	apiReturn.Success(c)
@@ -156,28 +171,49 @@ func (a UsersApi) Update(c *gin.Context) {
 		apiReturn.ErrorParamFomat(c, "The account must be no less than 3 characters long")
 		return
 	}
+	if param.Role != 1 && param.Role != 2 {
+		apiReturn.ErrorParamFomat(c, "Invalid role")
+		return
+	}
 
 	allowField := []string{"Username", "Name", "Mail", "Token", "Role"}
 
 	// 密码不为默认“-”空，修改密码
 	if param.Password != "-" {
+		if len(param.Password) < 6 || len(param.Password) > 64 {
+			apiReturn.ErrorParamFomat(c, "Password length must be between 6 and 64 characters")
+			return
+		}
 		param.Password = cmn.PasswordEncryption(param.Password)
 		allowField = append(allowField, "Password")
 	}
 
 	mUser := models.User{}
 
-	userInfo := models.User{}
-	// 验证账号是否存在
-	if user, err := mUser.CheckUsernameExist(param.Username); err != nil {
-		userInfo = user
-		if user.ID != param.ID {
-			apiReturn.ErrorByCode(c, 1006)
-			// apiReturn.Error(c, global.Lang.Get("register.mail_exist"))
+	// 先按 ID 获取原用户记录，确保记录存在且能精准清理旧 Token 缓存
+	oldUser, err := mUser.GetUserInfoByUid(param.ID)
+	if err != nil || oldUser.ID == 0 {
+		apiReturn.ErrorDataNotFound(c)
+		return
+	}
+
+	// 验证目标账号名是否已被其他用户占用
+	if conflictUser, err := mUser.CheckUsernameExist(param.Username); err != nil && conflictUser.ID != param.ID {
+		apiReturn.ErrorByCode(c, 1006)
+		return
+	}
+
+	// 防止最后一名管理员被降级为普通用户
+	if oldUser.Role == 1 && param.Role != 1 {
+		var otherAdminCount int64
+		if err := global.Db.Model(&models.User{}).Where("role = 1 AND id != ?", param.ID).Count(&otherAdminCount).Error; err != nil {
+			apiReturn.ErrorDatabase(c, err.Error())
 			return
 		}
-	} else {
-		userInfo = user
+		if otherAdminCount == 0 {
+			apiReturn.Error(c, "At least one administrator must be retained")
+			return
+		}
 	}
 
 	param.Token = "" // 修改资料就重置token
@@ -185,9 +221,11 @@ func (a UsersApi) Update(c *gin.Context) {
 		apiReturn.ErrorDatabase(c, err.Error())
 		return
 	}
-	// global.Logger.Debug("修改资料清空token", userInfo.Token)
-	global.UserToken.Delete(userInfo.Token) // 更新用户信息
-	// 返回token等基本信息
+	if oldUser.Token != "" {
+		global.UserToken.Delete(oldUser.Token) // 清理旧用户缓存（即使用户名变更也能精准失效）
+	}
+	param.Password = ""
+	param.Token = ""
 	apiReturn.SuccessData(c, param)
 }
 
@@ -195,8 +233,8 @@ func (a UsersApi) GetList(c *gin.Context) {
 
 	type ParamsStruct struct {
 		models.User
-		Limit   int
-		Page    int
+		Limit   int    `json:"limit"`
+		Page    int    `json:"page"`
 		Keyword string `json:"keyword"`
 	}
 
@@ -207,33 +245,34 @@ func (a UsersApi) GetList(c *gin.Context) {
 		return
 	}
 
+	if param.Page < 1 {
+		param.Page = 1
+	}
+	if param.Limit <= 0 {
+		param.Limit = 10
+	} else if param.Limit > 200 {
+		param.Limit = 200
+	}
+
 	var (
 		list  []models.User
 		count int64
 	)
-	db := global.Db
+	db := global.Db.Model(&models.User{})
 
 	// 查询条件
-	if param.Keyword != "" {
-		db = db.Where("name LIKE ? OR username LIKE ?", "%"+param.Keyword+"%", "%"+param.Keyword+"%")
+	if kw := strings.TrimSpace(param.Keyword); kw != "" {
+		db = db.Where("name LIKE ? OR username LIKE ?", "%"+kw+"%", "%"+kw+"%")
 	}
 
-	if err := db.Omit("Password").Limit(param.Limit).Offset((param.Page - 1) * param.Limit).Find(&list).Limit(-1).Offset(-1).Count(&count).Error; err != nil {
+	if err := db.Count(&count).Error; err != nil {
 		apiReturn.ErrorDatabase(c, err.Error())
 		return
 	}
-
-	// resMap := []map[string]interface{}{}
-	// for _, v := range list {
-	// 	resMap = append(resMap, map[string]interface{}{
-	// 		"userId":    v.ID,
-	// 		"name":      v.Name,
-	// 		"headImage": v.HeadImage,
-	// 		"status":    v.Status,
-	// 		"role":      v.Role,
-	// 		"username":  v.Username,
-	// 	})
-	// }
+	if err := db.Omit("Password", "Token").Limit(param.Limit).Offset((param.Page - 1) * param.Limit).Find(&list).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
 
 	apiReturn.SuccessListData(c, list, count)
 }
@@ -252,7 +291,6 @@ func (a UsersApi) SetPublicVisitUser(c *gin.Context) {
 	if req.UserId != nil {
 		userInfo := models.User{}
 		if err := global.Db.First(&userInfo, "id=?", req.UserId).Error; err != nil {
-			fmt.Println(err, userInfo)
 			apiReturn.ErrorDataNotFound(c)
 			return
 		}
@@ -269,7 +307,9 @@ func (a UsersApi) GetPublicVisitUser(c *gin.Context) {
 	var userId *uint
 	if err := global.SystemSetting.GetValueByInterface(systemSetting.PANEL_PUBLIC_USER_ID, &userId); err == nil && userId != nil {
 		userInfo := models.User{}
-		if err := global.Db.First(&userInfo, "id=?", userId).Error; err == nil {
+		if err := global.Db.Omit("Password", "Token").First(&userInfo, "id=?", userId).Error; err == nil {
+			userInfo.Password = ""
+			userInfo.Token = ""
 			apiReturn.SuccessData(c, userInfo)
 			return
 		}

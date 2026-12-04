@@ -2,29 +2,37 @@ import { defineStore } from 'pinia'
 import { getStorage, removeToken as hRemoveToken, setStorage } from './helper'
 import { VisitMode } from '@/enums/auth'
 
-// interface SessionResponse {
-//   auth: boolean
-// }
-
 export interface AuthState {
   token: string | null
   userInfo: User.Info | null
-  // session: SessionResponse | null
   visitMode: VisitMode
 }
 
-const defaultState: AuthState = {
-  token: null,
-  userInfo: null,
-  visitMode: VisitMode.VISIT_MODE_LOGIN,
+function createDefaultState(): AuthState {
+  return {
+    token: null,
+    userInfo: null,
+    visitMode: VisitMode.VISIT_MODE_PUBLIC,
+  }
 }
 
 export const useAuthStore = defineStore('auth-store', {
-  state: (): AuthState => getStorage() || defaultState,
+  state: (): AuthState => {
+    const stored = getStorage()
+    if (stored) {
+      return {
+        ...createDefaultState(),
+        ...stored,
+        visitMode: stored.token ? (stored.visitMode ?? VisitMode.VISIT_MODE_LOGIN) : VisitMode.VISIT_MODE_PUBLIC,
+      }
+    }
+    return createDefaultState()
+  },
 
   actions: {
     setToken(token: string) {
       this.token = token
+      this.visitMode = token ? VisitMode.VISIT_MODE_LOGIN : VisitMode.VISIT_MODE_PUBLIC
       this.saveStorage()
     },
 
@@ -43,9 +51,8 @@ export const useAuthStore = defineStore('auth-store', {
     },
 
     removeToken() {
-      this.$state = defaultState
+      Object.assign(this.$state, createDefaultState())
       hRemoveToken()
     },
   },
-
 })

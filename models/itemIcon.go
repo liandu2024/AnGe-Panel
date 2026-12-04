@@ -10,15 +10,17 @@ type ItemIcon struct {
 	BaseModel
 	IconJson        string                    `gorm:"type:varchar(1000)" json:"-"`
 	Icon            datatype.ItemIconIconInfo `gorm:"-" json:"icon"`
-	Title           string                    `gorm:"type:varchar(50)" json:"title"`
+	Title           string                    `gorm:"type:varchar(200)" json:"title"`
 	Url             string                    `gorm:"type:varchar(1000)" json:"url"`
 	LanUrl          string                    `gorm:"type:varchar(1000)" json:"lanUrl"`
+	ExtraLinksJson  string                    `gorm:"type:text" json:"-"`
+	ExtraLinks      []datatype.ItemExtraLink  `gorm:"-" json:"extraLinks"`
 	Description     string                    `gorm:"type:varchar(1000)" json:"description"`
 	OpenMethod      int                       `gorm:"type:tinyint(1)" json:"openMethod"`
 	Sort            int                       `gorm:"type:int(11)" json:"sort"`
 	Pinned          bool                      `gorm:"type:tinyint(1);default:0" json:"pinned"`
-	ItemIconGroupId int                       `json:"itemIconGroupId"`
-	UserId          uint                      `json:"userId"`
+	ItemIconGroupId int                       `gorm:"index" json:"itemIconGroupId"`
+	UserId          uint                      `gorm:"index" json:"userId"`
 	User            User                      `json:"user"`
 }
 

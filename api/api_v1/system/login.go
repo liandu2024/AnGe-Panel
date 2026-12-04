@@ -1,7 +1,8 @@
 package system
 
 import (
-	"strconv"
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
@@ -9,6 +10,8 @@ import (
 	"sun-panel/lib/cmn"
 	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -24,6 +27,72 @@ type LoginLoginVerify struct {
 	Password string `json:"password" validate:"required,max=50"`
 	VCode    string `json:"vcode" validate:"max=6"`
 	Email    string `json:"email"`
+}
+
+const (
+	loginFailWindow = 15 * time.Minute
+	loginMaxFails   = 10
+)
+
+type loginAttemptRecord struct {
+	fails     int
+	windowEnd time.Time
+}
+
+var (
+	loginAttemptMu  sync.Mutex
+	loginAttemptMap = make(map[string]loginAttemptRecord)
+)
+
+func loginAttemptKey(ip, username string) string {
+	return strings.TrimSpace(ip) + "|" + strings.ToLower(strings.TrimSpace(username))
+}
+
+func isLoginRateLimited(key string, now time.Time) bool {
+	loginAttemptMu.Lock()
+	defer loginAttemptMu.Unlock()
+	rec, ok := loginAttemptMap[key]
+	if !ok {
+		return false
+	}
+	if now.After(rec.windowEnd) {
+		delete(loginAttemptMap, key)
+		return false
+	}
+	return rec.fails >= loginMaxFails
+}
+
+func recordLoginFailure(key string, now time.Time) {
+	loginAttemptMu.Lock()
+	defer loginAttemptMu.Unlock()
+	if len(loginAttemptMap) > 4096 {
+		for k, v := range loginAttemptMap {
+			if now.After(v.windowEnd) {
+				delete(loginAttemptMap, k)
+			}
+		}
+	}
+	rec, ok := loginAttemptMap[key]
+	if !ok || now.After(rec.windowEnd) {
+		loginAttemptMap[key] = loginAttemptRecord{fails: 1, windowEnd: now.Add(loginFailWindow)}
+		return
+	}
+	rec.fails++
+	loginAttemptMap[key] = rec
+}
+
+func clearLoginFailure(key string) {
+	loginAttemptMu.Lock()
+	defer loginAttemptMu.Unlock()
+	delete(loginAttemptMap, key)
+}
+
+func generateSessionToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err == nil {
+		return hex.EncodeToString(b)
+	}
+	return uuid.NewString() + "-" + cmn.BuildRandCode(16, cmn.RAND_CODE_MODE2)
 }
 
 // @Summary 登录账号
@@ -47,24 +116,28 @@ func (l LoginApi) Login(c *gin.Context) {
 	settings := systemSetting.ApplicationSetting{}
 	global.SystemSetting.GetValueByInterface("system_application", &settings)
 
+	param.Username = strings.TrimSpace(param.Username)
+	attemptKey := loginAttemptKey(c.ClientIP(), param.Username)
+	now := time.Now()
+	if isLoginRateLimited(attemptKey, now) {
+		apiReturn.Error(c, "登录失败次数过多，请 15 分钟后再试")
+		return
+	}
+
 	mUser := models.User{}
 	var (
 		err  error
 		info models.User
 	)
 	bToken := ""
-	param.Username = strings.TrimSpace(param.Username)
 	if info, err = mUser.GetUserInfoByUsernameAndPassword(param.Username, cmn.PasswordEncryption(param.Password)); err != nil {
-		// 未找到记录 账号或密码错误
 		if err == gorm.ErrRecordNotFound {
+			recordLoginFailure(attemptKey, now)
 			apiReturn.ErrorByCode(c, 1003)
 			return
-		} else {
-			// 未知错误
-			apiReturn.Error(c, err.Error())
-			return
 		}
-
+		apiReturn.Error(c, err.Error())
+		return
 	}
 
 	// 停用或未激活
@@ -73,18 +146,17 @@ func (l LoginApi) Login(c *gin.Context) {
 		return
 	}
 
+	clearLoginFailure(attemptKey)
+
 	bToken = info.Token
 	if info.Token == "" {
-		// 生成token
-		buildTokenOver := false
-		for !buildTokenOver {
+		for attempts := 0; attempts < 5; attempts++ {
 			bToken = cmn.BuildRandCode(32, cmn.RAND_CODE_MODE2)
 			if _, err := mUser.GetUserInfoByToken(bToken); err != nil {
-				// 保存token
-				mUser.UpdateUserInfoByUserId(info.ID, map[string]interface{}{
+				_ = mUser.UpdateUserInfoByUserId(info.ID, map[string]interface{}{
 					"token": bToken,
 				})
-				buildTokenOver = true
+				break
 			}
 		}
 		info.Token = bToken
@@ -92,22 +164,19 @@ func (l LoginApi) Login(c *gin.Context) {
 	info.Password = ""
 	info.ReferralCode = ""
 
-	// global.UserToken.SetDefault(bToken, info)
-	cToken := uuid.NewString() + "-" + cmn.Md5(cmn.Md5("userId"+strconv.Itoa(int(info.ID))))
+	cToken := generateSessionToken()
 	global.CUserToken.SetDefault(cToken, bToken)
-	global.Logger.Debug("token:", cToken, "|", bToken)
-	global.Logger.Debug(global.CUserToken.Get(cToken))
 
-	// 设置当前用户信息
 	c.Set("userInfo", info)
-	info.Token = cToken // 重要 采用cToken,隐藏真实token
+	info.Token = cToken // 采用随机 cToken，隐藏持久化 token
 	apiReturn.SuccessData(c, info)
 }
 
 // 安全退出
 func (l *LoginApi) Logout(c *gin.Context) {
-	// userInfo, _ := base.GetCurrentUserInfo(c)
 	cToken := c.GetHeader("token")
-	global.CUserToken.Delete(cToken)
+	if cToken != "" {
+		global.CUserToken.Delete(cToken)
+	}
 	apiReturn.Success(c)
 }

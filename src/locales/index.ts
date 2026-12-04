@@ -1,11 +1,10 @@
 import type { App } from 'vue'
 import { createI18n } from 'vue-i18n'
 import enUS from './en-US.json'
-// import koKR from './ko-KR'
 import zhCN from './zh-CN.json'
-// import ruRU from './ru-RU'
+import zhTW from './zh-TW.json'
 
-const defaultLocale = 'zh-CN'
+const defaultLocale = 'en-US'
 
 const i18n = createI18n({
   locale: defaultLocale,
@@ -13,10 +12,8 @@ const i18n = createI18n({
   allowComposition: true,
   messages: {
     'en-US': enUS,
-    // 'ko-KR': koKR,
     'zh-CN': zhCN,
-    // 'zh-TW': zhTW,
-    // 'ru-RU': ruRU,
+    'zh-TW': zhTW,
   },
 })
 
@@ -26,6 +23,8 @@ export const t = i18n.global.t
 // 后面有时间调整
 export function setLocale(locale: any) {
   i18n.global.locale = locale
+  if (typeof document !== 'undefined' && typeof locale === 'string')
+    document.documentElement.lang = locale
 }
 
 export function setupI18n(app: App) {

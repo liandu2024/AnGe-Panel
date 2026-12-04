@@ -31,6 +31,16 @@ func (a *UserApi) GetAuthInfo(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	visitMode := base.GetCurrentVisitMode(c)
 	user := models.User{}
+	if visitMode == base.VISIT_MODE_PUBLIC {
+		// 公开访客模式下隐藏真实账号登录名、ID 与管理员角色，避免账号枚举
+		user.HeadImage = userInfo.HeadImage
+		user.Name = userInfo.Name
+		apiReturn.SuccessData(c, gin.H{
+			"user":      user,
+			"visitMode": visitMode,
+		})
+		return
+	}
 	user.ID = userInfo.ID
 	user.HeadImage = userInfo.HeadImage
 	user.Name = userInfo.Name
@@ -71,6 +81,7 @@ func (a *UserApi) UpdateInfo(c *gin.Context) {
 	global.UserToken.Delete(userInfo.Token)
 	if err != nil {
 		apiReturn.ErrorDatabase(c, err.Error())
+		return
 	}
 	apiReturn.Success(c)
 }
@@ -87,6 +98,10 @@ func (a *UserApi) UpdatePasssword(c *gin.Context) {
 	err := c.ShouldBindBodyWith(&params, binding.JSON)
 	if err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if len(params.NewPassword) < 5 || len(params.NewPassword) > 50 {
+		apiReturn.ErrorParamFomat(c, "The new password length must be between 5 and 50 characters")
 		return
 	}
 	userInfo, _ := base.GetCurrentUserInfo(c)
@@ -109,8 +124,11 @@ func (a *UserApi) UpdatePasssword(c *gin.Context) {
 		apiReturn.ErrorDatabase(c, res.Error.Error())
 		return
 	}
-	// 删除token
+	// 删除token缓存（含当前会话 cToken）
 	global.UserToken.Delete(userInfo.Token)
+	if cToken := c.GetHeader("token"); cToken != "" {
+		global.CUserToken.Delete(cToken)
+	}
 	apiReturn.Success(c)
 }
 
@@ -126,13 +144,17 @@ func (a *UserApi) GetReferralCode(c *gin.Context) {
 
 	// 为空生成一个
 	if userInfo.ReferralCode == "" {
-		for {
+		generated := false
+		for attempt := 0; attempt < 20; attempt++ {
 			referralCode := cmn.BuildRandCode(8, cmn.RAND_CODE_MODE2)
-			global.Logger.Debug("referralCode:", referralCode)
 
 			// 查询是否有重复的
-			if row := global.Db.Find(&userInfo, "referral_code=?", referralCode).RowsAffected; row != 0 {
+			var count int64
+			if err := global.Db.Model(&models.User{}).Where("referral_code=?", referralCode).Count(&count).Error; err != nil {
 				apiReturn.ErrorDatabase(c, err.Error())
+				return
+			}
+			if count != 0 {
 				continue
 			}
 
@@ -140,10 +162,14 @@ func (a *UserApi) GetReferralCode(c *gin.Context) {
 			if err := global.Db.Model(&models.User{}).Where("id=?", userInfo.ID).Update("referral_code", referralCode).Error; err != nil {
 				apiReturn.ErrorDatabase(c, err.Error())
 				return
-			} else {
-				userInfo.ReferralCode = referralCode
-				break
 			}
+			userInfo.ReferralCode = referralCode
+			generated = true
+			break
+		}
+		if !generated {
+			apiReturn.Error(c, "failed to generate referral code")
+			return
 		}
 	}
 
