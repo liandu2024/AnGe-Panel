@@ -1,7 +1,7 @@
 package models
 
 type UserConfig struct {
-	UserId uint `gorm:"index" json:"userId"`
+	UserId uint `gorm:"uniqueIndex" json:"userId"`
 
 	// 纯前端数据，面板样式数据
 	PanelJson string                 `json:"-"`

@@ -1,5 +1,5 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { darkTheme, useOsTheme } from 'naive-ui'
 import { useAppStore, usePanelState } from '@/store'
 import { resolveBackgroundImageSrc, resolveThemeWallpaperMask } from '@/store/modules/panel/helper'
@@ -128,10 +128,37 @@ export function useTheme() {
         borderColor: border,
         color: surface,
         colorModal: surface,
+        paddingSmall: '16px 16px 16px',
+        paddingMedium: '16px 16px 16px',
+        titleFontSizeSmall: '16px',
+        titleFontSizeMedium: '16px',
+        closeSize: '28px',
+        closeIconSize: '16px',
+        closeBorderRadius: radiusXs,
+        closeColorHover: dark ? 'rgba(45, 212, 191, 0.15)' : 'rgba(15, 118, 110, 0.10)',
+        closeColorPressed: dark ? 'rgba(45, 212, 191, 0.24)' : 'rgba(15, 118, 110, 0.18)',
+        closeIconColor: textSecondary,
+        closeIconColorHover: accent,
+        closeIconColorPressed: accentPressed,
       },
       Dialog: {
         borderRadius: radiusLg,
         color: surface,
+        padding: '16px 16px 16px 16px',
+        titleFontSize: '16px',
+        iconSize: '22px',
+        iconMargin: '0 8px 0 0',
+        contentMargin: '12px 0 18px 0',
+        actionSpace: '10px',
+        closeSize: '28px',
+        closeIconSize: '16px',
+        closeMargin: '14px 16px 0 0',
+        closeBorderRadius: radiusXs,
+        closeColorHover: dark ? 'rgba(45, 212, 191, 0.15)' : 'rgba(15, 118, 110, 0.10)',
+        closeColorPressed: dark ? 'rgba(45, 212, 191, 0.24)' : 'rgba(15, 118, 110, 0.18)',
+        closeIconColor: textSecondary,
+        closeIconColorHover: accent,
+        closeIconColorPressed: accentPressed,
       },
       Input: {
         borderRadius: radiusSm,
@@ -198,23 +225,48 @@ export function useTheme() {
 
   const wallpaperLuma = ref<number | null>(null)
   let wallpaperSampleSeq = 0
+  let wallpaperSampleTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearWallpaperSampleTimer() {
+    if (wallpaperSampleTimer !== null) {
+      clearTimeout(wallpaperSampleTimer)
+      wallpaperSampleTimer = null
+    }
+  }
+
+  onScopeDispose(() => {
+    clearWallpaperSampleTimer()
+  })
 
   watch(
     [
       () => panelState.panelConfig.cleanCanvasMode,
       () => panelState.panelConfig.backgroundImageSrc,
     ],
-    ([cleanCanvas, rawSrc]) => {
+    ([cleanCanvas, rawSrc], prev) => {
       const seq = ++wallpaperSampleSeq
+      clearWallpaperSampleTimer()
       if (cleanCanvas === true) {
         wallpaperLuma.value = null
         return
       }
       const effectiveSrc = resolveBackgroundImageSrc(rawSrc)
-      sampleImageLuminance(effectiveSrc).then((luma) => {
-        if (seq === wallpaperSampleSeq)
-          wallpaperLuma.value = luma
-      })
+      const runSample = () => {
+        sampleImageLuminance(effectiveSrc).then((luma) => {
+          if (seq === wallpaperSampleSeq)
+            wallpaperLuma.value = luma
+        })
+      }
+      // 首次加载立即采样；后续编辑背景地址时做 250ms 防抖避免逐字符发图请求
+      if (!prev) {
+        runSample()
+      }
+      else {
+        wallpaperSampleTimer = setTimeout(() => {
+          wallpaperSampleTimer = null
+          runSample()
+        }, 250)
+      }
     },
     { immediate: true },
   )

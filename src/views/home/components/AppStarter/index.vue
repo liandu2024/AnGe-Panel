@@ -37,27 +37,27 @@ const allApps = computed<AppItem[]>(() => {
     {
       name: t('apps.baseSettings.appName'),
       componentName: 'Style',
-      icon: 'ion-color-palette-outline',
+      icon: 'lucide:palette',
     },
     {
       name: t('apps.userInfo.appName'),
       componentName: 'UserInfo',
-      icon: 'material-symbols-person-edit-outline-rounded',
+      icon: 'lucide:user-pen',
     },
     {
       name: t('apps.itemGroupManage.appName'),
       componentName: 'ItemGroupManage',
-      icon: 'material-symbols-ad-group-outline-rounded',
+      icon: 'lucide:folders',
     },
     {
       name: t('apps.uploadsFileManager.appName'),
       componentName: 'UploadFileManager',
-      icon: 'tabler:file-upload',
+      icon: 'lucide:folder-up',
     },
     {
       name: t('apps.exportImport.appName'),
       componentName: 'ImportExport',
-      icon: 'icon-park-outline-import-and-export',
+      icon: 'lucide:arrow-left-right',
     },
   ]
 
@@ -65,7 +65,7 @@ const allApps = computed<AppItem[]>(() => {
     list.push({
       name: t('adminSettingUsers.appName'),
       componentName: 'Users',
-      icon: 'lucide-users',
+      icon: 'lucide:users',
       adminOnly: true,
     })
   }
@@ -73,7 +73,7 @@ const allApps = computed<AppItem[]>(() => {
   list.push({
     name: t('apps.about.appName'),
     componentName: 'About',
-    icon: 'lucide-info',
+    icon: 'lucide:info',
   })
 
   return list
@@ -161,6 +161,8 @@ onUnmounted(() => {
           type="button"
           class="sp-starter-menu-toggle"
           :aria-expanded="mobileMenuOpen"
+          :aria-label="$t('appLauncher.title')"
+          :title="$t('appLauncher.title')"
           @click="mobileMenuOpen = !mobileMenuOpen"
         >
           <SvgIcon icon="lucide:menu" class="text-[17px]" />
@@ -176,13 +178,14 @@ onUnmounted(() => {
     <div class="sp-starter-shell" :class="{ 'is-compact': isCompact }">
       <!-- 左侧导航栏 -->
       <aside v-show="!isCompact || mobileMenuOpen" class="sp-starter-rail">
-        <nav class="sp-starter-nav">
+        <nav class="sp-starter-nav" :aria-label="$t('appLauncher.title')">
           <button
             v-for="item in allApps"
             :key="item.componentName"
             type="button"
             class="sp-nav-item"
             :class="{ 'is-active': activeComponent === item.componentName }"
+            :aria-current="activeComponent === item.componentName ? 'page' : undefined"
             @click="handleSelectApp(item)"
           >
             <SvgIcon :icon="item.icon" class="sp-nav-icon" />
@@ -288,6 +291,7 @@ onUnmounted(() => {
 .sp-starter-shell {
   display: flex;
   height: min(72vh, 600px);
+  height: min(72dvh, 600px);
   min-height: 460px;
   border-top: 1px solid var(--sp-border);
   overflow: hidden;
@@ -298,6 +302,7 @@ onUnmounted(() => {
 .sp-starter-shell.is-compact {
   flex-direction: column;
   height: min(76vh, 620px);
+  height: min(76dvh, 620px);
 }
 
 .sp-starter-rail {
@@ -306,7 +311,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 10px;
+  padding: 16px 12px;
   background-color: var(--sp-subtle);
   border-right: 1px solid var(--sp-border);
   box-sizing: border-box;
@@ -461,24 +466,24 @@ onUnmounted(() => {
   min-width: 0;
   height: 100%;
   overflow-y: auto;
-  padding: 18px 22px 0;
+  padding: 16px 16px 0;
   background-color: var(--sp-surface);
   box-sizing: border-box;
 }
 
 .sp-starter-loader {
   min-height: 100%;
-  padding-bottom: 24px;
+  padding-bottom: 16px;
   box-sizing: border-box;
 }
 
 @media (max-width: 640px) {
   .sp-starter-body {
-    padding: 14px 14px 0;
+    padding: 16px 16px 0;
   }
 
   .sp-starter-loader {
-    padding-bottom: 20px;
+    padding-bottom: 16px;
   }
 }
 </style>

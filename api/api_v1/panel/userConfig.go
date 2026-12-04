@@ -2,6 +2,8 @@ package panel
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
@@ -15,72 +17,114 @@ import (
 type UserConfig struct {
 }
 
+// userConfigSetReq 显式限定允许写入的字段，禁止客户端通过 userId 篡改他人配置；
+// 使用指针区分“未传该字段”与“显式更新”，避免部分更新把另一字段覆写成 "null"。
+type userConfigSetReq struct {
+	Panel        *map[string]interface{} `json:"panel"`
+	SearchEngine *map[string]interface{} `json:"searchEngine"`
+}
+
 func (a *UserConfig) Get(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	cfg := models.UserConfig{}
 	if err := global.Db.First(&cfg, "user_id=?", userInfo.ID).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			apiReturn.ErrorDataNotFound(c)
 			return
-		} else {
-			apiReturn.ErrorDatabase(c, err.Error())
-			return
+		}
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+
+	if trimmed := strings.TrimSpace(cfg.PanelJson); trimmed != "" && trimmed != "null" {
+		if err := json.Unmarshal([]byte(trimmed), &cfg.Panel); err != nil {
+			if global.Logger != nil {
+				global.Logger.Warnf("UserConfig.Get failed to decode panel_json for user %d: %v", userInfo.ID, err)
+			}
+			cfg.Panel = nil
 		}
 	}
-
-	// 处理字段
-	if err := json.Unmarshal([]byte(cfg.PanelJson), &cfg.Panel); err != nil {
-		cfg.Panel = nil
-	}
-	if err := json.Unmarshal([]byte(cfg.SearchEngineJson), &cfg.SearchEngine); err != nil {
-		cfg.SearchEngine = nil
+	if trimmed := strings.TrimSpace(cfg.SearchEngineJson); trimmed != "" && trimmed != "null" {
+		if err := json.Unmarshal([]byte(trimmed), &cfg.SearchEngine); err != nil {
+			if global.Logger != nil {
+				global.Logger.Warnf("UserConfig.Get failed to decode search_engine_json for user %d: %v", userInfo.ID, err)
+			}
+			cfg.SearchEngine = nil
+		}
 	}
 	apiReturn.SuccessData(c, cfg)
-
 }
 
 func (a *UserConfig) Set(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
-	req := models.UserConfig{}
+	req := userConfigSetReq{}
 
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
 		return
 	}
 
-	// 处理字段
-	if jb, err := json.Marshal(req.Panel); err != nil {
-		req.PanelJson = "{}"
-	} else {
-		req.PanelJson = string(jb)
+	var (
+		hasPanel        = req.Panel != nil
+		hasSearchEngine = req.SearchEngine != nil
+		panelJSON       string
+		searchJSON      string
+	)
+	if hasPanel {
+		jb, err := json.Marshal(*req.Panel)
+		if err != nil {
+			apiReturn.ErrorParamFomat(c, "invalid panel config")
+			return
+		}
+		panelJSON = string(jb)
+	}
+	if hasSearchEngine {
+		jb, err := json.Marshal(*req.SearchEngine)
+		if err != nil {
+			apiReturn.ErrorParamFomat(c, "invalid searchEngine config")
+			return
+		}
+		searchJSON = string(jb)
 	}
 
-	if jb, err := json.Marshal(req.SearchEngine); err != nil {
-		req.SearchEngineJson = "{}"
-	} else {
-		req.SearchEngineJson = string(jb)
+	if !hasPanel && !hasSearchEngine {
+		apiReturn.Success(c)
+		return
 	}
 
-	// 保存操作
-	if err := global.Db.First(&models.UserConfig{}, "user_id=?", userInfo.ID).Error; err != nil {
-		req.UserId = userInfo.ID
-		if err == gorm.ErrRecordNotFound {
-			// 新增
-			if err := global.Db.Create(&req).Error; err != nil {
-				apiReturn.ErrorDatabase(c, err.Error())
-				return
+	err := global.Db.Transaction(func(tx *gorm.DB) error {
+		var existing models.UserConfig
+		findErr := tx.Where("user_id=?", userInfo.ID).First(&existing).Error
+		if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			record := models.UserConfig{
+				UserId:           userInfo.ID,
+				PanelJson:        "{}",
+				SearchEngineJson: "{}",
 			}
-		} else {
-			// 报错
-			apiReturn.ErrorDatabase(c, err.Error())
-			return
+			if hasPanel {
+				record.PanelJson = panelJSON
+			}
+			if hasSearchEngine {
+				record.SearchEngineJson = searchJSON
+			}
+			return tx.Create(&record).Error
 		}
-	} else {
-		// 修改
-		if err := global.Db.Where("user_id=?", userInfo.ID).Updates(&req).Error; err != nil {
-			apiReturn.ErrorDatabase(c, err.Error())
-			return
+		if findErr != nil {
+			return findErr
 		}
+
+		updates := map[string]interface{}{}
+		if hasPanel {
+			updates["panel_json"] = panelJSON
+		}
+		if hasSearchEngine {
+			updates["search_engine_json"] = searchJSON
+		}
+		return tx.Model(&models.UserConfig{}).Where("user_id=?", userInfo.ID).Updates(updates).Error
+	})
+	if err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
 	}
 
 	apiReturn.Success(c)

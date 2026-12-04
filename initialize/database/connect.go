@@ -120,9 +120,15 @@ func (d *SQLiteConfig) Connect() (db *gorm.DB, err error) {
 			sqlDb.SetMaxIdleConns(1)
 		}
 		// 启用 WAL 模式与忙等待超时，提升并发读性能并避免 SQLITE_BUSY
-		db.Exec("PRAGMA journal_mode=WAL;")
-		db.Exec("PRAGMA synchronous=NORMAL;")
-		db.Exec("PRAGMA busy_timeout=5000;")
+		for _, pragma := range []string{
+			"PRAGMA journal_mode=WAL;",
+			"PRAGMA synchronous=NORMAL;",
+			"PRAGMA busy_timeout=5000;",
+		} {
+			if pErr := db.Exec(pragma).Error; pErr != nil {
+				log.Printf("sqlite pragma %q warning: %v", pragma, pErr)
+			}
+		}
 	}
 
 	return
@@ -150,6 +156,16 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		db = db.Set("gorm:table_options", "ENGINE=InnoDB")
 	}
 
+	// 在为 UserConfig.user_id 建唯一索引前，安全清理历史可能残留的重复 user_id 行（保留最新一条）
+	if db.Migrator().HasTable(&models.UserConfig{}) {
+		if driver == SQLITE {
+			_ = db.Exec(`DELETE FROM user_config WHERE rowid NOT IN (SELECT MAX(rowid) FROM user_config GROUP BY user_id)`).Error
+		}
+	}
+	if db.Migrator().HasTable(&models.SystemSetting{}) {
+		_ = db.Exec(`DELETE FROM system_setting WHERE id NOT IN (SELECT MAX(id) FROM system_setting GROUP BY config_name)`).Error
+	}
+
 	// 创建数据表
 	err := db.AutoMigrate(
 		&models.User{},
@@ -159,6 +175,7 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		&models.File{},
 		&models.ItemIconGroup{},
 		&models.ModuleConfig{},
+		&models.Notice{},
 	)
 
 	return err
@@ -177,7 +194,11 @@ func NotFoundAndCreateUser(db *gorm.DB) error {
 		fUser.Name = "管理员"
 		fUser.Status = 1
 		fUser.Role = 1
-		fUser.Password = cmn.PasswordEncryption("admin")
+		hashed, errHash := cmn.HashPassword("admin")
+		if errHash != nil {
+			return errHash
+		}
+		fUser.Password = hashed
 
 		if errCreate := db.Create(&fUser).Error; errCreate != nil {
 			return errCreate
@@ -190,51 +211,53 @@ func NotFoundAndCreateUser(db *gorm.DB) error {
 // 初始化示例分组和网站数据（如果没有分组）
 func NotFoundAndCreateExampleData(db *gorm.DB) error {
 	var count int64
-	db.Model(&models.ItemIconGroup{}).Count(&count)
+	if err := db.Model(&models.ItemIconGroup{}).Count(&count).Error; err != nil {
+		return err
+	}
 	if count > 0 {
 		return nil // 已有分组，不创建示例
 	}
 
 	userID := uint(1) // 默认第一个用户
 
-	// 示例分组数据
-	groups := []models.ItemIconGroup{
-		{Title: "常用网站", Sort: 1, UserId: userID},
-		{Title: "技术博客", Sort: 2, UserId: userID},
-		{Title: "视频娱乐", Sort: 3, UserId: userID},
-	}
-	if err := db.Create(&groups).Error; err != nil {
-		return err
-	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		// 示例分组数据
+		groups := []models.ItemIconGroup{
+			{Title: "常用网站", Sort: 1, UserId: userID},
+			{Title: "技术博客", Sort: 2, UserId: userID},
+			{Title: "视频娱乐", Sort: 3, UserId: userID},
+		}
+		if err := tx.Create(&groups).Error; err != nil {
+			return err
+		}
 
-	// 示例网站数据（网站模式）
-	sites := []models.ItemIcon{
-		{Title: "Google", Url: "https://www.google.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.google.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 1},
-		{Title: "GitHub", Url: "https://github.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://github.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 2},
-		{Title: "Baidu", Url: "https://www.baidu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.baidu.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 3},
-		{Title: "知乎", Url: "https://www.zhihu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.zhihu.com/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 1},
-		{Title: "CSDN", Url: "https://blog.csdn.net", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://blog.csdn.net/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 2},
-		{Title: "YouTube", Url: "https://www.youtube.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.youtube.com/favicon.ico"}, ItemIconGroupId: int(groups[2].ID), UserId: userID, Sort: 1},
-	}
-	for i := range sites {
-		if b, err := json.Marshal(sites[i].Icon); err == nil {
+		// 示例网站数据（网站模式）
+		sites := []models.ItemIcon{
+			{Title: "Google", Url: "https://www.google.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.google.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 1},
+			{Title: "GitHub", Url: "https://github.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://github.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 2},
+			{Title: "Baidu", Url: "https://www.baidu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.baidu.com/favicon.ico"}, ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 3},
+			{Title: "知乎", Url: "https://www.zhihu.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.zhihu.com/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 1},
+			{Title: "CSDN", Url: "https://blog.csdn.net", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://blog.csdn.net/favicon.ico"}, ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 2},
+			{Title: "YouTube", Url: "https://www.youtube.com", OpenMethod: 2, Icon: datatype.ItemIconIconInfo{ItemType: 2, Src: "https://www.youtube.com/favicon.ico"}, ItemIconGroupId: int(groups[2].ID), UserId: userID, Sort: 1},
+		}
+		for i := range sites {
+			b, err := json.Marshal(sites[i].Icon)
+			if err != nil {
+				return err
+			}
 			sites[i].IconJson = string(b)
 		}
-	}
-	if err := db.Create(&sites).Error; err != nil {
-		return err
-	}
+		if err := tx.Create(&sites).Error; err != nil {
+			return err
+		}
 
-	// 示例网页数据（网页模式 - 信息流）
-	webpages := []models.ItemIcon{
-		{Title: "科技动态 - 今日头条", Url: "https://www.toutiao.com/", Description: "实时科技资讯", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 10},
-		{Title: "编程教程 - 菜鸟教程", Url: "https://www.runoob.com/", Description: "入门编程教程", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 11},
-		{Title: "开源项目 - Gitee", Url: "https://gitee.com/", Description: "代码托管平台", ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 4},
-		{Title: "技术社区 - V2EX", Url: "https://www.v2ex.com/", Description: "程序员讨论社区", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 12},
-	}
-	if err := db.Create(&webpages).Error; err != nil {
-		return err
-	}
-
-	return nil
+		// 示例网页数据（网页模式 - 信息流）
+		webpages := []models.ItemIcon{
+			{Title: "科技动态 - 今日头条", Url: "https://www.toutiao.com/", Description: "实时科技资讯", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 10},
+			{Title: "编程教程 - 菜鸟教程", Url: "https://www.runoob.com/", Description: "入门编程教程", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 11},
+			{Title: "开源项目 - Gitee", Url: "https://gitee.com/", Description: "代码托管平台", ItemIconGroupId: int(groups[0].ID), UserId: userID, Sort: 4},
+			{Title: "技术社区 - V2EX", Url: "https://www.v2ex.com/", Description: "程序员讨论社区", ItemIconGroupId: int(groups[1].ID), UserId: userID, Sort: 12},
+		}
+		return tx.Create(&webpages).Error
+	})
 }

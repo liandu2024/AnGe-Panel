@@ -32,12 +32,14 @@ export function sampleImageLuminance(src: string, viewportAspect?: number): Prom
       if (settled)
         return
       settled = true
-      if (luminanceCache.size > 64) {
-        const firstKey = luminanceCache.keys().next().value
-        if (firstKey !== undefined)
-          luminanceCache.delete(firstKey)
+      if (val !== null) {
+        if (luminanceCache.size > 64) {
+          const firstKey = luminanceCache.keys().next().value
+          if (firstKey !== undefined)
+            luminanceCache.delete(firstKey)
+        }
+        luminanceCache.set(cacheKey, val)
       }
-      luminanceCache.set(cacheKey, val)
       resolve(val)
     }
 

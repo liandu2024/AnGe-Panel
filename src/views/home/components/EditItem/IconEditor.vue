@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NColorPicker, NInput, NSpin, NUpload, NUploadDragger, useMessage, useOsTheme } from 'naive-ui'
 import type { UploadFileInfo } from 'naive-ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IconScaleInput from '@/components/common/IconScaleInput/index.vue'
 import ItemIcon from '@/components/common/ItemIcon/index.vue'
 import { useAppStore, useAuthStore } from '@/store'
@@ -15,7 +15,7 @@ import {
   searchIgoutuIcons,
 } from '@/api/panel/itemIcon'
 import { apiRespErrMsg } from '@/utils/request/apiMessage'
-import { extractDomainParts, normalizeNavigationUrl } from '@/utils/cmn'
+import { extractDomainParts, isImeComposing, normalizeNavigationUrl } from '@/utils/cmn'
 import { clampIconScale } from '@/utils/iconScale'
 import { t } from '@/locales'
 
@@ -257,6 +257,46 @@ async function handleSelectSiteIcon(item: Panel.SiteIconCandidate) {
   finally {
     downloadingId.value = ''
   }
+}
+
+const EDITOR_TAB_ORDER: EditorTab[] = ['site', 'igoutu', 'iconify', 'image', 'text']
+
+function handleEditorTabKeyDown(e: KeyboardEvent) {
+  const curIdx = EDITOR_TAB_ORDER.indexOf(activeTab.value)
+  if (curIdx < 0)
+    return
+  let nextIdx = -1
+  if (e.key === 'ArrowRight')
+    nextIdx = (curIdx + 1) % EDITOR_TAB_ORDER.length
+  else if (e.key === 'ArrowLeft')
+    nextIdx = (curIdx - 1 + EDITOR_TAB_ORDER.length) % EDITOR_TAB_ORDER.length
+  else if (e.key === 'Home')
+    nextIdx = 0
+  else if (e.key === 'End')
+    nextIdx = EDITOR_TAB_ORDER.length - 1
+  if (nextIdx < 0)
+    return
+  e.preventDefault()
+  switchTab(EDITOR_TAB_ORDER[nextIdx])
+  const listEl = (e.currentTarget as HTMLElement | null)?.closest('[role="tablist"]')
+  nextTick(() => {
+    const btns = listEl?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    btns?.[nextIdx]?.focus()
+  })
+}
+
+function handleSiteFetchEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  runSiteFetch(siteUrlInput.value)
+}
+
+function handleIconSearchEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  runActiveSearch(searchKeyword.value)
 }
 
 function switchTab(tab: EditorTab) {
@@ -650,49 +690,64 @@ onBeforeUnmount(() => {
 <template>
   <div class="sp-icon-editor w-full">
     <!-- 五段式图标来源切换器 -->
-    <div class="sp-segmented" role="tablist">
+    <div class="sp-segmented" role="tablist" :aria-label="$t('iconItem.tabIcon')">
       <button
         type="button"
         role="tab"
+        :tabindex="activeTab === 'site' ? 0 : -1"
+        :aria-selected="activeTab === 'site'"
         class="sp-segmented-item"
         :class="{ 'is-active': activeTab === 'site' }"
         @click="switchTab('site')"
+        @keydown="handleEditorTabKeyDown"
       >
         {{ $t('iconItem.siteIconTab') }}
       </button>
       <button
         type="button"
         role="tab"
+        :tabindex="activeTab === 'igoutu' ? 0 : -1"
+        :aria-selected="activeTab === 'igoutu'"
         class="sp-segmented-item"
         :class="{ 'is-active': activeTab === 'igoutu' }"
         @click="switchTab('igoutu')"
+        @keydown="handleEditorTabKeyDown"
       >
         {{ $t('iconItem.igoutuTab') }}
       </button>
       <button
         type="button"
         role="tab"
+        :tabindex="activeTab === 'iconify' ? 0 : -1"
+        :aria-selected="activeTab === 'iconify'"
         class="sp-segmented-item"
         :class="{ 'is-active': activeTab === 'iconify' }"
         @click="switchTab('iconify')"
+        @keydown="handleEditorTabKeyDown"
       >
         {{ $t('iconItem.iconifyOnlineIcon') }}
       </button>
       <button
         type="button"
         role="tab"
+        :tabindex="activeTab === 'image' ? 0 : -1"
+        :aria-selected="activeTab === 'image'"
         class="sp-segmented-item"
         :class="{ 'is-active': activeTab === 'image' }"
         @click="switchTab('image')"
+        @keydown="handleEditorTabKeyDown"
       >
         {{ $t('iconItem.localOrExternalTab') }}
       </button>
       <button
         type="button"
         role="tab"
+        :tabindex="activeTab === 'text' ? 0 : -1"
+        :aria-selected="activeTab === 'text'"
         class="sp-segmented-item"
         :class="{ 'is-active': activeTab === 'text' }"
         @click="switchTab('text')"
+        @keydown="handleEditorTabKeyDown"
       >
         {{ $t('iconItem.textIconTab') }}
       </button>
@@ -746,9 +801,10 @@ onBeforeUnmount(() => {
           v-model:value="siteUrlInput"
           size="small"
           clearable
+          :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'go' }"
           :placeholder="$t('iconItem.siteIconPlaceholder')"
           @update:value="() => { siteUrlTouched = true }"
-          @keydown.enter.prevent="runSiteFetch(siteUrlInput)"
+          @keydown.enter="handleSiteFetchEnter"
         >
           <template #prefix>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3.5 h-3.5 opacity-60">
@@ -886,8 +942,9 @@ onBeforeUnmount(() => {
           v-model:value="searchKeyword"
           size="small"
           clearable
+          :input-props="{ type: 'search', enterkeyhint: 'search', autocorrect: 'off', autocapitalize: 'none', spellcheck: false }"
           :placeholder="activeTab === 'iconify' ? $t('iconItem.iconifySearchPlaceholder') : $t('iconItem.igoutuSearchPlaceholder')"
-          @keydown.enter.prevent="runActiveSearch(searchKeyword)"
+          @keydown.enter="handleIconSearchEnter"
         >
           <template #prefix>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3.5 h-3.5 opacity-60">

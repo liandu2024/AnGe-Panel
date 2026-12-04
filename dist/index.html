@@ -36,10 +36,10 @@
 			})
 		})()
 	</script>
-  <script type="module" crossorigin src="/assets/index-3b849e8f.js"></script>
-  <link rel="modulepreload" crossorigin href="/assets/vendor-vue-273298c8.js">
-  <link rel="modulepreload" crossorigin href="/assets/vendor-naive-aef5eb14.js">
-  <link rel="stylesheet" href="/assets/index-3abdfa6f.css">
+  <script type="module" crossorigin src="/assets/index-71b59f35.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-vue-9fb8e47b.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-naive-2831e4f4.js">
+  <link rel="stylesheet" href="/assets/index-21db212d.css">
 </head>
 
 <body>
@@ -69,7 +69,11 @@
 				border-radius: 999px;
 				border: 2px solid #E4E4E7;
 				border-top-color: #0F766E;
-				animation: sp-spin 0.75s linear infinite;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				.loading-ring {
+					animation: sp-spin 0.75s linear infinite;
+				}
 			}
 			@keyframes sp-spin {
 				to { transform: rotate(360deg); }

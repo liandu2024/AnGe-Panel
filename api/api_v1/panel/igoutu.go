@@ -160,10 +160,9 @@ type IgoutuIcon struct {
 	flightMu sync.Mutex
 	inFlight map[string]*igoutuInFlightCall
 
-	dlMu     sync.Mutex
-	dlLocks  map[string]*sync.Mutex
-	rateMu   sync.Mutex
-	rateHits map[string]igoutuRateWindow
+	dlLockPool keyedLockPool[string]
+	rateMu     sync.Mutex
+	rateHits   map[string]igoutuRateWindow
 }
 
 func (a *IgoutuIcon) initOnce() {
@@ -173,9 +172,6 @@ func (a *IgoutuIcon) initOnce() {
 		}
 		if a.inFlight == nil {
 			a.inFlight = make(map[string]*igoutuInFlightCall)
-		}
-		if a.dlLocks == nil {
-			a.dlLocks = make(map[string]*sync.Mutex)
 		}
 		if a.rateHits == nil {
 			a.rateHits = make(map[string]igoutuRateWindow)
@@ -217,13 +213,7 @@ func (a *IgoutuIcon) allowPreviewHit(ip string, now time.Time) bool {
 	a.initOnce()
 	a.rateMu.Lock()
 	defer a.rateMu.Unlock()
-	if len(a.rateHits) > 2048 {
-		for k, v := range a.rateHits {
-			if now.After(v.resetAt) {
-				delete(a.rateHits, k)
-			}
-		}
-	}
+	pruneRateWindowMap(a.rateHits, now, 2048)
 	rec, ok := a.rateHits[ip]
 	if !ok || now.After(rec.resetAt) {
 		a.rateHits[ip] = igoutuRateWindow{count: 1, resetAt: now.Add(igoutuPreviewRateWindow)}
@@ -239,18 +229,7 @@ func (a *IgoutuIcon) allowPreviewHit(ip string, now time.Time) bool {
 
 func (a *IgoutuIcon) lockDownloadKey(key string) func() {
 	a.initOnce()
-	a.dlMu.Lock()
-	mu, ok := a.dlLocks[key]
-	if !ok {
-		if len(a.dlLocks) > 1024 {
-			a.dlLocks = make(map[string]*sync.Mutex)
-		}
-		mu = &sync.Mutex{}
-		a.dlLocks[key] = mu
-	}
-	a.dlMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
+	return a.dlLockPool.Lock(key)
 }
 
 func isValidIgoutuSourceID(id string) bool {
@@ -347,24 +326,35 @@ func (a *IgoutuIcon) fetchPNG(ctx context.Context, sourceID string) ([]byte, err
 	a.inFlight[sourceID] = call
 	a.flightMu.Unlock()
 
-	body, status, err := a.fetchUpstreamBytes(ctx, igoutuPNGURL(sourceID), "image/png,image/*;q=0.8", igoutuMaxPNGBytes)
-	if err != nil {
-		if status == http.StatusNotFound {
-			call.err = errIgoutuNotFound
-		} else {
-			call.err = fmt.Errorf("拉取 igoutu 图标失败: %w", err)
-		}
-	} else if !isValidPNGBytes(body) {
-		call.err = errors.New("igoutu 返回的内容不是有效 PNG 图片")
-	} else {
-		call.data = body
-		a.cache.set(sourceID, body, time.Now())
-	}
+	// 使用独立超时上下文执行上游拉取，避免单个请求取消拖垮所有同 key 等待者，并通过 defer+recover 确保 inFlight 必清理
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				call.err = fmt.Errorf("fetch igoutu panic: %v", r)
+			}
+			a.flightMu.Lock()
+			delete(a.inFlight, sourceID)
+			a.flightMu.Unlock()
+			close(call.done)
+		}()
 
-	close(call.done)
-	a.flightMu.Lock()
-	delete(a.inFlight, sourceID)
-	a.flightMu.Unlock()
+		upstreamCtx, cancel := context.WithTimeout(context.Background(), igoutuRequestTimeout)
+		defer cancel()
+
+		body, status, err := a.fetchUpstreamBytes(upstreamCtx, igoutuPNGURL(sourceID), "image/png,image/*;q=0.8", igoutuMaxPNGBytes)
+		if err != nil {
+			if status == http.StatusNotFound {
+				call.err = errIgoutuNotFound
+			} else {
+				call.err = fmt.Errorf("拉取 igoutu 图标失败: %w", err)
+			}
+		} else if !isValidPNGBytes(body) {
+			call.err = errors.New("igoutu 返回的内容不是有效 PNG 图片")
+		} else {
+			call.data = body
+			a.cache.set(sourceID, body, time.Now())
+		}
+	}()
 
 	if call.err != nil {
 		return nil, call.err
@@ -644,7 +634,10 @@ func (a *IgoutuIcon) Download(c *gin.Context) {
 	if existing.ID != 0 {
 		fileID = existing.ID
 		if global.Db != nil && existing.FileName != displayName {
-			_ = global.Db.Model(&models.File{}).Where("id = ? AND user_id = ?", existing.ID, userInfo.ID).Update("file_name", displayName).Error
+			if err := global.Db.Model(&models.File{}).Where("id = ? AND user_id = ?", existing.ID, userInfo.ID).Update("file_name", displayName).Error; err != nil {
+				apiReturn.ErrorDatabase(c, err.Error())
+				return
+			}
 		}
 	} else if global.Db != nil {
 		f := models.File{

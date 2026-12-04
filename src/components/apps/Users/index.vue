@@ -6,6 +6,7 @@ import EditUser from './EditUser/index.vue'
 import { getPublicVisitUser, setPublicVisitUser, deletes as usersDeletes, getList as usersGetList } from '@/api/panel/users'
 import { SvgIcon } from '@/components/common'
 import { useAuthStore } from '@/store'
+import { isImeComposing } from '@/utils/cmn'
 import { t } from '@/locales'
 import { AdminAuthRole } from '@/enums/admin'
 
@@ -66,8 +67,14 @@ const createColumns = ({
       render(row) {
         const btn = h(
           NButton,
-          { strong: true, tertiary: true, size: 'small' },
-          { default: () => h(SvgIcon, { icon: 'mingcute:more-1-fill' }) },
+          {
+            'strong': true,
+            'tertiary': true,
+            'size': 'small',
+            'title': t('common.action'),
+            'aria-label': t('common.action'),
+          },
+          { default: () => h(SvgIcon, { icon: 'lucide:ellipsis' }) },
         )
 
         return h(NDropdown, {
@@ -154,6 +161,12 @@ const pagination = reactive({
   },
 })
 
+function handleSearchEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  handleSearch()
+}
+
 function handleSearch() {
   pagination.page = 1
   getList(1)
@@ -230,8 +243,9 @@ onMounted(() => {
           v-model:value="keyword"
           size="small"
           clearable
+          :input-props="{ type: 'search', enterkeyhint: 'search', autocorrect: 'off', autocapitalize: 'none', spellcheck: false }"
           :placeholder="$t('adminSettingUsers.searchPlaceholder')"
-          @keydown.enter="handleSearch"
+          @keydown.enter="handleSearchEnter"
           @clear="handleSearch"
         />
         <NButton size="small" secondary @click="handleSearch">

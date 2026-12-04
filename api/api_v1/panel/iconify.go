@@ -74,10 +74,9 @@ type IconifyIcon struct {
 	flightMu sync.Mutex
 	inFlight map[string]*igoutuInFlightCall
 
-	dlMu     sync.Mutex
-	dlLocks  map[string]*sync.Mutex
-	rateMu   sync.Mutex
-	rateHits map[string]igoutuRateWindow
+	dlLockPool keyedLockPool[string]
+	rateMu     sync.Mutex
+	rateHits   map[string]igoutuRateWindow
 }
 
 func (a *IconifyIcon) initOnce() {
@@ -87,9 +86,6 @@ func (a *IconifyIcon) initOnce() {
 		}
 		if a.inFlight == nil {
 			a.inFlight = make(map[string]*igoutuInFlightCall)
-		}
-		if a.dlLocks == nil {
-			a.dlLocks = make(map[string]*sync.Mutex)
 		}
 		if a.rateHits == nil {
 			a.rateHits = make(map[string]igoutuRateWindow)
@@ -179,13 +175,7 @@ func (a *IconifyIcon) allowPreviewHit(ip string, now time.Time) bool {
 	a.initOnce()
 	a.rateMu.Lock()
 	defer a.rateMu.Unlock()
-	if len(a.rateHits) > 2048 {
-		for k, v := range a.rateHits {
-			if now.After(v.resetAt) {
-				delete(a.rateHits, k)
-			}
-		}
-	}
+	pruneRateWindowMap(a.rateHits, now, 2048)
 	rec, ok := a.rateHits[ip]
 	if !ok || now.After(rec.resetAt) {
 		a.rateHits[ip] = igoutuRateWindow{count: 1, resetAt: now.Add(igoutuPreviewRateWindow)}
@@ -201,18 +191,7 @@ func (a *IconifyIcon) allowPreviewHit(ip string, now time.Time) bool {
 
 func (a *IconifyIcon) lockDownloadKey(key string) func() {
 	a.initOnce()
-	a.dlMu.Lock()
-	mu, ok := a.dlLocks[key]
-	if !ok {
-		if len(a.dlLocks) > 1024 {
-			a.dlLocks = make(map[string]*sync.Mutex)
-		}
-		mu = &sync.Mutex{}
-		a.dlLocks[key] = mu
-	}
-	a.dlMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
+	return a.dlLockPool.Lock(key)
 }
 
 func isValidIconifySegment(s string) bool {
@@ -1214,7 +1193,7 @@ func (a *IconifyIcon) Preview(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "private, max-age=3600")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Security-Policy", "sandbox")
+	c.Header("Content-Security-Policy", previewSVGSandboxCSP)
 	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", raw)
 }
 
@@ -1292,9 +1271,15 @@ func (a *IconifyIcon) Download(c *gin.Context) {
 	if existing.ID != 0 {
 		fileID = existing.ID
 		if global.Db != nil {
-			_ = global.Db.Model(&models.File{}).
+			if err := global.Db.Model(&models.File{}).
 				Where("id = ? AND user_id = ?", existing.ID, userInfo.ID).
-				Updates(map[string]any{"src": storedPath, "file_name": displayName}).Error
+				Updates(map[string]any{"src": storedPath, "file_name": displayName}).Error; err != nil {
+				if storedPath != existing.Src {
+					_ = os.Remove(storedPath)
+				}
+				apiReturn.ErrorDatabase(c, err.Error())
+				return
+			}
 		}
 	} else if global.Db != nil {
 		f := models.File{

@@ -69,6 +69,7 @@
   --sp-scrollbar-thumb: rgba(71, 85, 105, 0.45);
   --sp-scrollbar-thumb-hover: rgba(71, 85, 105, 0.72);
   accent-color: var(--sp-accent);
+  scrollbar-color: var(--sp-scrollbar-thumb) transparent;
 
   /* Typography & Motion */
   --sp-font-sans: 'Geist', 'Satoshi', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -192,6 +193,92 @@ body {
   box-shadow: var(--sp-shadow-lg) !important;
 }
 
+/* 统一全站弹窗（NModal Card / RoundCardModal / NDialog）上下左右 16px 内边距与关闭按钮悬停样式 */
+.n-dialog {
+  padding: 16px !important;
+}
+
+.n-dialog .n-dialog__close {
+  margin: 14px 16px 0 0 !important;
+}
+
+.n-modal.n-card > .n-card-header,
+.sp-modal-card > .n-card-header {
+  padding: 16px 16px 14px 16px;
+}
+
+.n-modal.n-card > .n-card__content,
+.sp-modal-card > .n-card__content {
+  padding: 0 16px 16px 16px;
+}
+
+.n-modal.n-card > .n-card__content:not(:last-child),
+.sp-modal-card > .n-card__content:not(:last-child) {
+  padding-bottom: 14px;
+}
+
+.n-modal.n-card > .n-card__footer,
+.sp-modal-card > .n-card__footer {
+  padding: 0 16px 16px 16px;
+}
+
+.n-dialog .n-dialog__close,
+.n-modal.n-card .n-card-header__close,
+.sp-modal-card .n-card-header__close {
+  width: 28px !important;
+  height: 28px !important;
+  font-size: 16px !important;
+  border-radius: var(--sp-ui-radius-xs) !important;
+  color: var(--sp-ink-secondary);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease),
+              transform var(--sp-dur-fast) var(--sp-ease) !important;
+}
+
+.n-dialog .n-dialog__close::before,
+.n-modal.n-card .n-card-header__close::before,
+.sp-modal-card .n-card-header__close::before {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: var(--sp-ui-radius-xs) !important;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease) !important;
+}
+
+.n-dialog .n-dialog__close:focus:not(:focus-visible):not(:hover)::before,
+.n-modal.n-card .n-card-header__close:focus:not(:focus-visible):not(:hover)::before,
+.sp-modal-card .n-card-header__close:focus:not(:focus-visible):not(:hover)::before {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.n-dialog .n-dialog__close:not(.n-base-close--disabled):hover,
+.n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):hover,
+.sp-modal-card .n-card-header__close:not(.n-base-close--disabled):hover {
+  color: var(--sp-accent) !important;
+}
+
+.n-dialog .n-dialog__close:not(.n-base-close--disabled):hover::before,
+.n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):hover::before,
+.sp-modal-card .n-card-header__close:not(.n-base-close--disabled):hover::before {
+  background-color: var(--sp-accent-tint) !important;
+  box-shadow: inset 0 0 0 1px var(--sp-hover-border), 0 0 8px var(--sp-hover-ring) !important;
+}
+
+.n-dialog .n-dialog__close:not(.n-base-close--disabled):active,
+.n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):active,
+.sp-modal-card .n-card-header__close:not(.n-base-close--disabled):active {
+  color: var(--sp-accent-pressed) !important;
+  transform: scale(0.94);
+}
+
+.n-dialog .n-dialog__close:not(.n-base-close--disabled):active::before,
+.n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):active::before,
+.sp-modal-card .n-card-header__close:not(.n-base-close--disabled):active::before {
+  background-color: var(--sp-accent-ring) !important;
+}
+
 .n-card {
   border-radius: var(--sp-ui-radius) !important;
 }
@@ -282,6 +369,45 @@ body {
   box-shadow: var(--sp-shadow-md) !important;
 }
 
+/* 修复 Naive UI 图片预览底部工具栏在 Tailwind border-box 下图标向右溢出导致关闭按钮贴边问题 */
+.n-image-preview-toolbar {
+  padding: 0 18px !important;
+  gap: 6px;
+}
+
+.n-image-preview-toolbar .n-base-icon {
+  box-sizing: content-box !important;
+  padding: 6px !important;
+  border-radius: var(--sp-ui-radius-pill);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.n-image-preview-toolbar .n-base-icon:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* 仅对不支持标准 scrollbar-color 的旧版 WebKit 浏览器提供全局滚动条回退，避免与标准属性冲突 */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background-color: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--sp-scrollbar-thumb);
+    border-radius: var(--sp-ui-radius-pill, 999px);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--sp-scrollbar-thumb-hover);
+    background-clip: content-box;
+  }
+}
+
 /* Checkerboard background for transparent icon preview */
 .sp-checkerboard {
   background-color: var(--sp-subtle);
@@ -334,11 +460,21 @@ a[href]:focus-visible,
   .sp-webpage-row,
   .sp-backtop-btn,
   .sp-login-card,
-  .sp-login-ctrl-btn {
+  .sp-login-ctrl-btn,
+  .sp-fm-card,
+  .sp-fm-filter-pill,
+  .sp-modal-tabs,
+  .sp-segmented,
+  .sp-segment-group {
     border: 1px solid CanvasText !important;
   }
 
-  .sp-mode-tab.is-active {
+  .sp-mode-tab.is-active,
+  .sp-modal-tab.is-active,
+  .sp-segmented-item.is-active,
+  .sp-segment-btn.is-active,
+  .sp-fm-filter-pill.is-active,
+  .sp-nav-item.is-active {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

@@ -7,7 +7,7 @@ import { SvgIcon } from '@/components/common'
 import { router } from '@/router'
 import { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
-import { resetMobileViewportScale } from '@/utils/cmn'
+import { isImeComposing, resetMobileViewportScale, toSafeCssUrl } from '@/utils/cmn'
 import type { Language, Theme } from '@/store/modules/app/helper'
 import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 
@@ -24,6 +24,10 @@ const form = ref<Login.LoginReqest>({
 
 const effectiveBackgroundSrc = computed(() =>
   resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc),
+)
+
+const effectiveBackgroundCss = computed(() =>
+  toSafeCssUrl(effectiveBackgroundSrc.value),
 )
 
 const hasWallpaper = computed(() =>
@@ -213,7 +217,7 @@ onMounted(() => {
         class="sp-login-wallpaper-layer"
         :style="{
           filter: `blur(${panelState.panelConfig.backgroundBlur ?? 20}px)`,
-          backgroundImage: `url(${effectiveBackgroundSrc})`,
+          backgroundImage: effectiveBackgroundCss,
         }"
       />
       <div class="sp-login-wallpaper-mask" />
@@ -326,16 +330,16 @@ onMounted(() => {
         </p>
       </div>
 
-      <NForm :model="form" :show-label="false" @keydown.enter="handleSubmit">
+      <NForm :model="form" :show-label="false" @submit.prevent="handleSubmit" @keydown.enter="(e: KeyboardEvent) => { if (!isImeComposing(e)) { e.preventDefault(); handleSubmit() } }">
         <NFormItem>
           <NInput
             v-model:value="form.username"
             size="large"
-            :input-props="{ autocomplete: 'username' }"
+            :input-props="{ autocomplete: 'username', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
             :placeholder="$t('login.usernamePlaceholder')"
           >
             <template #prefix>
-              <SvgIcon icon="ph:user-bold" class="opacity-65" />
+              <SvgIcon icon="lucide:user" class="opacity-65" />
             </template>
           </NInput>
         </NFormItem>
@@ -346,11 +350,11 @@ onMounted(() => {
             size="large"
             type="password"
             show-password-on="click"
-            :input-props="{ autocomplete: 'current-password' }"
+            :input-props="{ autocomplete: 'current-password', enterkeyhint: 'done' }"
             :placeholder="$t('login.passwordPlaceholder')"
           >
             <template #prefix>
-              <SvgIcon icon="mdi:password-outline" class="opacity-65" />
+              <SvgIcon icon="lucide:lock" class="opacity-65" />
             </template>
           </NInput>
         </NFormItem>
@@ -358,10 +362,10 @@ onMounted(() => {
         <div class="mt-2">
           <NButton
             type="primary"
+            attr-type="submit"
             size="large"
             block
             :loading="loading"
-            @click="handleSubmit"
           >
             {{ $t('login.loginButton') }}
           </NButton>
@@ -385,6 +389,7 @@ onMounted(() => {
 .sp-login-page {
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 24px;
   display: flex;
   align-items: center;

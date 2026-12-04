@@ -4,17 +4,18 @@ import (
 	// "calendar-note-gin/assets"
 	"crypto/md5"
 	crand "crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
-	"fmt"
 	"math/big"
 	"math/rand"
 	"os"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
 	"sun-panel/assets"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -197,25 +198,26 @@ func InStringArray(arr []string, item string) bool {
 			return true
 		}
 	}
-	return true
+	return false
 }
 
+// InArray 只读线性遍历判断元素是否存在（绝不原地排序修改调用方底层切片，避免并发数据竞态）
 func InArray[T uint | int | int8 | int64 | float32 | float64 | string](arr []T, item T) bool {
-	sort.Slice(arr, func(i, j int) bool {
-		return arr[i] < arr[j]
-	})
-
-	index := sort.Search(len(arr), func(i int) bool {
-		return arr[i] >= item
-	})
-
-	return index < len(arr) && arr[index] == item
+	for _, v := range arr {
+		if v == item {
+			return true
+		}
+	}
+	return false
 }
 
-// 从Assets文件夹中抽取文件保存到路劲
+// 从Assets文件夹中抽取文件保存到路径
 // AssetsTakeFileToPath("config.ini", targetPath string)
 func AssetsTakeFileToPath(assetsPath, targetPath string) error {
-	bytes, _ := assets.Asset("assets/" + assetsPath)
+	bytes, err := assets.Asset("assets/" + assetsPath)
+	if err != nil {
+		return err
+	}
 	targetPathPath := path.Dir(targetPath)
 	exists, err := PathExists(targetPathPath)
 
@@ -223,15 +225,43 @@ func AssetsTakeFileToPath(assetsPath, targetPath string) error {
 		return err
 	}
 	if !exists {
-		if err := os.MkdirAll(targetPathPath, 0777); err != nil {
-			fmt.Println(456)
+		if err := os.MkdirAll(targetPathPath, 0750); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(targetPath, bytes, 0666)
+	return os.WriteFile(targetPath, bytes, 0600)
 }
 
-// 密码加密
+// 兼容历史三重 MD5 密码散列（仅用于旧账号登录兼容迁移与单元测试）
 func PasswordEncryption(password string) string {
 	return Md5(Md5(Md5(password)))
+}
+
+// HashPassword 使用加盐 bcrypt 对密码做强散列
+func HashPassword(password string) (string, error) {
+	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(hashed), nil
+}
+
+// IsBcryptHash 判断存储的密码哈希是否为 bcrypt 格式
+func IsBcryptHash(stored string) bool {
+	return strings.HasPrefix(stored, "$2a$") || strings.HasPrefix(stored, "$2b$") || strings.HasPrefix(stored, "$2y$")
+}
+
+// VerifyPassword 校验明文密码是否匹配数据库哈希；同时兼容存量三重 MD5 并在命中旧哈希时返回 needsUpgrade=true 供无感重哈希升级
+func VerifyPassword(storedHash, plain string) (matched bool, needsUpgrade bool) {
+	if storedHash == "" {
+		return false, false
+	}
+	if IsBcryptHash(storedHash) {
+		return bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(plain)) == nil, false
+	}
+	legacy := PasswordEncryption(plain)
+	if subtle.ConstantTimeCompare([]byte(storedHash), []byte(legacy)) == 1 {
+		return true, true
+	}
+	return false, false
 }

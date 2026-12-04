@@ -8,7 +8,7 @@ import type { Language, Theme } from '@/store/modules/app/helper'
 import { logout } from '@/api'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { updateInfo, updatePassword } from '@/api/system/user'
-import { updateLocalUserInfo } from '@/utils/cmn'
+import { isImeComposing, updateLocalUserInfo } from '@/utils/cmn'
 import { t } from '@/locales'
 
 const userStore = useUserStore()
@@ -77,6 +77,13 @@ async function logoutApi() {
     ms.success(t('settingUserInfo.logoutSuccess'))
     location.reload()
   }
+}
+
+function handleSaveInfoEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  handleSaveInfo()
 }
 
 function handleSaveInfo() {
@@ -178,7 +185,14 @@ function handleChangeTheme(value: Theme) {
             </NButton>
           </div>
           <div v-else class="flex items-center gap-2 mt-1 max-w-[300px]">
-            <NInput v-model:value="nickName" size="small" type="text" :placeholder="$t('common.inputPlaceholder')" @keydown.enter="handleSaveInfo" />
+            <NInput
+              v-model:value="nickName"
+              size="small"
+              type="text"
+              :input-props="{ enterkeyhint: 'done' }"
+              :placeholder="$t('common.inputPlaceholder')"
+              @keydown.enter="handleSaveInfoEnter"
+            />
             <NButton size="small" type="primary" @click="handleSaveInfo">
               {{ $t('common.save') }}
             </NButton>
@@ -221,14 +235,14 @@ function handleChangeTheme(value: Theme) {
     <section class="sp-ui-actions">
       <NButton size="small" secondary @click="resetPasswordForm(); updatePasswordModalState.show = true">
         <template #icon>
-          <SvgIcon icon="mdi:password-outline" />
+          <SvgIcon icon="lucide:key-round" />
         </template>
         {{ $t('settingUserInfo.updatePassword') }}
       </NButton>
 
       <NButton size="small" secondary type="error" @click="handleLogout">
         <template #icon>
-          <SvgIcon icon="tabler:logout" />
+          <SvgIcon icon="lucide:log-out" />
         </template>
         {{ $t('settingUserInfo.logout') }}
       </NButton>

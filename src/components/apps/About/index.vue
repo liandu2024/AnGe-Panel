@@ -3,7 +3,7 @@ import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
 
-const versionName = '2.09'
+const versionName = '2.10'
 </script>
 
 <template>
@@ -71,6 +71,22 @@ const versionName = '2.09'
         class="sp-ai-btn is-primary"
       >
         {{ $t('apps.about.opendoorCta') }}
+      </a>
+      <a
+        href="https://downman.sbs"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="sp-ai-btn is-primary"
+      >
+        {{ $t('apps.about.downmanCta') }}
+      </a>
+      <a
+        href="https://topip.sbs"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="sp-ai-btn is-primary"
+      >
+        {{ $t('apps.about.topipCta') }}
       </a>
     </div>
 

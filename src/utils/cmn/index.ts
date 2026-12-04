@@ -90,7 +90,7 @@ export function isSafeNavigationUrl(raw?: string): boolean {
   }
   if (!cleaned)
     return false
-  if (cleaned.startsWith('/') && !cleaned.startsWith('//'))
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//') && !cleaned.startsWith('/\\'))
     return true
   try {
     const parsed = new URL(cleaned)
@@ -99,6 +99,38 @@ export function isSafeNavigationUrl(raw?: string): boolean {
   catch {
     return false
   }
+}
+
+/**
+ * 将背景图地址安全格式化为 CSS `background-image` 值，拒绝引号/括号/反斜杠等 CSS 注入字符并采用双引号包裹
+ */
+export function toSafeCssUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string')
+    return 'none'
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 2048)
+    return 'none'
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7F)
+      return 'none'
+  }
+  if (/["'()\\;]/.test(trimmed))
+    return 'none'
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.startsWith('/\\'))
+      return 'none'
+    return `url("${trimmed}")`
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host)
+      return `url("${trimmed}")`
+  }
+  catch {
+    return 'none'
+  }
+  return 'none'
 }
 
 function isSafeFooterHref(raw?: string | null): string | null {
@@ -300,18 +332,14 @@ export function getFaviconUrl(url: string): string {
   return `${protocol}//${host}/favicon.ico`
 }
 
-export function randomCode(size: number, seed?: Array<string>) {
-  seed = seed || ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'm', 'n', 'p', 'Q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-    '2', '3', '4', '5', '6', '7', '8', '9',
-  ]
-  const seedlength = seed.length
-  let createPassword = ''
-  for (let i = 0; i < size; i++) {
-    const j = Math.floor(Math.random() * seedlength)
-    createPassword += seed[j]
-  }
-  return createPassword
+/**
+ * 判断键盘事件是否处于 IME（中/日/韩等输入法）组合态，兼容 Safari compositionend 乱序问题（keyCode === 229）
+ */
+export function isImeComposing(e?: KeyboardEvent | Event | null): boolean {
+  if (!e)
+    return false
+  const ke = e as KeyboardEvent
+  return Boolean(ke.isComposing || ke.keyCode === 229)
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { NCheckbox } from 'naive-ui'
+import { NCheckbox, useMessage } from 'naive-ui'
 import { useModuleConfig } from '@/store/modules'
 import { useAuthStore } from '@/store'
 import { VisitMode } from '@/enums/auth'
+import { isImeComposing } from '@/utils/cmn'
+import { t } from '@/locales'
 
 import SvgSrcBaidu from '@/assets/search_engine_svg/baidu.svg'
 import SvgSrcBing from '@/assets/search_engine_svg/bing.svg'
@@ -31,6 +33,7 @@ interface State {
 const moduleConfigName = 'deskModuleSearchBox'
 const moduleConfig = useModuleConfig()
 const authStore = useAuthStore()
+const ms = useMessage()
 
 const rootWrapRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -65,21 +68,28 @@ function handleEngineClick() {
   searchSelectListShow.value = !searchSelectListShow.value
 }
 
+async function persistSearchBoxConfig(engine: DeskModule.SearchBox.SearchEngine, newWindowOpen: boolean) {
+  try {
+    const res = await moduleConfig.saveToCloud(moduleConfigName, {
+      currentSearchEngine: { title: engine.title, url: engine.url, iconSrc: '' },
+      newWindowOpen,
+    })
+    if (res && res.code !== 0)
+      ms.error(`${t('common.saveFail')}: ${res.msg || ''}`)
+  }
+  catch {
+    ms.error(t('common.saveFail'))
+  }
+}
+
 function handleEngineUpdate(engine: DeskModule.SearchBox.SearchEngine) {
   state.value.currentSearchEngine = engine
-  moduleConfig.saveToCloud(moduleConfigName, {
-    currentSearchEngine: { title: engine.title, url: engine.url, iconSrc: '' },
-    newWindowOpen: state.value.newWindowOpen,
-  })
   searchSelectListShow.value = false
+  persistSearchBoxConfig(engine, state.value.newWindowOpen)
 }
 
 function handleNewWindowToggle() {
-  const engine = state.value.currentSearchEngine
-  moduleConfig.saveToCloud(moduleConfigName, {
-    currentSearchEngine: { title: engine.title, url: engine.url, iconSrc: '' },
-    newWindowOpen: state.value.newWindowOpen,
-  })
+  persistSearchBoxConfig(state.value.currentSearchEngine, state.value.newWindowOpen)
 }
 
 function replaceOrAppendKeywordToUrl(url: string, keyword: string) {
@@ -89,7 +99,7 @@ function replaceOrAppendKeywordToUrl(url: string, keyword: string) {
 }
 
 function handleSearchClick(e?: KeyboardEvent | MouseEvent) {
-  if (e && 'isComposing' in e && e.isComposing)
+  if (isImeComposing(e))
     return
   const q = searchTerm.value.trim()
   if (!q)
@@ -118,6 +128,14 @@ function handleCloseOrClear() {
     emits('collapse')
 }
 
+function handleEscapeKey() {
+  if (searchSelectListShow.value) {
+    searchSelectListShow.value = false
+    return
+  }
+  handleCloseOrClear()
+}
+
 function focusInput() {
   inputRef.value?.focus()
 }
@@ -142,7 +160,10 @@ function handleGlobalShortcut(e: KeyboardEvent) {
     return
   const target = e.target as HTMLElement | null
   const tag = target?.tagName?.toLowerCase()
-  if (tag === 'input' || tag === 'textarea' || target?.isContentEditable)
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable)
+    return
+  // 任意弹窗/抽屉处于打开态时不抢夺键盘焦点
+  if (document.querySelector('[role="dialog"], [aria-modal="true"], .n-modal-mask, .n-drawer-mask'))
     return
   e.preventDefault()
   inputRef.value?.focus()
@@ -171,7 +192,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <search ref="rootWrapRef" class="sp-search-wrap" @keydown.enter="handleSearchClick" @keydown.esc="handleCloseOrClear">
+  <search ref="rootWrapRef" class="sp-search-wrap" @keydown.esc="handleEscapeKey">
     <div
       class="sp-search-bar"
       :class="[
@@ -208,12 +229,17 @@ onBeforeUnmount(() => {
         ref="inputRef"
         v-model="searchTerm"
         type="search"
+        enterkeyhint="search"
+        autocorrect="off"
+        autocapitalize="none"
+        spellcheck="false"
         class="sp-search-input"
         :placeholder="$t('deskModule.searchBox.inputPlaceholder')"
         :aria-label="$t('deskModule.searchBox.inputPlaceholder')"
         @focus="isFocused = true"
         @blur="isFocused = false"
         @input="handleItemSearch"
+        @keydown.enter="handleSearchClick"
       >
 
       <button

@@ -71,8 +71,8 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 		respEmpty.Data.LoginAppearance.BackgroundBlur != 20 ||
 		respEmpty.Data.LoginAppearance.GlobalRadiusPx != 16 ||
 		respEmpty.Data.LoginAppearance.ControlBgOpacity != 35 ||
-		respEmpty.Data.LoginAppearance.BackgroundMaskLight != 0 ||
-		respEmpty.Data.LoginAppearance.BackgroundMaskDark != 0.5 {
+		respEmpty.Data.LoginAppearance.BackgroundMaskLight != 0.1 ||
+		respEmpty.Data.LoginAppearance.BackgroundMaskDark != 0.6 {
 		t.Fatalf("unexpected default loginAppearance: %+v", respEmpty.Data.LoginAppearance)
 	}
 

@@ -17,25 +17,37 @@ export function createLocalStorage(options?: { expire?: number | null; crypto?: 
   )
 
   function set<T = any>(key: string, data: T) {
-    const storageData: StorageData<T> = {
-      data,
-      expire: expire !== null ? new Date().getTime() + expire * 1000 : null,
-    }
+    try {
+      const storageData: StorageData<T> = {
+        data,
+        expire: expire !== null ? new Date().getTime() + expire * 1000 : null,
+      }
 
-    const json = crypto ? enCrypto(storageData) : JSON.stringify(storageData)
-    window.localStorage.setItem(key, json)
+      const json = crypto ? enCrypto(storageData) : JSON.stringify(storageData)
+      window.localStorage.setItem(key, json)
+    }
+    catch (err) {
+      console.warn(`[storage] failed to persist key "${key}":`, err)
+    }
   }
 
   function get(key: string) {
-    const json = window.localStorage.getItem(key)
+    let json: string | null = null
+    try {
+      json = window.localStorage.getItem(key)
+    }
+    catch (err) {
+      console.warn(`[storage] failed to read key "${key}":`, err)
+      return null
+    }
     if (json) {
       let storageData: StorageData | null = null
 
       try {
         storageData = crypto ? deCrypto(json) : JSON.parse(json)
       }
-      catch {
-        // Prevent failure
+      catch (err) {
+        console.warn(`[storage] corrupted entry for key "${key}", clearing:`, err)
       }
 
       if (storageData) {
@@ -50,11 +62,21 @@ export function createLocalStorage(options?: { expire?: number | null; crypto?: 
   }
 
   function remove(key: string) {
-    window.localStorage.removeItem(key)
+    try {
+      window.localStorage.removeItem(key)
+    }
+    catch {
+      // ignore storage errors
+    }
   }
 
   function clear() {
-    window.localStorage.clear()
+    try {
+      window.localStorage.clear()
+    }
+    catch {
+      // ignore storage errors
+    }
   }
 
   return {

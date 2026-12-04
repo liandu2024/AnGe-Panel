@@ -1,9 +1,19 @@
 import { defineStore } from 'pinia'
 import { DEFAULT_BG_MASK_DARK, DEFAULT_BG_MASK_LIGHT, clampWallpaperMask, defaultState, defaultStatePanelConfig, getLocalState, normalizePanelConfig, removeLocalState, resolveBackgroundImageSrc, setLocalState } from './helper'
 import type { PanelStateNetworkModeEnum } from '@/enums'
-import { get as getUserConfig } from '@/api/panel/userConfig'
+import { get as getUserConfig, set as setUserConfig } from '@/api/panel/userConfig'
 import type { LoginAppearance } from '@/api'
 import { DEFAULT_CONTROL_BG_OPACITY, clampControlBgOpacity } from '@/utils/surfaceAppearance'
+import { message, syncDiscreteTheme } from '@/utils/request/apiMessage'
+import { t } from '@/locales'
+
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null
+let saveQueue: Promise<void> = Promise.resolve()
+
+export interface PanelCloudSaveResult {
+  ok: boolean
+  msg?: string
+}
 
 export const usePanelState = defineStore('panel', {
   state: (): Panel.State => getLocalState() || defaultState(),
@@ -26,6 +36,63 @@ export const usePanelState = defineStore('panel', {
       this.groupsVersion = (this.groupsVersion || 0) + 1
     },
 
+    // 串行化提交面板配置到云端，避免跨子应用并发写入发生乱序覆盖
+    savePanelConfigToCloud(options?: { notifyOnError?: boolean }): Promise<PanelCloudSaveResult> {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer)
+        pendingSaveTimer = null
+      }
+      this.recordState()
+      const snapshot: Panel.panelConfig = { ...this.panelConfig }
+
+      let outcome: PanelCloudSaveResult = { ok: false }
+      const job = saveQueue.then(async () => {
+        try {
+          const res = await setUserConfig({ panel: snapshot })
+          if (res.code === 0) {
+            outcome = { ok: true }
+          }
+          else {
+            outcome = { ok: false, msg: res.msg }
+            if (options?.notifyOnError) {
+              syncDiscreteTheme()
+              message.error(t('apps.baseSettings.configFailed', { message: res.msg || '' }))
+            }
+          }
+        }
+        catch (err) {
+          console.warn('[panelStore] savePanelConfigToCloud failed:', err)
+          outcome = { ok: false, msg: t('common.networkError') }
+          if (options?.notifyOnError) {
+            syncDiscreteTheme()
+            message.error(t('common.networkError'))
+          }
+        }
+      })
+      saveQueue = job.catch(() => {})
+      return job.then(() => outcome)
+    },
+
+    // 防抖保存面板配置到云端（挂载在 store 级而非单个组件内，卸载不丢配置）
+    schedulePanelConfigSave(delayMs = 650) {
+      this.recordState()
+      if (pendingSaveTimer !== null)
+        clearTimeout(pendingSaveTimer)
+      pendingSaveTimer = setTimeout(() => {
+        pendingSaveTimer = null
+        this.savePanelConfigToCloud({ notifyOnError: true })
+      }, delayMs)
+    },
+
+    // 若存在尚未落盘的防抖保存任务，立即冲刷提交到云端（失败时通过全局消息提示，绝不静默吞错）
+    flushPendingPanelConfigSave() {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer)
+        pendingSaveTimer = null
+        this.savePanelConfigToCloud({ notifyOnError: true })
+      }
+    },
+
     // 获取云端面板配置（原地 Object.assign 保持响应式引用不丢失）
     updatePanelConfigByCloud() {
       getUserConfig<Panel.userConfig>().then((res) => {
@@ -34,8 +101,11 @@ export const usePanelState = defineStore('panel', {
           Object.assign(this.panelConfig, normalized)
           this.recordState()
         }
-      }).catch(() => {
-        // 保持本地缓存配置
+        else if (res.code !== 0) {
+          console.warn('[panelStore] updatePanelConfigByCloud returned non-zero code:', res.code, res.msg)
+        }
+      }).catch((err) => {
+        console.warn('[panelStore] updatePanelConfigByCloud failed, using cached config:', err)
       })
     },
 

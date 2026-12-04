@@ -56,7 +56,10 @@ func InitApp() error {
 	// 多语言初始化
 	lang.LangInit("zh-cn") // en-us
 
-	DatabaseConnect()
+	if err := DatabaseConnect(); err != nil {
+		global.Logger.Errorln("Database initialization error", err)
+		return err
+	}
 
 	// Redis 连接
 	{
@@ -92,7 +95,7 @@ func InitApp() error {
 	return nil
 }
 
-func DatabaseConnect() {
+func DatabaseConnect() error {
 	// 数据库连接 - 开始
 	var dbClientInfo database.DbClient
 	databaseDrive := global.Config.GetValueStringOrDefault("base", "database_drive")
@@ -111,21 +114,30 @@ func DatabaseConnect() {
 		}
 	}
 
-	if db, err := database.DbInit(dbClientInfo); err != nil {
-		log.Panicln("Database initialization error", err)
-		panic(err)
-	} else {
-		global.Db = db
-		models.Db = global.Db
+	db, err := database.DbInit(dbClientInfo)
+	if err != nil {
+		log.Println("Database initialization error", err)
+		return err
 	}
+	global.Db = db
+	models.Db = global.Db
 
-	database.CreateDatabase(databaseDrive, global.Db)
+	if err := database.CreateDatabase(databaseDrive, global.Db); err != nil {
+		log.Println("Database migration error", err)
+		return err
+	}
 
 	// Seed uploads from template if uploads directory is missing
 	database.EnsureSeedUploads()
 
-	database.NotFoundAndCreateUser(global.Db)
-	database.NotFoundAndCreateExampleData(global.Db)
+	if err := database.NotFoundAndCreateUser(global.Db); err != nil {
+		log.Println("Default admin creation error", err)
+		return err
+	}
+	if err := database.NotFoundAndCreateExampleData(global.Db); err != nil {
+		log.Println("Example data initialization warning:", err)
+	}
+	return nil
 }
 
 // 命令行运行
@@ -151,26 +163,38 @@ func CommandRun() {
 		// 重置密码
 
 		// 配置初始化
-		config, _ := config.ConfigInit()
-		global.Config = config
+		cfg, err := config.ConfigInit()
+		if err != nil {
+			fmt.Println("ERROR", err.Error())
+			os.Exit(1)
+		}
+		global.Config = cfg
 
-		DatabaseConnect()
+		if err := DatabaseConnect(); err != nil {
+			fmt.Println("ERROR", err.Error())
+			os.Exit(1)
+		}
 		userInfo := models.User{}
 		if err := global.Db.Where("role=?", 1).Order("id").First(&userInfo).Error; err != nil {
 			fmt.Println("ERROR", err.Error())
-			os.Exit(0) // 务必退出
+			os.Exit(1)
 		}
 
-		newPassword := "12345678"
+		newPassword := cmn.BuildRandCode(12, cmn.RAND_CODE_MODE1)
+		hashedPassword, err := cmn.HashPassword(newPassword)
+		if err != nil {
+			fmt.Println("ERROR", err.Error())
+			os.Exit(1)
+		}
 
 		updateInfo := models.User{
-			Password: cmn.PasswordEncryption(newPassword),
+			Password: hashedPassword,
 			Token:    "",
 		}
 		// 重置第一个管理员的密码
 		if err := global.Db.Select("Password", "Token").Where("id=?", userInfo.ID).Updates(&updateInfo).Error; err != nil {
 			fmt.Println("ERROR", err.Error())
-			os.Exit(0) // 务必退出
+			os.Exit(1)
 		}
 
 		fmt.Println("The password has been successfully reset. Here is the account information")

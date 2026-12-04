@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { enUS, zhCN, zhTW } from 'naive-ui'
 import { useAppStore } from '@/store'
 import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
@@ -26,17 +26,22 @@ export function useLanguage() {
     return resolveEffectiveLanguage(appStore.language)
   })
 
+  watch(
+    effectiveLanguage,
+    (lang) => {
+      setLocale(lang)
+    },
+    { immediate: true },
+  )
+
   const language = computed(() => {
     switch (effectiveLanguage.value) {
       case 'zh-CN':
-        setLocale('zh-CN')
         return zhCN
       case 'zh-TW':
-        setLocale('zh-TW')
         return zhTW
       case 'en-US':
       default:
-        setLocale('en-US')
         return enUS
     }
   })

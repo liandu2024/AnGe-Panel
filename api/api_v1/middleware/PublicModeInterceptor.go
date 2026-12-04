@@ -6,6 +6,7 @@ import (
 	"sun-panel/global"
 	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,9 +21,13 @@ func PublicModeInterceptor(c *gin.Context) {
 
 	// 没有token信息视为未登录
 	if cToken != "" {
-		var ok bool
-		token, ok = global.CUserToken.Get(cToken)
-		if ok && token != "" {
+		rawVal, ok := global.CUserToken.Get(cToken)
+		parsedToken, keepVal, valid := ParseSessionValue(rawVal, time.Now())
+		token = parsedToken
+		if ok && !valid {
+			global.CUserToken.Delete(cToken)
+		}
+		if ok && valid && token != "" {
 			// 直接返回缓存的用户信息
 			if userInfo, success := global.UserToken.Get(token); success {
 				if userInfo.Status == 1 {
@@ -38,7 +43,7 @@ func PublicModeInterceptor(c *gin.Context) {
 					info.Password = ""
 					// 通过 设置当前用户信息
 					global.UserToken.SetDefault(info.Token, info)
-					global.CUserToken.SetDefault(cToken, token)
+					global.CUserToken.SetDefault(cToken, keepVal)
 					c.Set("userInfo", info)
 					return
 				}

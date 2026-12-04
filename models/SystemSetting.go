@@ -9,7 +9,7 @@ import (
 // 系统设置
 type SystemSetting struct {
 	ID          uint   `gorm:"primaryKey"`
-	ConfigName  string `gorm:"type:varchar(50)"`
+	ConfigName  string `gorm:"uniqueIndex;type:varchar(50)"`
 	ConfigValue string `gorm:"type:text"`
 }
 
@@ -43,11 +43,11 @@ func (m *SystemSetting) Set(configName string, configValue interface{}) error {
 	}
 	value := ""
 	if s, ok := configValue.(string); !ok {
-		if jsonStr, err := json.Marshal(configValue); err != nil {
-			value = ""
-		} else {
-			value = string(jsonStr)
+		jsonStr, err := json.Marshal(configValue)
+		if err != nil {
+			return err
 		}
+		value = string(jsonStr)
 	} else {
 		value = s
 	}

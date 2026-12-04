@@ -13,6 +13,7 @@ declare namespace Panel {
         icon: ItemIcon | null
         title: string
         url: string
+        urlTitle?: string
         sort?: number
         pinned?: boolean
         lanUrl?: string

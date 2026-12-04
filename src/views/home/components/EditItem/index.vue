@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, NInputGroup, NSelect, useMessage } from 'naive-ui'
 import IconEditor from './IconEditor.vue'
@@ -27,10 +27,24 @@ const emit = defineEmits<{
 const MAX_EXTRA_LINKS = 20
 const MAX_NOTE_LENGTH = 4000
 
+interface ExtraLinkDraft extends Panel.ItemExtraLink {
+  _uid?: number
+}
+
+let extraLinkUidSeq = 0
+let titleFetchSeq = 0
+let groupFetchSeq = 0
+
+function nextExtraLinkUid(): number {
+  extraLinkUidSeq += 1
+  return extraLinkUidSeq
+}
+
 const ms = useMessage()
 const submitLoading = ref(false)
 const getTitleLoading = ref(false)
 const activeTab = ref<EditModalTab>('link')
+const editorSessionKey = ref(0)
 const itemIconGroupOptions = ref<{ label: string; value: number }[]>([])
 
 function createDefaultModel(): Panel.Info {
@@ -44,6 +58,7 @@ function createDefaultModel(): Panel.Info {
     },
     title: '',
     url: '',
+    urlTitle: t('panelHome.defaultLink'),
     lanUrl: '',
     extraLinks: [],
     description: '',
@@ -52,20 +67,21 @@ function createDefaultModel(): Panel.Info {
   }
 }
 
-function normalizeInitialExtraLinks(item?: Panel.Info | null): Panel.ItemExtraLink[] {
+function normalizeInitialExtraLinks(item?: Panel.Info | null): ExtraLinkDraft[] {
   if (!item)
     return []
   if (Array.isArray(item.extraLinks)) {
     return item.extraLinks
       .filter(lk => Boolean(lk && (lk.url || lk.title)))
       .map(lk => ({
+        _uid: nextExtraLinkUid(),
         title: (lk.title || '').trim(),
         url: (lk.url || '').trim(),
       }))
   }
   const legacyLan = (item.lanUrl || '').trim()
   if (legacyLan)
-    return [{ title: t('panelHome.lanLink'), url: legacyLan }]
+    return [{ _uid: nextExtraLinkUid(), title: t('panelHome.lanLink'), url: legacyLan }]
   return []
 }
 
@@ -128,6 +144,33 @@ const modalTabs = computed(() => {
   return list
 })
 
+function handleModalTabKeyDown(e: KeyboardEvent) {
+  const tabs = modalTabs.value
+  if (tabs.length <= 1)
+    return
+  const curIdx = tabs.findIndex(item => item.key === activeTab.value)
+  if (curIdx < 0)
+    return
+  let nextIdx = -1
+  if (e.key === 'ArrowRight')
+    nextIdx = (curIdx + 1) % tabs.length
+  else if (e.key === 'ArrowLeft')
+    nextIdx = (curIdx - 1 + tabs.length) % tabs.length
+  else if (e.key === 'Home')
+    nextIdx = 0
+  else if (e.key === 'End')
+    nextIdx = tabs.length - 1
+  if (nextIdx < 0)
+    return
+  e.preventDefault()
+  activeTab.value = tabs[nextIdx].key
+  const listEl = (e.currentTarget as HTMLElement | null)?.closest('[role="tablist"]')
+  nextTick(() => {
+    const btns = listEl?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    btns?.[nextIdx]?.focus()
+  })
+}
+
 function fillTitleWithDomainPrefix() {
   const prefix = capitalizedDomainPrefix.value
   if (!prefix)
@@ -155,7 +198,8 @@ function handleAddExtraLink() {
     ms.warning(t('iconItem.maxExtraLinksWarn', { max: MAX_EXTRA_LINKS }))
     return
   }
-  model.value.extraLinks.push({ title: '', url: '' })
+  const list = model.value.extraLinks as ExtraLinkDraft[]
+  list.push({ _uid: nextExtraLinkUid(), title: '', url: '' })
 }
 
 function handleRemoveExtraLink(index: number) {
@@ -223,9 +267,12 @@ async function editApi() {
       else if (sanitizedIcon.itemType === 1)
         sanitizedIcon.src = ''
     }
+    const cleanedUrlTitle = (model.value.urlTitle || '').trim().slice(0, 30)
+    const persistedUrlTitle = (!cleanedUrlTitle || cleanedUrlTitle === t('panelHome.defaultLink')) ? '' : cleanedUrlTitle
     const payload: Panel.Info = {
       ...model.value,
       url: normalizedMainUrl,
+      urlTitle: persistedUrlTitle,
       lanUrl: cleanedExtraLinks[0]?.url || '',
       extraLinks: cleanedExtraLinks,
       note: (model.value.note || '').slice(0, MAX_NOTE_LENGTH),
@@ -268,13 +315,17 @@ async function getTitleByUrl(url: string, silent = false) {
     model.value.url = target
   if (!isSafeNavigationUrl(target))
     return
+  const seq = ++titleFetchSeq
+  const requestedUrl = target
   getTitleLoading.value = true
   try {
     const { code, data } = await getSiteFavicon<{ iconUrl?: string; pageTitle?: string }>(target)
-    if (!show.value)
+    if (!show.value || seq !== titleFetchSeq || normalizeNavigationUrl(model.value.url) !== requestedUrl)
       return
     if (code === 0 && data.pageTitle) {
-      model.value.title = data.pageTitle
+      // 失焦静默抓取时若用户已手动输入标题，绝不覆盖
+      if (!silent || !(model.value.title || '').trim())
+        model.value.title = data.pageTitle
     }
     else if (!silent) {
       ms.warning(t('iconItem.getTitleFallback'))
@@ -282,13 +333,14 @@ async function getTitleByUrl(url: string, silent = false) {
     }
   }
   catch {
-    if (show.value && !silent) {
+    if (show.value && seq === titleFetchSeq && !silent) {
       ms.warning(t('iconItem.getTitleFailFallback'))
       model.value.title = target
     }
   }
   finally {
-    getTitleLoading.value = false
+    if (seq === titleFetchSeq)
+      getTitleLoading.value = false
   }
 }
 
@@ -304,7 +356,10 @@ function handleUrlBlur() {
 }
 
 function getGroupListOptions() {
+  const seq = ++groupFetchSeq
   getGroupList<Common.ListResponse<Panel.ItemIconGroup[]>>(currentGroupType.value).then(({ data, code, msg }) => {
+    if (seq !== groupFetchSeq || !show.value)
+      return
     if (code === 0) {
       itemIconGroupOptions.value = (data.list || []).map(el => ({
         value: el.id as number,
@@ -316,16 +371,23 @@ function getGroupListOptions() {
     else {
       ms.error(`${t('iconItem.getGroupFail')}: ${msg}`)
     }
+  }).catch(() => {
+    if (seq === groupFetchSeq && show.value)
+      ms.error(t('iconItem.getGroupFail'))
   })
 }
 
 watch(() => props.visible, (newValue) => {
   if (newValue) {
+    titleFetchSeq += 1
+    getTitleLoading.value = false
+    editorSessionKey.value += 1
     activeTab.value = 'link'
     if (props.itemInfo) {
       model.value = {
         ...createDefaultModel(),
         ...props.itemInfo,
+        urlTitle: (props.itemInfo.urlTitle || '').trim() || t('panelHome.defaultLink'),
         note: props.itemInfo.note || '',
         icon: props.itemInfo.icon ? { ...props.itemInfo.icon } : createDefaultModel().icon,
         extraLinks: normalizeInitialExtraLinks(props.itemInfo),
@@ -337,6 +399,13 @@ watch(() => props.visible, (newValue) => {
     if (props.itemGroupId)
       model.value.itemIconGroupId = props.itemGroupId
     getGroupListOptions()
+    nextTick(() => {
+      formRef.value?.restoreValidation()
+    })
+  }
+  else {
+    titleFetchSeq += 1
+    getTitleLoading.value = false
   }
 }, { immediate: true })
 </script>
@@ -363,16 +432,20 @@ watch(() => props.visible, (newValue) => {
     </template>
 
     <!-- 顶部分页签：链接 / 图标 / 备注 -->
-    <div class="sp-modal-tabs" role="tablist">
+    <div class="sp-modal-tabs" role="tablist" :aria-label="modalTitle">
       <button
         v-for="tab in modalTabs"
+        :id="`sp-edit-tab-${tab.key}`"
         :key="tab.key"
         type="button"
         role="tab"
+        :tabindex="activeTab === tab.key ? 0 : -1"
         :aria-selected="activeTab === tab.key"
+        :aria-controls="`sp-edit-panel-${tab.key}`"
         class="sp-modal-tab"
         :class="{ 'is-active': activeTab === tab.key }"
         @click="activeTab = tab.key"
+        @keydown="handleModalTabKeyDown"
       >
         <SvgIcon :icon="tab.icon" class="sp-modal-tab-icon" />
         <span>{{ tab.label }}</span>
@@ -383,13 +456,20 @@ watch(() => props.visible, (newValue) => {
     <div class="sp-edit-body">
       <NForm ref="formRef" :model="model" :rules="rules" label-placement="top" size="small">
         <!-- 页签 1：链接（地址、标题、打开方式、描述信息、更多链接） -->
-        <div v-show="activeTab === 'link'" class="sp-tab-pane">
+        <div
+          v-show="activeTab === 'link'"
+          id="sp-edit-panel-link"
+          role="tabpanel"
+          aria-labelledby="sp-edit-tab-link"
+          class="sp-tab-pane"
+        >
           <NFormItem path="url" :label="$t('iconItem.url')">
             <NInput
               v-model:value="model.url"
               type="text"
               clearable
               :maxlength="1000"
+              :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
               placeholder="https://example.com"
               @blur="handleUrlBlur"
             />
@@ -426,14 +506,24 @@ watch(() => props.visible, (newValue) => {
           </NFormItem>
 
           <div class="sp-edit-row-2">
+            <NFormItem path="urlTitle" :label="$t('iconItem.mainLinkLabel')">
+              <NInput
+                v-model:value="model.urlTitle"
+                type="text"
+                clearable
+                :maxlength="30"
+                :placeholder="$t('panelHome.defaultLink')"
+              />
+            </NFormItem>
+
             <NFormItem path="openMethod" :label="$t('iconItem.openMethod')">
               <NSelect v-model:value="model.openMethod" :options="openMethodOptions" />
             </NFormItem>
-
-            <NFormItem path="description" :label="$t('common.description')">
-              <NInput v-model:value="model.description" type="text" show-count clearable :maxlength="100" />
-            </NFormItem>
           </div>
+
+          <NFormItem path="description" :label="$t('common.description')">
+            <NInput v-model:value="model.description" type="text" show-count clearable :maxlength="100" />
+          </NFormItem>
 
           <!-- 更多链接：支持任意多条附带简短说明的链接 -->
           <div class="sp-extra-links-block">
@@ -453,7 +543,7 @@ watch(() => props.visible, (newValue) => {
             <div v-if="model.extraLinks && model.extraLinks.length > 0" class="sp-extra-links-list">
               <div
                 v-for="(link, idx) in model.extraLinks"
-                :key="idx"
+                :key="(link as ExtraLinkDraft)._uid ?? idx"
                 class="sp-extra-link-row"
               >
                 <NInput
@@ -468,6 +558,7 @@ watch(() => props.visible, (newValue) => {
                   size="small"
                   clearable
                   :maxlength="1000"
+                  :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false }"
                   placeholder="https://..."
                   class="flex-1 min-w-0"
                   @blur="handleExtraLinkUrlBlur(idx)"
@@ -476,22 +567,36 @@ watch(() => props.visible, (newValue) => {
                   type="button"
                   class="sp-extra-link-del"
                   :title="$t('iconItem.removeLink')"
+                  :aria-label="$t('iconItem.removeLink')"
                   @click="handleRemoveExtraLink(idx)"
                 >
-                  <SvgIcon icon="material-symbols:delete" class="text-[14px]" />
+                  <SvgIcon icon="lucide:trash-2" class="text-[14px]" />
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 页签 2：图标管理（仅网站导航显示） -->
-        <div v-if="currentGroupType === 'website'" v-show="activeTab === 'icon'" class="sp-tab-pane sp-icon-pane">
-          <IconEditor v-model:item-icon="model.icon" :item-title="model.title" :item-url="model.url" />
+        <!-- 页签 2：图标管理（仅网站导航显示，随弹窗会话重建彻底杜绝跨卡片状态串台） -->
+        <div
+          v-if="currentGroupType === 'website' && props.visible"
+          v-show="activeTab === 'icon'"
+          id="sp-edit-panel-icon"
+          role="tabpanel"
+          aria-labelledby="sp-edit-tab-icon"
+          class="sp-tab-pane sp-icon-pane"
+        >
+          <IconEditor :key="editorSessionKey" v-model:item-icon="model.icon" :item-title="model.title" :item-url="model.url" />
         </div>
 
         <!-- 页签 3：多行备注 -->
-        <div v-show="activeTab === 'note'" class="sp-tab-pane sp-note-pane">
+        <div
+          v-show="activeTab === 'note'"
+          id="sp-edit-panel-note"
+          role="tabpanel"
+          aria-labelledby="sp-edit-tab-note"
+          class="sp-tab-pane sp-note-pane"
+        >
           <div class="sp-note-head">
             <div class="flex flex-col gap-0.5 min-w-0">
               <span class="sp-note-title">{{ $t('iconItem.noteLabel') }}</span>
@@ -669,7 +774,8 @@ watch(() => props.visible, (newValue) => {
   min-height: 356px;
   max-height: min(68dvh, 600px);
   overflow-y: auto;
-  padding-right: 4px;
+  margin-right: -6px;
+  padding-right: 6px;
 }
 
 .sp-tab-pane {
@@ -683,7 +789,7 @@ watch(() => props.visible, (newValue) => {
 
 .sp-edit-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 

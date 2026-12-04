@@ -2,8 +2,11 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const IGNORED_TAGS = new Set(['HTML', 'HEAD', 'BODY', 'IFRAME', 'LINK', 'STYLE', 'SCRIPT', 'META', 'TITLE'])
+const TOOLTIP_ID = 'sp-global-tooltip'
 const SHOW_DELAY_COLD = 300
 const SHOW_DELAY_WARM = 60
+const FOCUS_SHOW_DELAY = 80
+const HIDE_DELAY_MS = 110
 const WARM_WINDOW_MS = 280
 const VIEWPORT_PADDING = 12
 const OFFSET_GAP = 8
@@ -16,7 +19,11 @@ const posY = ref(0)
 const tipRef = ref<HTMLElement | null>(null)
 
 let activeEl: Element | null = null
+let describedEl: Element | null = null
+let triggerSource: 'pointer' | 'focus' | null = null
 let showTimer: ReturnType<typeof setTimeout> | null = null
+let hideTimer: ReturnType<typeof setTimeout> | null = null
+let pointerInsideTooltip = false
 let lastHiddenAt = 0
 let observer: MutationObserver | null = null
 
@@ -27,6 +34,37 @@ function clearShowTimer() {
   }
 }
 
+function clearHideTimer() {
+  if (hideTimer !== null) {
+    clearTimeout(hideTimer)
+    hideTimer = null
+  }
+}
+
+function normalizeLabel(text?: string | null): string {
+  return (text || '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function detachDescribedBy() {
+  if (!describedEl)
+    return
+  if (describedEl.getAttribute('aria-describedby') === TOOLTIP_ID)
+    describedEl.removeAttribute('aria-describedby')
+  describedEl = null
+}
+
+function attachDescribedBy(target: Element, text: string) {
+  detachDescribedBy()
+  if (target.hasAttribute('aria-describedby'))
+    return
+  // 提示文本与元素自身可读名称一致时不重复关联 aria-describedby，避免读屏器重复朗读
+  const existingName = normalizeLabel(target.getAttribute('aria-label') || target.textContent)
+  if (existingName && existingName === normalizeLabel(text))
+    return
+  target.setAttribute('aria-describedby', TOOLTIP_ID)
+  describedEl = target
+}
+
 function absorbElementTitle(el: Element) {
   if (IGNORED_TAGS.has(el.tagName))
     return
@@ -34,15 +72,28 @@ function absorbElementTitle(el: Element) {
     return
   const raw = (el.getAttribute('title') || '').trim()
   el.removeAttribute('title')
+  const isInteractive = el.tagName === 'BUTTON' || el.tagName === 'A'
+  const hasAutoAria = el.getAttribute('data-sp-auto-aria') === '1'
   if (raw) {
     el.setAttribute('data-sp-tip', raw)
-    if ((el.tagName === 'BUTTON' || el.tagName === 'A') && !el.hasAttribute('aria-label'))
+    if (isInteractive && !normalizeLabel(el.textContent) && (!el.hasAttribute('aria-label') || hasAutoAria)) {
       el.setAttribute('aria-label', raw)
-    if (el === activeEl && visible.value)
+      el.setAttribute('data-sp-auto-aria', '1')
+    }
+    if (el === activeEl && visible.value) {
       tipText.value = raw
+      nextTick(() => {
+        if (activeEl === el && visible.value)
+          updatePosition(el)
+      })
+    }
   }
   else {
     el.removeAttribute('data-sp-tip')
+    if (hasAutoAria) {
+      el.removeAttribute('aria-label')
+      el.removeAttribute('data-sp-auto-aria')
+    }
     if (el === activeEl)
       hideTooltip()
   }
@@ -64,15 +115,17 @@ function absorbAncestorTitles(startEl: Element): Element | null {
   return nearest
 }
 
-function updatePosition(target: Element) {
+function updatePosition(target: Element): boolean {
   const tipEl = tipRef.value
-  if (!tipEl || !target.isConnected)
-    return
+  if (!tipEl || !target.isConnected) {
+    hideTooltip(false)
+    return false
+  }
 
   const rect = target.getBoundingClientRect()
   if (rect.width === 0 && rect.height === 0) {
-    hideTooltip()
-    return
+    hideTooltip(false)
+    return false
   }
 
   const tipWidth = tipEl.offsetWidth
@@ -95,21 +148,38 @@ function updatePosition(target: Element) {
   placement.value = nextPlacement
   posX.value = Math.round(left)
   posY.value = Math.round(top)
+  return true
 }
 
 function hideTooltip(recordTime = true) {
   clearShowTimer()
+  clearHideTimer()
+  pointerInsideTooltip = false
   if (visible.value && recordTime)
     lastHiddenAt = Date.now()
   visible.value = false
   activeEl = null
+  triggerSource = null
+  detachDescribedBy()
 }
 
-function scheduleShow(target: Element, text: string) {
+function scheduleHide() {
   clearShowTimer()
+  clearHideTimer()
+  hideTimer = setTimeout(() => {
+    hideTimer = null
+    if (!pointerInsideTooltip)
+      hideTooltip()
+  }, HIDE_DELAY_MS)
+}
+
+function scheduleShow(target: Element, text: string, source: 'pointer' | 'focus', customDelay?: number) {
+  clearShowTimer()
+  clearHideTimer()
   activeEl = target
+  triggerSource = source
   const isWarm = visible.value || (Date.now() - lastHiddenAt) <= WARM_WINDOW_MS
-  const delay = isWarm ? SHOW_DELAY_WARM : SHOW_DELAY_COLD
+  const delay = customDelay ?? (isWarm ? SHOW_DELAY_WARM : SHOW_DELAY_COLD)
 
   showTimer = setTimeout(() => {
     showTimer = null
@@ -118,11 +188,12 @@ function scheduleShow(target: Element, text: string) {
     if (document.body.classList.contains('sp-is-sorting'))
       return
     tipText.value = text
+    attachDescribedBy(target, text)
     nextTick(() => {
       if (activeEl !== target || !target.isConnected)
         return
-      updatePosition(target)
-      visible.value = true
+      if (updatePosition(target))
+        visible.value = true
     })
   }, delay)
 }
@@ -137,30 +208,94 @@ function handlePointerOver(e: PointerEvent) {
   const target = e.target
   if (!(target instanceof Element))
     return
+  if (tipRef.value && tipRef.value.contains(target)) {
+    clearHideTimer()
+    pointerInsideTooltip = true
+    return
+  }
 
   const tipEl = absorbAncestorTitles(target)
   if (!tipEl) {
-    if (activeEl)
-      hideTooltip()
+    if (activeEl && triggerSource === 'pointer' && !pointerInsideTooltip)
+      scheduleHide()
     return
   }
-  if (tipEl === activeEl)
+  clearHideTimer()
+  if (tipEl === activeEl && triggerSource === 'pointer')
     return
   const text = (tipEl.getAttribute('data-sp-tip') || '').trim()
   if (!text) {
     hideTooltip()
     return
   }
-  scheduleShow(tipEl, text)
+  scheduleShow(tipEl, text, 'pointer')
 }
 
 function handlePointerOut(e: PointerEvent) {
-  if (!activeEl)
+  if (!activeEl || triggerSource !== 'pointer')
+    return
+  const related = e.relatedTarget
+  if (related instanceof Node) {
+    if (activeEl.contains(related))
+      return
+    if (tipRef.value && tipRef.value.contains(related)) {
+      pointerInsideTooltip = true
+      clearHideTimer()
+      return
+    }
+  }
+  scheduleHide()
+}
+
+function handleTooltipPointerEnter() {
+  pointerInsideTooltip = true
+  clearHideTimer()
+}
+
+function handleTooltipPointerLeave(e: PointerEvent) {
+  pointerInsideTooltip = false
+  const related = e.relatedTarget
+  if (related instanceof Node && activeEl && activeEl.contains(related))
+    return
+  scheduleHide()
+}
+
+function handleFocusIn(e: FocusEvent) {
+  if (document.body.classList.contains('sp-is-sorting'))
+    return
+  const target = e.target
+  if (!(target instanceof Element))
+    return
+  // 仅当元素由键盘等方式清晰聚焦（:focus-visible）时显示视觉提示，避免鼠标点击弹窗自动聚焦时弹出多余提示
+  let isFocusVisible = true
+  try {
+    isFocusVisible = target.matches(':focus-visible')
+  }
+  catch {
+    isFocusVisible = true
+  }
+  if (!isFocusVisible)
+    return
+
+  const tipEl = absorbAncestorTitles(target)
+  if (!tipEl) {
+    if (activeEl && triggerSource === 'focus')
+      hideTooltip(false)
+    return
+  }
+  const text = (tipEl.getAttribute('data-sp-tip') || '').trim()
+  if (!text)
+    return
+  scheduleShow(tipEl, text, 'focus', FOCUS_SHOW_DELAY)
+}
+
+function handleFocusOut(e: FocusEvent) {
+  if (!activeEl || triggerSource !== 'focus')
     return
   const related = e.relatedTarget
   if (related instanceof Node && activeEl.contains(related))
     return
-  hideTooltip()
+  hideTooltip(false)
 }
 
 function handlePointerDown() {
@@ -213,18 +348,22 @@ onMounted(() => {
   document.addEventListener('pointerover', handlePointerOver, true)
   document.addEventListener('pointerout', handlePointerOut, true)
   document.addEventListener('pointerdown', handlePointerDown, true)
+  document.addEventListener('focusin', handleFocusIn, true)
+  document.addEventListener('focusout', handleFocusOut, true)
   window.addEventListener('scroll', handleScroll, true)
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('blur', handleWindowBlur)
 })
 
 onBeforeUnmount(() => {
-  clearShowTimer()
+  hideTooltip(false)
   observer?.disconnect()
   observer = null
   document.removeEventListener('pointerover', handlePointerOver, true)
   document.removeEventListener('pointerout', handlePointerOut, true)
   document.removeEventListener('pointerdown', handlePointerDown, true)
+  document.removeEventListener('focusin', handleFocusIn, true)
+  document.removeEventListener('focusout', handleFocusOut, true)
   window.removeEventListener('scroll', handleScroll, true)
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('blur', handleWindowBlur)
@@ -234,6 +373,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div
+      :id="TOOLTIP_ID"
       ref="tipRef"
       role="tooltip"
       class="sp-global-tooltip"
@@ -245,6 +385,8 @@ onBeforeUnmount(() => {
         transform: `translate3d(${posX}px, ${posY}px, 0)`,
       }"
       :aria-hidden="!visible"
+      @pointerenter="handleTooltipPointerEnter"
+      @pointerleave="handleTooltipPointerLeave"
     >
       <div class="sp-global-tooltip-inner">
         {{ tipText }}
@@ -266,6 +408,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-global-tooltip.is-visible {
+  pointer-events: auto;
   opacity: 1;
   visibility: visible;
 }

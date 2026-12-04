@@ -35,9 +35,9 @@ func defaultLoginAppearance() LoginAppearance {
 		CleanCanvasMode:      false,
 		BackgroundImageSrc:   "",
 		BackgroundBlur:       20,
-		BackgroundMaskNumber: 0,
-		BackgroundMaskLight:  0,
-		BackgroundMaskDark:   0.5,
+		BackgroundMaskNumber: 0.1,
+		BackgroundMaskLight:  0.1,
+		BackgroundMaskDark:   0.6,
 		GlobalRadiusEnabled:  true,
 		GlobalRadiusPx:       16,
 		ControlBgOpacity:     35,
@@ -49,8 +49,15 @@ func sanitizeLoginImageSrc(raw string) string {
 	if s == "" {
 		return ""
 	}
-	// 允许站内相对路径（拒绝 // 协议相对路径）
-	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+	// 拒绝控制字符及可能闭合 CSS url(...) 造成样式注入的危险字符
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch <= 0x20 || ch == 0x7f || ch == '(' || ch == ')' || ch == '\'' || ch == '"' || ch == '\\' || ch == ';' {
+			return ""
+		}
+	}
+	// 允许站内相对路径（拒绝 // 与 /\ 协议相对路径）
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "/\\") {
 		return s
 	}
 	u, err := url.Parse(s)
@@ -109,16 +116,17 @@ func loadLoginAppearance() LoginAppearance {
 	var cfg models.UserConfig
 	found := false
 
-	// 优先读取启用的主管理员面板外观配置（单人自托管与多用户团队场景均合理）
-	var adminUser models.User
-	if err := global.Db.Select("id").Where("role = ? AND status = ?", 1, 1).Order("id ASC").First(&adminUser).Error; err == nil && adminUser.ID > 0 {
-		if err := global.Db.Where("user_id = ?", adminUser.ID).First(&cfg).Error; err == nil {
-			found = true
-		}
-	}
-	if !found {
-		if err := global.Db.Order("user_id ASC").First(&cfg).Error; err == nil {
-			found = true
+	// 仅读取启用状态管理员的面板外观配置，禁止回退读取普通用户配置防止未登录登录页被普通用户污染
+	var adminUsers []models.User
+	if err := global.Db.Select("id").Where("role = ? AND status = ?", 1, 1).Order("id ASC").Find(&adminUsers).Error; err == nil {
+		for _, adminUser := range adminUsers {
+			if adminUser.ID == 0 {
+				continue
+			}
+			if err := global.Db.Where("user_id = ?", adminUser.ID).First(&cfg).Error; err == nil && strings.TrimSpace(cfg.PanelJson) != "" {
+				found = true
+				break
+			}
 		}
 	}
 	if !found || strings.TrimSpace(cfg.PanelJson) == "" {
@@ -201,21 +209,27 @@ func (a *Openness) LoginConfig(c *gin.Context) {
 }
 
 func (a *Openness) GetDisclaimer(c *gin.Context) {
-	if content, err := global.SystemSetting.GetValueString(systemSetting.DISCLAIMER); err != nil {
-		global.SystemSetting.Set(systemSetting.DISCLAIMER, "")
+	if global.SystemSetting == nil {
 		apiReturn.SuccessData(c, "")
 		return
-	} else {
-		apiReturn.SuccessData(c, content)
 	}
+	content, err := global.SystemSetting.GetValueString(systemSetting.DISCLAIMER)
+	if err != nil {
+		apiReturn.SuccessData(c, "")
+		return
+	}
+	apiReturn.SuccessData(c, content)
 }
 
 func (a *Openness) GetAboutDescription(c *gin.Context) {
-	if content, err := global.SystemSetting.GetValueString(systemSetting.WEB_ABOUT_DESCRIPTION); err != nil {
-		global.SystemSetting.Set(systemSetting.WEB_ABOUT_DESCRIPTION, "")
+	if global.SystemSetting == nil {
 		apiReturn.SuccessData(c, "")
 		return
-	} else {
-		apiReturn.SuccessData(c, content)
 	}
+	content, err := global.SystemSetting.GetValueString(systemSetting.WEB_ABOUT_DESCRIPTION)
+	if err != nil {
+		apiReturn.SuccessData(c, "")
+		return
+	}
+	apiReturn.SuccessData(c, content)
 }

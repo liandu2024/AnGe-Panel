@@ -6,6 +6,7 @@ import { VueDraggable } from 'vue-draggable-plus'
 import { deletes, edit, getList, saveSort } from '@/api/panel/itemIconGroup'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { usePanelState } from '@/store'
+import { isImeComposing } from '@/utils/cmn'
 import { t } from '@/locales'
 
 interface EditModalArg {
@@ -25,7 +26,7 @@ const saving = ref(false)
 function createDefaultGroup(groupType: 'website' | 'webpage'): Panel.ItemIconGroup {
   return {
     title: '',
-    icon: 'material-symbols:folder-outline',
+    icon: 'lucide:folder',
     sort: 9999,
     groupType,
   }
@@ -115,6 +116,13 @@ function handleDelete(groupInfo: Panel.ItemIconGroup) {
   })
 }
 
+function handleSaveGroupEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  handleSaveGroup()
+}
+
 function handleSaveGroup() {
   formRef.value?.validate((errors) => {
     if (errors)
@@ -161,11 +169,12 @@ onMounted(() => {
 <template>
   <div class="sp-group-manage">
     <div class="sp-gm-toolbar">
-      <div class="sp-segment-group">
+      <div class="sp-segment-group" role="group" :aria-label="$t('apps.itemGroupManage.appName')">
         <button
           type="button"
           class="sp-segment-btn"
           :class="{ 'is-active': currentGroupType === 'website' }"
+          :aria-pressed="currentGroupType === 'website'"
           @click="handleSwitchGroupType('website')"
         >
           {{ $t('common.websiteNav') }}
@@ -174,6 +183,7 @@ onMounted(() => {
           type="button"
           class="sp-segment-btn"
           :class="{ 'is-active': currentGroupType === 'webpage' }"
+          :aria-pressed="currentGroupType === 'webpage'"
           @click="handleSwitchGroupType('webpage')"
         >
           {{ $t('common.webpageFav') }}
@@ -225,8 +235,8 @@ onMounted(() => {
         >
           <div class="flex items-center gap-2.5 min-w-0">
             <SvgIcon
-              :icon="sortStatus ? 'lucide:grip-vertical' : 'material-symbols:ad-group-outline-rounded'"
-              class="text-[17px] shrink-0"
+              :icon="sortStatus ? 'lucide:grip-vertical' : 'lucide:folder'"
+              class="text-[16px] shrink-0"
               style="color: var(--sp-ink-muted);"
             />
             <span class="truncate text-[13.5px] font-medium" style="color: var(--sp-ink);">
@@ -237,13 +247,20 @@ onMounted(() => {
           <div class="flex items-center gap-1.5 shrink-0">
             <NButton size="tiny" secondary @click="handleEditGroup(item)">
               <template #icon>
-                <SvgIcon icon="basil:edit-solid" />
+                <SvgIcon icon="lucide:square-pen" />
               </template>
               {{ $t('common.edit') }}
             </NButton>
-            <NButton size="tiny" secondary type="error" @click="handleDelete(item)">
+            <NButton
+              size="tiny"
+              secondary
+              type="error"
+              :title="$t('common.delete')"
+              :aria-label="$t('common.delete')"
+              @click="handleDelete(item)"
+            >
               <template #icon>
-                <SvgIcon icon="material-symbols:delete" />
+                <SvgIcon icon="lucide:trash-2" />
               </template>
             </NButton>
           </div>
@@ -261,9 +278,15 @@ onMounted(() => {
       :title="editModalArg.editStatus === 1 ? $t('common.add') : $t('common.edit')"
       style="width: 400px; max-width: 92vw;"
     >
-      <NForm ref="formRef" :model="editModalArg.model" :rules="editModalArg.rules" @keydown.enter.prevent="handleSaveGroup">
+      <NForm ref="formRef" :model="editModalArg.model" :rules="editModalArg.rules" @keydown.enter="handleSaveGroupEnter">
         <NFormItem path="title" :label="$t('apps.itemGroupManage.groupName')">
-          <NInput v-model:value="editModalArg.model.title" type="text" :maxlength="20" show-count />
+          <NInput
+            v-model:value="editModalArg.model.title"
+            type="text"
+            :maxlength="20"
+            show-count
+            :input-props="{ enterkeyhint: 'done' }"
+          />
         </NFormItem>
       </NForm>
       <template #footer>

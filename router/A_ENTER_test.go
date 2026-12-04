@@ -3,6 +3,8 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,11 +62,15 @@ func TestStaticCacheControlHeaders(t *testing.T) {
 	if w4.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Fatalf("expected SAMEORIGIN x-frame-options, got %q", w4.Header().Get("X-Frame-Options"))
 	}
-	if !strings.Contains(w4.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
-		t.Fatalf("expected frame-ancestors 'self' CSP on root, got %q", w4.Header().Get("Content-Security-Policy"))
+	cspRoot := w4.Header().Get("Content-Security-Policy")
+	if !strings.Contains(cspRoot, "frame-ancestors 'self'") || !strings.Contains(cspRoot, "object-src 'none'") || !strings.Contains(cspRoot, "base-uri 'self'") {
+		t.Fatalf("expected hardened CSP on root, got %q", cspRoot)
 	}
 	if w4.Header().Get("Cross-Origin-Opener-Policy") != "same-origin-allow-popups" {
 		t.Fatalf("expected COOP same-origin-allow-popups, got %q", w4.Header().Get("Cross-Origin-Opener-Policy"))
+	}
+	if w4.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" {
+		t.Fatalf("expected CORP same-origin, got %q", w4.Header().Get("Cross-Origin-Resource-Policy"))
 	}
 	if !strings.Contains(w4.Header().Get("Permissions-Policy"), "camera=()") {
 		t.Fatalf("expected Permissions-Policy on root, got %q", w4.Header().Get("Permissions-Policy"))
@@ -85,5 +91,75 @@ func TestStaticCacheControlHeaders(t *testing.T) {
 	r.ServeHTTP(w6, httptest.NewRequest(http.MethodGet, "/api/ping", nil))
 	if w6.Header().Get("X-Content-Type-Options") != "nosniff" || w6.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Fatalf("expected security headers on /api/ping")
+	}
+}
+
+func TestServeIndexHTMLSkipsMissingCustomAssets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tmpWeb := t.TempDir()
+	htmlSrc := `<!DOCTYPE html><html><head><link rel="stylesheet" href="/custom/index.css"></head><body><script defer src="/custom/index.js"></script></body></html>`
+	if err := os.WriteFile(filepath.Join(tmpWeb, "index.html"), []byte(htmlSrc), 0644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+
+	r := gin.New()
+	r.GET("/", serveIndexHTML(tmpWeb))
+
+	// 未提供 custom 文件时应自动剔除标签
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w1.Code)
+	}
+	if strings.Contains(w1.Body.String(), "/custom/index.css") || strings.Contains(w1.Body.String(), "/custom/index.js") {
+		t.Fatalf("expected missing custom assets to be omitted, got %s", w1.Body.String())
+	}
+
+	// 放入 custom/index.css 后应自动保留 CSS 标签
+	if err := os.MkdirAll(filepath.Join(tmpWeb, "custom"), 0755); err != nil {
+		t.Fatalf("mkdir custom: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpWeb, "custom", "index.css"), []byte("body{}"), 0644); err != nil {
+		t.Fatalf("write custom css: %v", err)
+	}
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(w2.Body.String(), "/custom/index.css") || strings.Contains(w2.Body.String(), "/custom/index.js") {
+		t.Fatalf("expected only existing custom css to remain, got %s", w2.Body.String())
+	}
+
+	// 校验强 ETag 与 If-None-Match 304 协商缓存
+	etag := w2.Header().Get("ETag")
+	if etag == "" {
+		t.Fatalf("expected ETag header on serveIndexHTML response")
+	}
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req3.Header.Set("If-None-Match", etag)
+	r.ServeHTTP(w3, req3)
+	if w3.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified on matching ETag, got %d", w3.Code)
+	}
+}
+
+func TestUntrustedProxyIgnoresSpoofedXFF(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		t.Fatalf("SetTrustedProxies(nil): %v", err)
+	}
+	var gotIP string
+	r.GET("/ip", func(c *gin.Context) {
+		gotIP = c.ClientIP()
+		c.String(http.StatusOK, gotIP)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/ip", nil)
+	req.RemoteAddr = "198.51.100.7:54321"
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if gotIP != "198.51.100.7" {
+		t.Fatalf("expected spoofed XFF ignored, got client IP %q", gotIP)
 	}
 }

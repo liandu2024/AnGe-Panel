@@ -48,20 +48,24 @@ func (a UsersApi) Create(c *gin.Context) {
 		param.Role = 2
 	}
 
+	hashedPwd, err := cmn.HashPassword(param.Password)
+	if err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+
 	mUser := models.User{
 		Username:  strings.TrimSpace(param.Username),
-		Password:  cmn.PasswordEncryption(param.Password),
+		Password:  hashedPwd,
 		Name:      param.Name,
-		HeadImage: param.HeadImage,
+		HeadImage: strings.TrimSpace(param.HeadImage),
 		Status:    1,
 		Role:      param.Role,
-		// Mail:      param.Username, 不再保存邮箱账号字段
 	}
 
 	// 验证账号是否存在
 	if _, err := mUser.CheckUsernameExist(param.Username); err != nil {
-		apiReturn.ErrorByCode(c, 1006)
-		// apiReturn.Error(c, global.Lang.Get("register.mail_exist"))
+		apiReturn.Error(c, "该账号已存在")
 		return
 	}
 
@@ -83,6 +87,10 @@ func (a UsersApi) Deletes(c *gin.Context) {
 	if err := c.ShouldBindBodyWith(&param, binding.JSON); err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
 		c.Abort()
+		return
+	}
+	if len(param.UserIds) == 0 {
+		apiReturn.Success(c)
 		return
 	}
 
@@ -117,15 +125,19 @@ func (a UsersApi) Deletes(c *gin.Context) {
 			if err := tx.Delete(&models.UserConfig{}, "user_id=?", v).Error; err != nil {
 				return err
 			}
+			// 删除上传文件记录
+			if err := tx.Delete(&models.File{}, "user_id=?", v).Error; err != nil {
+				return err
+			}
 		}
 
-		if err := tx.Delete(&models.User{}, &param.UserIds).Error; err != nil {
+		if err := tx.Where("id in ?", param.UserIds).Delete(&models.User{}).Error; err != nil {
 			return err
 		}
 
-		// 验证是否还存在管理员
+		// 验证是否还存在启用状态的管理员
 		var count int64
-		if err := tx.Model(&models.User{}).Where("role=?", 1).Count(&count).Error; err != nil {
+		if err := tx.Model(&models.User{}).Where("role = ? AND status = ?", 1, 1).Count(&count).Error; err != nil {
 			return err
 		} else if count == 0 {
 			return ErrUsersApiAtLeastKeepOne
@@ -184,45 +196,67 @@ func (a UsersApi) Update(c *gin.Context) {
 			apiReturn.ErrorParamFomat(c, "Password length must be between 6 and 64 characters")
 			return
 		}
-		param.Password = cmn.PasswordEncryption(param.Password)
+		hashedPwd, hashErr := cmn.HashPassword(param.Password)
+		if hashErr != nil {
+			apiReturn.ErrorDatabase(c, hashErr.Error())
+			return
+		}
+		param.Password = hashedPwd
 		allowField = append(allowField, "Password")
 	}
 
-	mUser := models.User{}
+	var oldUser models.User
+	errUserNotFound := errors.New("user not found")
+	errUsernameExists := errors.New("username exists")
 
-	// 先按 ID 获取原用户记录，确保记录存在且能精准清理旧 Token 缓存
-	oldUser, err := mUser.GetUserInfoByUid(param.ID)
-	if err != nil || oldUser.ID == 0 {
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ?", param.ID).First(&oldUser).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errUserNotFound
+			}
+			return err
+		}
+
+		var conflictCount int64
+		if err := tx.Model(&models.User{}).Where("username = ? AND id != ?", param.Username, param.ID).Count(&conflictCount).Error; err != nil {
+			return err
+		}
+		if conflictCount > 0 {
+			return errUsernameExists
+		}
+
+		// 事务内校验，防止并发降级导致系统失去全部启用状态管理员
+		if oldUser.Role == 1 && param.Role != 1 {
+			var otherAdminCount int64
+			if err := tx.Model(&models.User{}).Where("role = 1 AND status = 1 AND id != ?", param.ID).Count(&otherAdminCount).Error; err != nil {
+				return err
+			}
+			if otherAdminCount == 0 {
+				return ErrUsersApiAtLeastKeepOne
+			}
+		}
+
+		param.Token = "" // 修改资料就重置token
+		return tx.Select(allowField).Where("id=?", param.ID).Updates(&param).Error
+	})
+	if errors.Is(txErr, errUserNotFound) {
 		apiReturn.ErrorDataNotFound(c)
 		return
 	}
-
-	// 验证目标账号名是否已被其他用户占用
-	if conflictUser, err := mUser.CheckUsernameExist(param.Username); err != nil && conflictUser.ID != param.ID {
-		apiReturn.ErrorByCode(c, 1006)
+	if errors.Is(txErr, errUsernameExists) {
+		apiReturn.Error(c, "该账号已存在")
 		return
 	}
-
-	// 防止最后一名管理员被降级为普通用户
-	if oldUser.Role == 1 && param.Role != 1 {
-		var otherAdminCount int64
-		if err := global.Db.Model(&models.User{}).Where("role = 1 AND id != ?", param.ID).Count(&otherAdminCount).Error; err != nil {
-			apiReturn.ErrorDatabase(c, err.Error())
-			return
-		}
-		if otherAdminCount == 0 {
-			apiReturn.Error(c, "At least one administrator must be retained")
-			return
-		}
+	if errors.Is(txErr, ErrUsersApiAtLeastKeepOne) {
+		apiReturn.Error(c, "At least one administrator must be retained")
+		return
 	}
-
-	param.Token = "" // 修改资料就重置token
-	if err := global.Db.Select(allowField).Where("id=?", param.ID).Updates(&param).Error; err != nil {
-		apiReturn.ErrorDatabase(c, err.Error())
+	if txErr != nil {
+		apiReturn.ErrorDatabase(c, txErr.Error())
 		return
 	}
 	if oldUser.Token != "" {
-		global.UserToken.Delete(oldUser.Token) // 清理旧用户缓存（即使用户名变更也能精准失效）
+		global.UserToken.Delete(oldUser.Token)
 	}
 	param.Password = ""
 	param.Token = ""

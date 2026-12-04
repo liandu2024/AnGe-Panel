@@ -43,6 +43,28 @@ export function saveSort<T>(data: Panel.ItemIconSortRequest) {
   })
 }
 
+export function saveSortBatch<T>(groups: Panel.ItemIconSortRequest[]) {
+  return post<T>({
+    url: '/panel/itemIcon/saveSortBatch',
+    data: { groups },
+  })
+}
+
+export interface ImportOverwriteGroupPayload {
+  title: string
+  icon?: string
+  groupType?: 'website' | 'webpage' | string
+  sort?: number
+  items: Panel.ItemInfo[]
+}
+
+export function importOverwrite<T>(groups: ImportOverwriteGroupPayload[]) {
+  return post<T>({
+    url: '/panel/itemIcon/importOverwrite',
+    data: { groups },
+  })
+}
+
 export function getSiteFavicon<T>(url: string) {
   return post<T>({
     url: '/panel/itemIcon/getSiteFavicon',

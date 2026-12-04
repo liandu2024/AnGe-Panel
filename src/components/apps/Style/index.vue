@@ -5,7 +5,6 @@ import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfi
 import { getList } from '@/api/system/file'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
-import { set as setUserConfig } from '@/api/panel/userConfig'
 import { PanelPanelConfigStyleEnum } from '@/enums/panel'
 import type { Theme } from '@/store/modules/app/helper'
 import {
@@ -16,6 +15,7 @@ import {
   transparencyToOpacity,
 } from '@/utils/surfaceAppearance'
 import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
+import { toSafeCssUrl } from '@/utils/cmn'
 import { t } from '@/locales'
 
 const authStore = useAuthStore()
@@ -62,8 +62,21 @@ const effectiveWallpaperPreviewSrc = computed(() =>
   resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc),
 )
 
-let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null
+const effectiveWallpaperPreviewCss = computed(() =>
+  toSafeCssUrl(effectiveWallpaperPreviewSrc.value),
+)
+
 let suppressNextWatch = false
+const maxWidthDraft = ref(String(panelState.panelConfig.maxWidth ?? 1200))
+
+watch(
+  () => panelState.panelConfig.maxWidth,
+  (val) => {
+    const nextStr = String(val ?? 1200)
+    if (maxWidthDraft.value !== nextStr)
+      maxWidthDraft.value = nextStr
+  },
+)
 
 const wallpaperCountLabel = computed(() => wallpaperList.value.length)
 
@@ -103,16 +116,40 @@ function handleSelectRadiusPreset(px: number) {
 }
 
 function handleUpdateMaxWidth(v: string) {
-  const n = Number(v)
-  panelState.panelConfig.maxWidth = (Number.isFinite(n) && n > 0) ? n : 1200
+  maxWidthDraft.value = v
+  const trimmed = v.trim()
+  if (trimmed === '')
+    return
+  const n = Number(trimmed)
+  if (Number.isFinite(n) && n > 0)
+    panelState.panelConfig.maxWidth = n
+}
+
+function handleMaxWidthBlur() {
+  const n = Number(maxWidthDraft.value.trim())
+  if (Number.isFinite(n) && n > 0) {
+    panelState.panelConfig.maxWidth = n
+    maxWidthDraft.value = String(n)
+  }
+  else {
+    const cur = panelState.panelConfig.maxWidth
+    const fallback = (cur && cur > 0) ? cur : 1200
+    panelState.panelConfig.maxWidth = fallback
+    maxWidthDraft.value = String(fallback)
+  }
 }
 
 async function loadWallpaperList() {
   wallpaperPickerLoading.value = true
   try {
-    const { code, data } = await getList<Common.ListResponse<File.Info[]>>('wallpaper')
+    const { code, data, msg } = await getList<Common.ListResponse<File.Info[]>>('wallpaper')
     if (code === 0)
       wallpaperList.value = data.list || []
+    else if (msg)
+      ms.error(msg)
+  }
+  catch {
+    ms.error(t('common.networkError'))
   }
   finally {
     wallpaperPickerLoading.value = false
@@ -144,6 +181,10 @@ function handleUploadBackgroundFinish({
     if (res?.code === 0 && res.data?.imageUrl) {
       panelState.panelConfig.backgroundImageSrc = res.data.imageUrl
       panelState.panelConfig.cleanCanvasMode = false
+      // 刷新壁纸库缓存，使新上传壁纸在“从已上传选择”中立即可见
+      wallpaperList.value = []
+      if (wallpaperPickerShow.value)
+        loadWallpaperList()
       ms.success(t('common.success'))
     }
     else {
@@ -157,24 +198,16 @@ function handleUploadBackgroundFinish({
 }
 
 async function uploadCloud(showToast = true) {
-  if (saveDebounceTimer) {
-    clearTimeout(saveDebounceTimer)
-    saveDebounceTimer = null
-  }
-  panelState.recordState()
   saving.value = true
   try {
-    const res = await setUserConfig({ panel: panelState.panelConfig })
-    if (res.code === 0) {
+    const { ok, msg } = await panelState.savePanelConfigToCloud()
+    if (ok) {
       if (showToast)
         ms.success(t('apps.baseSettings.configSaved'))
     }
     else {
-      ms.error(t('apps.baseSettings.configFailed', { message: res.msg }))
+      ms.error(t('apps.baseSettings.configFailed', { message: msg || '' }))
     }
-  }
-  catch {
-    ms.error(t('common.networkError'))
   }
   finally {
     saving.value = false
@@ -206,25 +239,13 @@ watch(
       suppressNextWatch = false
       return
     }
-    panelState.recordState()
-    if (saveDebounceTimer)
-      clearTimeout(saveDebounceTimer)
-    saveDebounceTimer = setTimeout(() => {
-      saveDebounceTimer = null
-      uploadCloud(false)
-    }, 650)
+    panelState.schedulePanelConfigSave(650)
   },
   { deep: true },
 )
 
 onBeforeUnmount(() => {
-  if (saveDebounceTimer) {
-    clearTimeout(saveDebounceTimer)
-    saveDebounceTimer = null
-    // 卸载前落盘最后一次待保存修改
-    panelState.recordState()
-    setUserConfig({ panel: panelState.panelConfig }).catch(() => {})
-  }
+  panelState.flushPendingPanelConfigSave()
 })
 </script>
 
@@ -401,7 +422,7 @@ onBeforeUnmount(() => {
           <NUploadDragger class="!p-0 overflow-hidden">
             <div
               class="sp-wallpaper-preview"
-              :style="{ backgroundImage: `url(${effectiveWallpaperPreviewSrc})` }"
+              :style="{ backgroundImage: effectiveWallpaperPreviewCss }"
             >
               <span class="sp-wallpaper-overlay-text">{{ $t('apps.baseSettings.uploadOrDragText') }}</span>
             </div>
@@ -432,12 +453,12 @@ onBeforeUnmount(() => {
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.maskLight') }}</span>
             <NSlider v-model:value="panelState.panelConfig.backgroundMaskLight" :step="0.05" :max="0.9" class="flex-1" />
-            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskLight ?? 0) * 100) }}%</span>
+            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskLight ?? 0.1) * 100) }}%</span>
           </div>
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.maskDark') }}</span>
             <NSlider v-model:value="panelState.panelConfig.backgroundMaskDark" :step="0.05" :max="0.9" class="flex-1" />
-            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskDark ?? 0.5) * 100) }}%</span>
+            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskDark ?? 0.6) * 100) }}%</span>
           </div>
         </div>
       </div>
@@ -562,10 +583,11 @@ onBeforeUnmount(() => {
         <span class="sp-field-label !mb-0">{{ $t('apps.baseSettings.maxWidth') }}</span>
         <NInputGroup style="width: 184px;">
           <NInput
-            :value="String(panelState.panelConfig.maxWidth ?? 1200)"
+            :value="maxWidthDraft"
             size="small"
             placeholder="1200"
             @update:value="handleUpdateMaxWidth"
+            @blur="handleMaxWidthBlur"
           />
           <NSelect
             v-model:value="panelState.panelConfig.maxWidthUnit"
@@ -645,7 +667,7 @@ onBeforeUnmount(() => {
 
       <NButton size="small" type="primary" :loading="saving" @click="uploadCloud(true)">
         <template #icon>
-          <SvgIcon icon="material-symbols:save" />
+          <SvgIcon icon="lucide:save" />
         </template>
         {{ $t('common.save') }}
       </NButton>
@@ -671,7 +693,7 @@ onBeforeUnmount(() => {
         <NGrid v-else cols="2 500:3 800:4" :x-gap="10" :y-gap="10">
           <NGridItem v-for="it in wallpaperList" :key="it.id ?? it.src">
             <button type="button" class="sp-wall-card" @click="handlePickWallpaper(it.src)">
-              <div class="sp-wall-thumb" :style="{ backgroundImage: `url(${it.src})` }" />
+              <div class="sp-wall-thumb" :style="{ backgroundImage: toSafeCssUrl(it.src) }" />
               <div class="sp-wall-name">
                 {{ it.fileName }}
               </div>

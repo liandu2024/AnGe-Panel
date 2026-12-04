@@ -5,8 +5,9 @@ import { NAlert, NButton, NCheckbox, NCheckboxGroup, NDivider, NSpace, NUpload, 
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import type { IconGroup, ImportJsonResult } from '@/utils/jsonImportExport'
 import { ConfigVersionLowError, FormatError, exportJson, importJsonString } from '@/utils/jsonImportExport'
-import { edit as addGroup, deletes as deleteGroups, getList as getGroupList } from '@/api/panel/itemIconGroup'
-import { addMultiple as addMultipleIcons, deletes as deleteIcons, getListByGroupId } from '@/api/panel/itemIcon'
+import { edit as addGroup, getList as getGroupList } from '@/api/panel/itemIconGroup'
+import type { ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
+import { addMultiple as addMultipleIcons, getListByGroupId, importOverwrite } from '@/api/panel/itemIcon'
 import { usePanelState } from '@/store'
 import { t } from '@/locales'
 
@@ -43,69 +44,47 @@ function handleOverwriteUpload(options: { file: UploadFileInfo; fileList: Array<
   handleFileChangeWithMode(options, 'overwrite')
 }
 
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
+
 async function importIcons(): Promise<string | null> {
   const groups = importObj.value?.geticons()
   const batchSize = 50
-  let tempGroupId: number | null = null
 
   if (!groups)
     return null
 
+  // 覆盖模式：通过后端单事务原子接口校验并替换全部数据，失败时整批回滚不丢失用户原有数据
   if (importMode.value === 'overwrite') {
     try {
-      const tempRes = await addGroup<Panel.ItemIconGroup>({
-        title: '__IMPORT_TEMP__',
-        sort: 999999,
-        groupType: 'website',
-      })
-      if (tempRes.code === 0 && tempRes.data?.id)
-        tempGroupId = tempRes.data.id as number
+      const payload: ImportOverwriteGroupPayload[] = groups.map((element, gIdx) => ({
+        title: element.title || '',
+        sort: typeof element.sort === 'number' ? element.sort : gIdx + 1,
+        groupType: element.groupType || 'website',
+        items: Array.isArray(element.children)
+          ? element.children.map((iconElement, iIdx) => ({
+            title: iconElement.title,
+            sort: typeof iconElement.sort === 'number' ? iconElement.sort : iIdx + 1,
+            icon: iconElement.icon,
+            url: iconElement.url,
+            urlTitle: iconElement.urlTitle || '',
+            lanUrl: iconElement.lanUrl || '',
+            extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : undefined,
+            description: iconElement.description || '',
+            note: iconElement.note || '',
+            openMethod: iconElement.openMethod || 2,
+            pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
+          }))
+          : [],
+      }))
+      const res = await importOverwrite(payload)
+      if (res.code !== 0)
+        return res.msg || t('common.failed')
+      return null
     }
-    catch {
-      // ignore temp group error
-    }
-
-    async function deleteAllGroupsOnce() {
-      const [{ code: code1, data: data1 }, { code: code2, data: data2 }] = await Promise.all([
-        getGroupList<Common.ListResponse<ItemGroup[]>>('website'),
-        getGroupList<Common.ListResponse<ItemGroup[]>>('webpage'),
-      ])
-
-      const allExistingGroups: ItemGroup[] = []
-      if (code1 === 0 && data1?.list)
-        allExistingGroups.push(...data1.list)
-      if (code2 === 0 && data2?.list)
-        allExistingGroups.push(...data2.list)
-
-      const groupIds = allExistingGroups
-        .filter(g => (g.title || '') !== '__IMPORT_TEMP__')
-        .map(g => Number(g.id))
-        .filter(id => Number.isFinite(id) && id > 0)
-
-      if (groupIds.length === 0)
-        return 0
-
-      for (const gid of groupIds) {
-        const iconRes = await getListByGroupId<Common.ListResponse<Panel.ItemInfo[]>>(gid)
-        if (iconRes.code === 0 && iconRes.data?.list) {
-          const iconIds = iconRes.data.list
-            .map(i => Number(i.id))
-            .filter(id => Number.isFinite(id) && id > 0)
-          if (iconIds.length > 0)
-            await deleteIcons(iconIds)
-        }
-      }
-
-      for (const gid of groupIds)
-        await deleteGroups([gid])
-
-      return groupIds.length
-    }
-
-    for (let round = 1; round <= 3; round++) {
-      const deletedCount = await deleteAllGroupsOnce()
-      if (deletedCount === 0)
-        break
+    catch (error) {
+      if (error instanceof Error)
+        return `${t('common.failed')}: ${error.message}`
+      return t('common.unknownError')
     }
   }
 
@@ -131,6 +110,7 @@ async function importIcons(): Promise<string | null> {
             sort: iconElement.sort,
             icon: iconElement.icon,
             url: iconElement.url,
+            urlTitle: iconElement.urlTitle || '',
             lanUrl: iconElement.lanUrl,
             extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : undefined,
             description: iconElement.description,
@@ -150,9 +130,6 @@ async function importIcons(): Promise<string | null> {
       }
     }
 
-    if (importMode.value === 'overwrite' && tempGroupId)
-      await deleteGroups([tempGroupId])
-
     return null
   }
   catch (error) {
@@ -163,54 +140,59 @@ async function importIcons(): Promise<string | null> {
 }
 
 async function exportIcons(): Promise<IconGroup[]> {
-  const iconGroups: IconGroup[] = []
-  const [{ code: code1, data: data1 }, { code: code2, data: data2 }] = await Promise.all([
+  const [resWebsite, resWebpage] = await Promise.all([
     getGroupList<Common.ListResponse<ItemGroup[]>>('website'),
     getGroupList<Common.ListResponse<ItemGroup[]>>('webpage'),
   ])
+  if (resWebsite.code !== 0)
+    throw new Error(resWebsite.msg || t('common.failed'))
+  if (resWebpage.code !== 0)
+    throw new Error(resWebpage.msg || t('common.failed'))
 
   const allGroups: Array<ItemGroup & { groupType: 'website' | 'webpage' }> = []
-  if (code1 === 0 && data1?.list)
-    allGroups.push(...data1.list.map(g => ({ ...g, groupType: 'website' as const })))
-  if (code2 === 0 && data2?.list)
-    allGroups.push(...data2.list.map(g => ({ ...g, groupType: 'webpage' as const })))
+  if (resWebsite.data?.list)
+    allGroups.push(...resWebsite.data.list.map(g => ({ ...g, groupType: 'website' as const })))
+  if (resWebpage.data?.list)
+    allGroups.push(...resWebpage.data.list.map(g => ({ ...g, groupType: 'webpage' as const })))
 
   if (allGroups.length === 0)
     return []
 
-  await Promise.all(allGroups.map(async (element) => {
-    const group: IconGroup = {
+  return Promise.all(allGroups.map(async (element): Promise<IconGroup> => {
+    const res = await getListByGroupId<Common.ListResponse<Panel.ItemInfo[]>>(element.id)
+    if (res.code !== 0)
+      throw new Error(res.msg || t('common.failed'))
+
+    const children = (res.data?.list || []).map(iconElement => ({
+      icon: iconElement.icon,
+      sort: iconElement.sort || 99999,
+      title: iconElement.title,
+      url: iconElement.url,
+      urlTitle: iconElement.urlTitle || '',
+      lanUrl: iconElement.lanUrl || '',
+      extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : [],
+      description: iconElement.description || '',
+      note: iconElement.note || '',
+      openMethod: iconElement.openMethod || 1,
+      pinned: !!iconElement.pinned,
+    }))
+
+    return {
       title: element.title as string,
       sort: (element.sort || 0) as number,
       groupType: element.groupType,
-      children: [],
+      children,
     }
-    const res = await getListByGroupId<Common.ListResponse<Panel.ItemInfo[]>>(element.id)
-    if (res.code === 0 && res.data?.list) {
-      for (const iconElement of res.data.list) {
-        group.children.push({
-          icon: iconElement.icon,
-          sort: iconElement.sort || 99999,
-          title: iconElement.title,
-          url: iconElement.url,
-          lanUrl: iconElement.lanUrl || '',
-          extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : [],
-          description: iconElement.description || '',
-          note: iconElement.note || '',
-          openMethod: iconElement.openMethod || 1,
-          pinned: !!iconElement.pinned,
-        })
-      }
-    }
-    iconGroups.push(group)
   }))
-
-  return iconGroups
 }
 
 function handleFileChange(options: { file: UploadFileInfo; fileList: Array<UploadFileInfo> }) {
   if (!options.file.file)
     return
+  if (options.file.file.size > MAX_IMPORT_FILE_BYTES) {
+    ms.error(t('apps.exportImport.errorConfigFileFormat'))
+    return
+  }
   uploadLoading.value = true
   const reader = new FileReader()
   reader.onload = () => {
@@ -368,18 +350,6 @@ async function handleStartImport() {
         </template>
         {{ $t('apps.exportImport.export') }}
       </NButton>
-    </div>
-
-    <div class="text-center pt-1">
-      <a
-        href="https://hslr-s.github.io/sun-panel-tool-page/#/"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="text-xs underline"
-        style="color: var(--sp-accent);"
-      >
-        {{ $t('apps.exportImport.transmuteStandard') }}
-      </a>
     </div>
 
     <RoundCardModal v-model:show="importRoundModalShow" style="max-width: 420px; width: 92vw;" :title="$t('apps.exportImport.import')">

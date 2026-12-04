@@ -5,8 +5,8 @@ import { DEFAULT_CONTROL_BG_OPACITY, clampControlBgOpacity } from '@/utils/surfa
 
 const LOCAL_NAME = 'panelStorage'
 export const DEFAULT_LOGO_TEXT = 'AnGe-Panel'
-export const DEFAULT_BG_MASK_LIGHT = 0
-export const DEFAULT_BG_MASK_DARK = 0.5
+export const DEFAULT_BG_MASK_LIGHT = 0.1
+export const DEFAULT_BG_MASK_DARK = 0.6
 
 export function clampWallpaperMask(raw: unknown, fallback: number): number {
   const n = Number(raw)

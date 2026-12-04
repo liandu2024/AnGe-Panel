@@ -65,7 +65,11 @@
 				border-radius: 999px;
 				border: 2px solid #E4E4E7;
 				border-top-color: #0F766E;
-				animation: sp-spin 0.75s linear infinite;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				.loading-ring {
+					animation: sp-spin 0.75s linear infinite;
+				}
 			}
 			@keyframes sp-spin {
 				to { transform: rotate(360deg); }

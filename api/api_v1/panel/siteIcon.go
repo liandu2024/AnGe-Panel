@@ -3,6 +3,7 @@ package panel
 import (
 	"container/list"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -37,12 +38,23 @@ const (
 )
 
 var (
-	siteIconIDRe   = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	siteIconIDRe   = regexp.MustCompile(`^[0-9a-f]{16,32}$`)
 	siteIconHostRe = regexp.MustCompile(`[^a-z0-9.-]+`)
 )
 
+func generateSitePreviewID() string {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err == nil {
+		return hex.EncodeToString(b)
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))
+	return hex.EncodeToString(sum[:12])
+}
+
 type siteIconCacheItem struct {
 	key         string
+	contentID   string
+	ownerUserID uint
 	data        []byte
 	ext         string
 	contentType string
@@ -114,19 +126,15 @@ type SiteIcon struct {
 	cache      *siteIconMemoryCache
 	HTTPClient *http.Client
 
-	dlMu     sync.Mutex
-	dlLocks  map[string]*sync.Mutex
-	rateMu   sync.Mutex
-	rateHits map[string]igoutuRateWindow
+	dlLockPool keyedLockPool[string]
+	rateMu     sync.Mutex
+	rateHits   map[string]igoutuRateWindow
 }
 
 func (a *SiteIcon) initOnce() {
 	a.once.Do(func() {
 		if a.cache == nil {
 			a.cache = newSiteIconMemoryCache()
-		}
-		if a.dlLocks == nil {
-			a.dlLocks = make(map[string]*sync.Mutex)
 		}
 		if a.rateHits == nil {
 			a.rateHits = make(map[string]igoutuRateWindow)
@@ -146,13 +154,7 @@ func (a *SiteIcon) allowPreviewHit(ip string, now time.Time) bool {
 	a.initOnce()
 	a.rateMu.Lock()
 	defer a.rateMu.Unlock()
-	if len(a.rateHits) > 2048 {
-		for k, v := range a.rateHits {
-			if now.After(v.resetAt) {
-				delete(a.rateHits, k)
-			}
-		}
-	}
+	pruneRateWindowMap(a.rateHits, now, 2048)
 	rec, ok := a.rateHits[ip]
 	if !ok || now.After(rec.resetAt) {
 		a.rateHits[ip] = igoutuRateWindow{count: 1, resetAt: now.Add(igoutuPreviewRateWindow)}
@@ -168,18 +170,7 @@ func (a *SiteIcon) allowPreviewHit(ip string, now time.Time) bool {
 
 func (a *SiteIcon) lockDownloadKey(key string) func() {
 	a.initOnce()
-	a.dlMu.Lock()
-	mu, ok := a.dlLocks[key]
-	if !ok {
-		if len(a.dlLocks) > 1024 {
-			a.dlLocks = make(map[string]*sync.Mutex)
-		}
-		mu = &sync.Mutex{}
-		a.dlLocks[key] = mu
-	}
-	a.dlMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
+	return a.dlLockPool.Lock(key)
 }
 
 func normalizeSiteInputURL(raw string) string {
@@ -378,11 +369,14 @@ func (a *SiteIcon) Candidates(c *gin.Context) {
 		seenBody[r.bodyHash] = struct{}{}
 
 		idSum := sha256.Sum256([]byte(hostSlug + "|" + r.bodyHash))
-		id := hex.EncodeToString(idSum[:])[:16]
+		contentID := hex.EncodeToString(idSum[:])[:16]
+		previewID := generateSitePreviewID()
 		ct := siteIconContentType(r.ext)
 
 		a.cache.set(&siteIconCacheItem{
-			key:         id,
+			key:         previewID,
+			contentID:   contentID,
+			ownerUserID: userInfo.ID,
 			data:        r.data,
 			ext:         r.ext,
 			contentType: ct,
@@ -391,7 +385,7 @@ func (a *SiteIcon) Candidates(c *gin.Context) {
 			source:      r.candidate.Source,
 		}, now)
 
-		relPath := siteIconLocalRelPath(userInfo.ID, hostSlug, id, r.ext)
+		relPath := siteIconLocalRelPath(userInfo.ID, hostSlug, contentID, r.ext)
 		localSrc := ""
 		downloaded := false
 		if u, ok := existingByPath[relPath]; ok {
@@ -400,13 +394,13 @@ func (a *SiteIcon) Candidates(c *gin.Context) {
 		}
 
 		items = append(items, gin.H{
-			"id":         id,
+			"id":         previewID,
 			"host":       host,
 			"label":      r.candidate.Label,
 			"source":     r.candidate.Source,
 			"ext":        strings.TrimPrefix(r.ext, "."),
 			"sizeBytes":  len(r.data),
-			"previewUrl": fmt.Sprintf("/api/panel/icon/site/preview/%s", url.PathEscape(id)),
+			"previewUrl": fmt.Sprintf("/api/panel/icon/site/preview/%s", url.PathEscape(previewID)),
 			"downloaded": downloaded,
 			"localSrc":   localSrc,
 		})
@@ -440,7 +434,7 @@ func (a *SiteIcon) Preview(c *gin.Context) {
 	c.Header("Cache-Control", "private, max-age=1200")
 	c.Header("X-Content-Type-Options", "nosniff")
 	if strings.EqualFold(entry.ext, ".svg") {
-		c.Header("Content-Security-Policy", "sandbox")
+		c.Header("Content-Security-Policy", previewSVGSandboxCSP)
 	}
 	c.Data(http.StatusOK, entry.contentType, entry.data)
 }
@@ -468,13 +462,17 @@ func (a *SiteIcon) Download(c *gin.Context) {
 	defer unlock()
 
 	entry, ok := a.cache.get(id, time.Now())
-	if !ok {
+	if !ok || (entry.ownerUserID != 0 && entry.ownerUserID != userInfo.ID) {
 		apiReturn.Error(c, "图标预览缓存已过期，请重新点击获取后再选择")
 		return
 	}
 
 	hostSlug := sanitizeSiteHostSlug(entry.host)
-	relPath := siteIconLocalRelPath(userInfo.ID, hostSlug, id, entry.ext)
+	fileHash := entry.contentID
+	if fileHash == "" {
+		fileHash = id
+	}
+	relPath := siteIconLocalRelPath(userInfo.ID, hostSlug, fileHash, entry.ext)
 
 	if global.Db != nil {
 		var existing models.File

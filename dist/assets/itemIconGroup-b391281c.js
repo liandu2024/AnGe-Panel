@@ -1,1 +1,0 @@
-import{p as e}from"./index-3b849e8f.js";function r(t){return e({url:"/panel/itemIconGroup/edit",data:t})}function a(t){return e({url:"/panel/itemIconGroup/getList",data:t?{groupType:t}:{}})}function o(t){return e({url:"/panel/itemIconGroup/deletes",data:{ids:t}})}function u(t){return e({url:"/panel/itemIconGroup/saveSort",data:{sortItems:t}})}export{o as d,r as e,a as g,u as s};

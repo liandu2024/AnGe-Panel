@@ -35,14 +35,39 @@ const (
 	maxUploadBatchReqBytes  = 32 * 1024 * 1024
 )
 
-var allowedImageExts = []string{
-	".png",
-	".jpg",
-	".gif",
-	".jpeg",
-	".webp",
-	".svg",
-	".ico",
+var allowedImageExtSet = map[string]struct{}{
+	".png":  {},
+	".jpg":  {},
+	".gif":  {},
+	".jpeg": {},
+	".webp": {},
+	".svg":  {},
+	".ico":  {},
+}
+
+func isAllowedImageExt(ext string) bool {
+	_, ok := allowedImageExtSet[ext]
+	return ok
+}
+
+// normalizeLocalAssetURL 将站内本地上传路径规范化（忽略外链/data:/内置 /assets/，剥离 ?# 参数）
+func normalizeLocalAssetURL(raw string) string {
+	src := strings.TrimSpace(raw)
+	if src == "" {
+		return ""
+	}
+	lower := strings.ToLower(src)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "data:") {
+		return ""
+	}
+	if idx := strings.IndexAny(src, "?#"); idx >= 0 {
+		src = src[:idx]
+	}
+	key := publicURLFromStoredPath(src)
+	if key == "" || strings.HasPrefix(key, "/assets/") {
+		return ""
+	}
+	return key
 }
 
 type FileApi struct{}
@@ -178,14 +203,14 @@ func validateUploadedImageHeader(fh *multipart.FileHeader, ext string) error {
 }
 
 // buildIconUsageMap 扫描当前用户的 ItemIcon，返回本地图标公开路径 -> 被引用站点标题列表
-func buildIconUsageMap(db *gorm.DB, userID uint) map[string][]string {
+func buildIconUsageMap(db *gorm.DB, userID uint) (map[string][]string, error) {
 	usage := make(map[string][]string)
 	if db == nil {
-		return usage
+		return usage, errors.New("database unavailable")
 	}
 	var items []models.ItemIcon
-	if err := db.Select("title, icon_json").Where("user_id = ?", userID).Find(&items).Error; err != nil {
-		return usage
+	if err := db.Select("id, title, icon_json").Where("user_id = ?", userID).Find(&items).Error; err != nil {
+		return nil, err
 	}
 	for _, it := range items {
 		if strings.TrimSpace(it.IconJson) == "" {
@@ -193,23 +218,77 @@ func buildIconUsageMap(db *gorm.DB, userID uint) map[string][]string {
 		}
 		var info datatype.ItemIconIconInfo
 		if err := json.Unmarshal([]byte(it.IconJson), &info); err != nil {
+			if global.Logger != nil {
+				global.Logger.Warnf("buildIconUsageMap invalid icon_json on item %d: %v", it.ID, err)
+			}
+			return nil, fmt.Errorf("item %d icon config decode failed: %w", it.ID, err)
+		}
+		key := normalizeLocalAssetURL(info.Src)
+		if key == "" {
 			continue
 		}
-		src := strings.TrimSpace(info.Src)
-		if src == "" {
-			continue
-		}
-		if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-			continue
-		}
-		key := publicURLFromStoredPath(src)
 		title := strings.TrimSpace(it.Title)
 		if title == "" {
 			title = "未命名站点"
 		}
 		usage[key] = append(usage[key], title)
 	}
-	return usage
+	return usage, nil
+}
+
+// buildPanelConfigUsageMap 扫描当前用户的面板配置（桌面壁纸与自定义 Logo），返回本地素材公开路径 -> 引用标签列表
+func buildPanelConfigUsageMap(db *gorm.DB, userID uint) (map[string][]string, error) {
+	usage := make(map[string][]string)
+	if db == nil {
+		return usage, errors.New("database unavailable")
+	}
+	var cfg models.UserConfig
+	if err := db.Select("panel_json").Where("user_id = ?", userID).First(&cfg).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return usage, nil
+		}
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(cfg.PanelJson)
+	if trimmed == "" || trimmed == "null" {
+		return usage, nil
+	}
+	var panelMap map[string]interface{}
+	if err := json.Unmarshal([]byte(trimmed), &panelMap); err != nil {
+		if global.Logger != nil {
+			global.Logger.Warnf("buildPanelConfigUsageMap invalid panel_json for user %d: %v", userID, err)
+		}
+		return nil, fmt.Errorf("panel config decode failed: %w", err)
+	}
+	addLocalRef := func(rawVal interface{}, label string) {
+		rawStr, ok := rawVal.(string)
+		if !ok {
+			return
+		}
+		if key := normalizeLocalAssetURL(rawStr); key != "" {
+			usage[key] = append(usage[key], label)
+		}
+	}
+
+	addLocalRef(panelMap["backgroundImageSrc"], "桌面背景")
+	addLocalRef(panelMap["logoImageSrc"], "顶部 Logo")
+	return usage, nil
+}
+
+// buildFileUsageMap 合并图标与面板配置（桌面背景等）对本地上传文件的引用关系
+func buildFileUsageMap(db *gorm.DB, userID uint) (map[string][]string, error) {
+	merged, err := buildIconUsageMap(db, userID)
+	if err != nil {
+		return nil, err
+	}
+	panelUsage, err := buildPanelConfigUsageMap(db, userID)
+	if err != nil {
+		return nil, err
+	}
+	for k, refs := range panelUsage {
+		merged[k] = append(merged[k], refs...)
+	}
+	return merged, nil
 }
 
 func (a *FileApi) UploadImg(c *gin.Context) {
@@ -227,7 +306,7 @@ func (a *FileApi) UploadImg(c *gin.Context) {
 		return
 	}
 	fileExt := strings.ToLower(path.Ext(f.Filename))
-	if !cmn.InArray(allowedImageExts, fileExt) {
+	if !isAllowedImageExt(fileExt) {
 		apiReturn.ErrorByCode(c, 1301)
 		return
 	}
@@ -286,7 +365,7 @@ func (a *FileApi) UploadFiles(c *gin.Context) {
 	succMap := map[string]string{}
 	for _, f := range files {
 		fileExt := strings.ToLower(path.Ext(f.Filename))
-		if !cmn.InArray(allowedImageExts, fileExt) || f.Size <= 0 || f.Size > maxUploadImageBytes {
+		if !isAllowedImageExt(fileExt) || f.Size <= 0 || f.Size > maxUploadImageBytes {
 			errFiles = append(errFiles, f.Filename)
 			continue
 		}
@@ -326,7 +405,10 @@ type getListReq struct {
 
 func (a *FileApi) GetList(c *gin.Context) {
 	req := getListReq{}
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
 
 	list := []models.File{}
 	userInfo, _ := base.GetCurrentUserInfo(c)
@@ -344,7 +426,11 @@ func (a *FileApi) GetList(c *gin.Context) {
 		return
 	}
 
-	usageMap := buildIconUsageMap(global.Db, userInfo.ID)
+	usageMap, usageErr := buildFileUsageMap(global.Db, userInfo.ID)
+	if usageErr != nil {
+		apiReturn.ErrorDatabase(c, usageErr.Error())
+		return
+	}
 
 	data := make([]map[string]interface{}, 0, len(list))
 	for _, v := range list {
@@ -395,11 +481,18 @@ func (a *FileApi) Deletes(c *gin.Context) {
 			return err
 		}
 
-		// 在事务内校验所有文件（含 file_type 为空的历史图标）是否被任何 ItemIcon 引用
-		usageMap := buildIconUsageMap(tx, userInfo.ID)
+		// 在事务内校验所有文件（含图标与壁纸）是否被导航卡片或桌面背景配置引用；任何扫描错误均中止删除防误删
+		iconUsage, err := buildIconUsageMap(tx, userInfo.ID)
+		if err != nil {
+			return err
+		}
+		panelUsage, err := buildPanelConfigUsageMap(tx, userInfo.ID)
+		if err != nil {
+			return err
+		}
 		for _, f := range filesToRemove {
 			pub := publicURLFromStoredPath(f.Src)
-			if refs := usageMap[pub]; len(refs) > 0 {
+			if refs := iconUsage[pub]; len(refs) > 0 {
 				shown := refs
 				suffix := ""
 				if len(refs) > 3 {
@@ -408,6 +501,11 @@ func (a *FileApi) Deletes(c *gin.Context) {
 				}
 				return &fileInUseError{
 					message: fmt.Sprintf("该图标正在使用中（%s%s），请先更换对应图标后再删除", strings.Join(shown, "、"), suffix),
+				}
+			}
+			if refs := panelUsage[pub]; len(refs) > 0 {
+				return &fileInUseError{
+					message: fmt.Sprintf("该壁纸正在使用中（%s），请先更换后再删除", strings.Join(refs, "、")),
 				}
 			}
 		}
@@ -427,8 +525,16 @@ func (a *FileApi) Deletes(c *gin.Context) {
 
 	configUpload := getUploadBaseDir()
 	for _, v := range filesToRemove {
-		if isPathWithinBaseDir(configUpload, v.Src) {
-			_ = os.Remove(v.Src)
+		if !isPathWithinBaseDir(configUpload, v.Src) {
+			if global.Logger != nil {
+				global.Logger.Warnf("FileApi.Deletes skipped out-of-scope disk path: %s", v.Src)
+			}
+			continue
+		}
+		if err := os.Remove(v.Src); err != nil && !os.IsNotExist(err) {
+			if global.Logger != nil {
+				global.Logger.Warnf("FileApi.Deletes failed to remove disk file %s: %v", v.Src, err)
+			}
 		}
 	}
 

@@ -12,6 +12,7 @@ type ItemIcon struct {
 	Icon            datatype.ItemIconIconInfo `gorm:"-" json:"icon"`
 	Title           string                    `gorm:"type:varchar(200)" json:"title"`
 	Url             string                    `gorm:"type:varchar(1000)" json:"url"`
+	UrlTitle        string                    `gorm:"type:varchar(100)" json:"urlTitle"`
 	LanUrl          string                    `gorm:"type:varchar(1000)" json:"lanUrl"`
 	ExtraLinksJson  string                    `gorm:"type:text" json:"-"`
 	ExtraLinks      []datatype.ItemExtraLink  `gorm:"-" json:"extraLinks"`

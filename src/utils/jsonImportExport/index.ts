@@ -33,6 +33,7 @@ export interface Icon {
   sort: number
   icon: Panel.ItemIcon | null
   url: string
+  urlTitle?: string
   lanUrl: string
   extraLinks?: Panel.ItemExtraLink[]
   description: string
@@ -105,7 +106,12 @@ export interface ImportJsonResult {
   geticons: () => IconGroup[]
 }
 
+const MAX_IMPORT_JSON_BYTES = 5 * 1024 * 1024 // 最大 5MB 配置文件
+
 export function importJsonString(jsonString: string): ImportJsonResult | null {
+  if (!jsonString || jsonString.length > MAX_IMPORT_JSON_BYTES)
+    throw new FormatError('file size exceeds limit')
+
   let data: any
   try {
     data = JSON.parse(jsonString)
@@ -115,12 +121,12 @@ export function importJsonString(jsonString: string): ImportJsonResult | null {
   }
 
   const jsonStruct = transformJson(data)
-  const md5 = generateMD5(jsonString)
-
   if (!jsonStruct)
     throw new FormatError('file format error')
 
-  if (data.version < ALLOW_LOW_VERSION)
+  const md5 = generateMD5(jsonString)
+
+  if (jsonStruct.version < ALLOW_LOW_VERSION)
     throw new ConfigVersionLowError('')
 
   return {
@@ -130,15 +136,31 @@ export function importJsonString(jsonString: string): ImportJsonResult | null {
     isPassCheckConfigVersionBest: () => jsonStruct.version === VERSION,
     jsonStruct,
     hasProperty: (key: string): boolean => key in jsonStruct,
-    geticons: (): IconGroup[] => jsonStruct.icons || [],
+    geticons: (): IconGroup[] => (Array.isArray(jsonStruct.icons) ? jsonStruct.icons : []),
   }
 }
 
 function transformJson(jsonData: any): JsonStructure | null {
+  if (!jsonData || typeof jsonData !== 'object' || Array.isArray(jsonData))
+    return null
   const requiredKeys: Array<keyof JsonStructure> = ['version', 'appName', 'exportTime', 'appVersion', 'md5']
   for (const key of requiredKeys) {
     if (!(key in jsonData))
       return null
+  }
+  if (typeof jsonData.version !== 'number' || !Number.isFinite(jsonData.version))
+    return null
+  if (typeof jsonData.appName !== 'string' || typeof jsonData.md5 !== 'string')
+    return null
+  if (jsonData.icons !== undefined) {
+    if (!Array.isArray(jsonData.icons))
+      return null
+    for (const grp of jsonData.icons) {
+      if (!grp || typeof grp !== 'object' || Array.isArray(grp))
+        return null
+      if (grp.children !== undefined && !Array.isArray(grp.children))
+        return null
+    }
   }
   return jsonData as JsonStructure
 }

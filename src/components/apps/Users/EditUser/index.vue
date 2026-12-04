@@ -120,11 +120,21 @@ function handleValidateButtonClick(e: MouseEvent) {
   >
     <NForm ref="formRef" :model="model" :rules="rules">
       <NFormItem path="username" :label="$t('common.username')">
-        <NInput v-model:value="model.username" type="text" :placeholder="$t('common.inputPlaceholder')" />
+        <NInput
+          v-model:value="model.username"
+          type="text"
+          :input-props="{ autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
+          :placeholder="$t('common.inputPlaceholder')"
+        />
       </NFormItem>
 
       <NFormItem path="name" :label="$t('common.nikeName')">
-        <NInput v-model:value="model.name" type="text" :placeholder="$t('common.inputPlaceholder')" />
+        <NInput
+          v-model:value="model.name"
+          type="text"
+          :input-props="{ autocomplete: 'off', enterkeyhint: 'next' }"
+          :placeholder="$t('common.inputPlaceholder')"
+        />
       </NFormItem>
 
       <NFormItem path="role" :label="$t('adminSettingUsers.role')">
@@ -136,6 +146,7 @@ function handleValidateButtonClick(e: MouseEvent) {
           v-model:value="model.password"
           type="password"
           show-password-on="click"
+          :input-props="{ autocomplete: 'new-password', enterkeyhint: 'done' }"
           :placeholder="userInfo?.id ? $t('adminSettingUsers.EditpasswordPlaceholder') : $t('adminSettingUsers.passwordPlaceholder')"
         />
       </NFormItem>

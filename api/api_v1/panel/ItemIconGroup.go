@@ -8,7 +8,6 @@ import (
 	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
 	"sun-panel/models"
-	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -22,24 +21,10 @@ type getListRequest struct {
 	GroupType string `json:"groupType"`
 }
 
-var (
-	groupInitMu    sync.Mutex
-	groupInitLocks = make(map[uint]*sync.Mutex)
-)
+var groupInitLockPool keyedLockPool[uint]
 
 func lockGroupInit(userID uint) func() {
-	groupInitMu.Lock()
-	mu, ok := groupInitLocks[userID]
-	if !ok {
-		if len(groupInitLocks) > 1024 {
-			groupInitLocks = make(map[uint]*sync.Mutex)
-		}
-		mu = &sync.Mutex{}
-		groupInitLocks[userID] = mu
-	}
-	groupInitMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
+	return groupInitLockPool.Lock(userID)
 }
 
 func normalizeGroupType(groupType string) string {
@@ -324,6 +309,11 @@ func (a *ItemIconGroup) SaveSort(c *gin.Context) {
 
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+
+	if len(req.SortItems) > 500 {
+		apiReturn.ErrorParamFomat(c, "Too many sort items (max 500)")
 		return
 	}
 

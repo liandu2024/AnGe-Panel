@@ -3,6 +3,7 @@ package panel
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -44,7 +45,7 @@ func setupPanelTestEnv(t *testing.T) (*gorm.DB, string) {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.ItemIconGroup{}, &models.ItemIcon{}, &models.File{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.UserConfig{}, &models.ItemIconGroup{}, &models.ItemIcon{}, &models.File{}); err != nil {
 		t.Fatalf("automigrate failed: %v", err)
 	}
 
@@ -614,7 +615,7 @@ func TestIconifySearchPreviewDownload(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		wp := httptest.NewRecorder()
 		r.ServeHTTP(wp, httptest.NewRequest(http.MethodGet, "/preview/simple-icons/claude", nil))
-		if wp.Code != http.StatusOK || wp.Header().Get("Content-Security-Policy") != "sandbox" {
+		if wp.Code != http.StatusOK || wp.Header().Get("Content-Security-Policy") != previewSVGSandboxCSP {
 			t.Fatalf("iconify preview #%d failed: status=%d csp=%q", i, wp.Code, wp.Header().Get("Content-Security-Policy"))
 		}
 	}
@@ -778,10 +779,10 @@ func TestSiteIconCandidatesPreviewDownload(t *testing.T) {
 		t.Fatalf("expected svg ranked before png, got %+v", cResp.Data.Items)
 	}
 
-	// 2. 预览 SVG 必须携带 CSP sandbox；非法 ID 返回 400
+	// 2. 预览 SVG 必须携带严格 CSP sandbox；非法 ID 返回 400
 	wp := httptest.NewRecorder()
 	r.ServeHTTP(wp, httptest.NewRequest(http.MethodGet, "/preview/"+cResp.Data.Items[0].ID, nil))
-	if wp.Code != http.StatusOK || wp.Header().Get("Content-Security-Policy") != "sandbox" {
+	if wp.Code != http.StatusOK || wp.Header().Get("Content-Security-Policy") != previewSVGSandboxCSP {
 		t.Fatalf("svg preview failed: status=%d csp=%q", wp.Code, wp.Header().Get("Content-Security-Policy"))
 	}
 	wBad := httptest.NewRecorder()
@@ -878,8 +879,9 @@ func TestItemIconSaveLargeLegacyAndCleanUnusedFields(t *testing.T) {
 		t.Fatalf("expected image icon save ok with empty text, code=%d msg=%q textLen=%d", code, msg, len(saved.Icon.Text))
 	}
 
-	// 2. 历史 3KB data:image/svg+xml;base64 图标在不更换图标的情况下编辑保存应成功
-	legacyDataURI := "data:image/svg+xml;base64," + strings.Repeat("A", 3000)
+	// 2. 历史 3KB 安全 data:image/svg+xml;base64 图标在不更换图标的情况下编辑保存应成功
+	safeLegacySVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/><!-- ` + strings.Repeat("a", 2400) + ` --></svg>`
+	legacyDataURI := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(safeLegacySVG))
 	code, savedLegacy, msg := postEdit(map[string]any{
 		"title":           "LegacyDataURI",
 		"url":             "https://legacy.example.com",
@@ -894,6 +896,22 @@ func TestItemIconSaveLargeLegacyAndCleanUnusedFields(t *testing.T) {
 	})
 	if code != 0 || savedLegacy.Icon.Src != legacyDataURI {
 		t.Fatalf("expected 3KB legacy data URI save ok, code=%d msg=%q", code, msg)
+	}
+
+	// 2b. 含脚本的恶意 data:image/svg+xml;base64 图标必须被拦截
+	evilSVGDataURI := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	code, _, msg = postEdit(map[string]any{
+		"title":           "EvilSVG",
+		"url":             "https://evilsvg.example.com",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+		"icon": map[string]any{
+			"itemType": 2,
+			"src":      evilSVGDataURI,
+		},
+	})
+	if code == 0 {
+		t.Fatalf("expected malicious svg data URI rejected, got ok")
 	}
 
 	// 3. 切换为文字图标时自动清理旧残留的 3KB src
@@ -1475,5 +1493,326 @@ func TestItemIconMultilineNoteSaveClearAndTruncate(t *testing.T) {
 	db.First(&check, resp1.Data.ID)
 	if len([]rune(check.Note)) != maxItemNoteRunes {
 		t.Fatalf("expected note truncated to %d runes, got %d", maxItemNoteRunes, len([]rune(check.Note)))
+	}
+}
+
+func TestItemIconUrlTitlePersistence(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+	u := models.User{Username: "u_urltitle", Name: "UUrlTitle", Status: 1, Role: 2}
+	db.Create(&u)
+	g := models.ItemIconGroup{UserId: u.ID, Title: "G1", GroupType: "website", Sort: 1}
+	db.Create(&g)
+
+	api := ItemIcon{}
+	r := newTestRouterWithUser(u)
+	r.POST("/edit", api.Edit)
+	r.POST("/getListWithGroups", api.GetListWithGroups)
+
+	// 1. 创建时保存自定义主链接简短说明
+	createBody, _ := json.Marshal(map[string]any{
+		"title":           "Canva",
+		"url":             "https://www.canva.com",
+		"urlTitle":        "  官网主站  ",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+	})
+	w1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(createBody))
+	req1.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w1, req1)
+	var resp1 struct {
+		Code int             `json:"code"`
+		Data models.ItemIcon `json:"data"`
+	}
+	if err := json.Unmarshal(w1.Body.Bytes(), &resp1); err != nil || resp1.Code != 0 {
+		t.Fatalf("create with urlTitle failed: %s", w1.Body.String())
+	}
+	if resp1.Data.UrlTitle != "官网主站" {
+		t.Fatalf("expected trimmed urlTitle %q, got %q", "官网主站", resp1.Data.UrlTitle)
+	}
+
+	// 2. 聚合查询应返回 urlTitle
+	wAgg := httptest.NewRecorder()
+	reqAgg := httptest.NewRequest(http.MethodPost, "/getListWithGroups", bytes.NewReader([]byte(`{"groupType":"website"}`)))
+	reqAgg.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wAgg, reqAgg)
+	var aggResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []struct {
+				Items []models.ItemIcon `json:"items"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wAgg.Body.Bytes(), &aggResp); err != nil || aggResp.Code != 0 || len(aggResp.Data.List) != 1 || len(aggResp.Data.List[0].Items) != 1 {
+		t.Fatalf("unexpected getListWithGroups resp: %s", wAgg.Body.String())
+	}
+	if aggResp.Data.List[0].Items[0].UrlTitle != "官网主站" {
+		t.Fatalf("unexpected urlTitle from agg: %q", aggResp.Data.List[0].Items[0].UrlTitle)
+	}
+
+	// 3. 超长 urlTitle 自动截断为 maxUrlTitleRunes，清空后持久化为空
+	longTitle := strings.Repeat("链", maxUrlTitleRunes+10)
+	longBody, _ := json.Marshal(map[string]any{
+		"id":              resp1.Data.ID,
+		"title":           "Canva",
+		"url":             "https://www.canva.com",
+		"urlTitle":        longTitle,
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+	})
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(longBody))
+	req2.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w2, req2)
+	var check models.ItemIcon
+	db.First(&check, resp1.Data.ID)
+	if len([]rune(check.UrlTitle)) != maxUrlTitleRunes {
+		t.Fatalf("expected urlTitle truncated to %d runes, got %d", maxUrlTitleRunes, len([]rune(check.UrlTitle)))
+	}
+
+	clearBody, _ := json.Marshal(map[string]any{
+		"id":              resp1.Data.ID,
+		"title":           "Canva",
+		"url":             "https://www.canva.com",
+		"urlTitle":        "",
+		"itemIconGroupId": g.ID,
+		"openMethod":      2,
+	})
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPost, "/edit", bytes.NewReader(clearBody))
+	req3.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w3, req3)
+	db.First(&check, resp1.Data.ID)
+	if check.UrlTitle != "" {
+		t.Fatalf("expected cleared urlTitle to persist empty, got %q", check.UrlTitle)
+	}
+}
+
+func TestUserConfigSetNoIDORAndPreservePartialFields(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "uc_u1", Name: "UC1", Status: 1, Role: 2}
+	u2 := models.User{Username: "uc_u2", Name: "UC2", Status: 1, Role: 2}
+	db.Create(&u1)
+	db.Create(&u2)
+
+	db.Create(&models.UserConfig{
+		UserId:           u1.ID,
+		PanelJson:        `{"logoText":"OriginalU1"}`,
+		SearchEngineJson: `{"default":"google"}`,
+	})
+	db.Create(&models.UserConfig{
+		UserId:           u2.ID,
+		PanelJson:        `{"logoText":"VictimU2"}`,
+		SearchEngineJson: `{"default":"bing"}`,
+	})
+
+	api := UserConfig{}
+	r := newTestRouterWithUser(u1)
+	r.POST("/set", api.Set)
+
+	// 用户 1 试图在请求体中注入 userId = u2.ID 且只更新 panel 字段
+	payload, _ := json.Marshal(map[string]any{
+		"userId": u2.ID,
+		"panel": map[string]any{
+			"logoText": "UpdatedU1",
+		},
+	})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/set", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+
+	var resp struct {
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
+		t.Fatalf("expected userConfig set ok, got %s", w.Body.String())
+	}
+
+	// 1. 受害者 u2 的配置绝不可被篡改
+	var u2Cfg models.UserConfig
+	if err := db.Where("user_id = ?", u2.ID).First(&u2Cfg).Error; err != nil {
+		t.Fatalf("load u2 config failed: %v", err)
+	}
+	if !strings.Contains(u2Cfg.PanelJson, "VictimU2") {
+		t.Fatalf("IDOR detected: u2 panel config mutated to %s", u2Cfg.PanelJson)
+	}
+
+	// 2. 用户 1 的 panel 已更新，且未提交的 searchEngine 未被覆写为 "null"
+	var u1Cfg models.UserConfig
+	if err := db.Where("user_id = ?", u1.ID).First(&u1Cfg).Error; err != nil {
+		t.Fatalf("load u1 config failed: %v", err)
+	}
+	if !strings.Contains(u1Cfg.PanelJson, "UpdatedU1") {
+		t.Fatalf("expected u1 panel updated, got %s", u1Cfg.PanelJson)
+	}
+	if !strings.Contains(u1Cfg.SearchEngineJson, "google") || u1Cfg.SearchEngineJson == "null" {
+		t.Fatalf("expected u1 searchEngine preserved, got %q", u1Cfg.SearchEngineJson)
+	}
+}
+
+func TestItemIconSaveSortBatchAndImportOverwriteAtomic(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u1 := models.User{Username: "batch_u1", Name: "Batch1", Status: 1, Role: 1}
+	u2 := models.User{Username: "batch_u2", Name: "Batch2", Status: 1, Role: 2}
+	db.Create(&u1)
+	db.Create(&u2)
+
+	g1 := models.ItemIconGroup{Title: "Group1", UserId: u1.ID, GroupType: "website", Sort: 1}
+	g2 := models.ItemIconGroup{Title: "Group2", UserId: u1.ID, GroupType: "website", Sort: 2}
+	gOther := models.ItemIconGroup{Title: "Other", UserId: u2.ID, GroupType: "website", Sort: 1}
+	db.Create(&g1)
+	db.Create(&g2)
+	db.Create(&gOther)
+
+	it1 := models.ItemIcon{Title: "A", Url: "https://a.example", UserId: u1.ID, ItemIconGroupId: int(g1.ID), Sort: 1}
+	it2 := models.ItemIcon{Title: "B", Url: "https://b.example", UserId: u1.ID, ItemIconGroupId: int(g1.ID), Sort: 2}
+	db.Create(&it1)
+	db.Create(&it2)
+
+	api := ItemIcon{}
+	r := newTestRouterWithUser(u1)
+	r.POST("/saveSortBatch", api.SaveSortBatch)
+	r.POST("/importOverwrite", api.ImportOverwrite)
+
+	// 1. 越权跨用户目标分组应直接拒绝且不修改原数据
+	badBatch, _ := json.Marshal(map[string]any{
+		"groups": []map[string]any{
+			{"itemIconGroupId": gOther.ID, "sortItems": []map[string]any{{"id": it1.ID, "sort": 1}}},
+		},
+	})
+	wBad := httptest.NewRecorder()
+	reqBad := httptest.NewRequest(http.MethodPost, "/saveSortBatch", bytes.NewReader(badBatch))
+	reqBad.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wBad, reqBad)
+	var badResp struct{ Code int }
+	_ = json.Unmarshal(wBad.Body.Bytes(), &badResp)
+	if badResp.Code == 0 {
+		t.Fatalf("expected cross-user saveSortBatch rejected, got %s", wBad.Body.String())
+	}
+
+	// 2. 合法跨组原子排序：将 it1 移至 g2，it2 留在 g1
+	okBatch, _ := json.Marshal(map[string]any{
+		"groups": []map[string]any{
+			{"itemIconGroupId": g2.ID, "sortItems": []map[string]any{{"id": it1.ID, "sort": 1}}},
+			{"itemIconGroupId": g1.ID, "sortItems": []map[string]any{{"id": it2.ID, "sort": 1}}},
+		},
+	})
+	wOk := httptest.NewRecorder()
+	reqOk := httptest.NewRequest(http.MethodPost, "/saveSortBatch", bytes.NewReader(okBatch))
+	reqOk.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wOk, reqOk)
+	var okResp struct{ Code int }
+	_ = json.Unmarshal(wOk.Body.Bytes(), &okResp)
+	if okResp.Code != 0 {
+		t.Fatalf("expected saveSortBatch ok, got %s", wOk.Body.String())
+	}
+	var check1 models.ItemIcon
+	db.First(&check1, it1.ID)
+	if check1.ItemIconGroupId != int(g2.ID) || check1.Sort != 1 {
+		t.Fatalf("expected it1 moved to g2 sort=1, got group=%d sort=%d", check1.ItemIconGroupId, check1.Sort)
+	}
+
+	// 3. 覆盖导入包含恶意 javascript: 链接时必须整批失败并完整保留旧数据
+	badImport, _ := json.Marshal(map[string]any{
+		"groups": []map[string]any{
+			{
+				"title":     "NewGroup",
+				"groupType": "website",
+				"sort":      1,
+				"items": []map[string]any{
+					{"title": "Good", "url": "https://good.example", "openMethod": 2},
+					{"title": "Evil", "url": "javascript:alert(1)", "openMethod": 2},
+				},
+			},
+		},
+	})
+	wBadImp := httptest.NewRecorder()
+	reqBadImp := httptest.NewRequest(http.MethodPost, "/importOverwrite", bytes.NewReader(badImport))
+	reqBadImp.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wBadImp, reqBadImp)
+	var badImpResp struct{ Code int }
+	_ = json.Unmarshal(wBadImp.Body.Bytes(), &badImpResp)
+	if badImpResp.Code == 0 {
+		t.Fatalf("expected bad importOverwrite rejected")
+	}
+	var remainGroups int64
+	db.Model(&models.ItemIconGroup{}).Where("user_id = ?", u1.ID).Count(&remainGroups)
+	if remainGroups != 2 {
+		t.Fatalf("expected original 2 groups preserved after failed overwrite, got %d", remainGroups)
+	}
+
+	// 4. 合法覆盖导入应单事务原子替换全部数据
+	goodImport, _ := json.Marshal(map[string]any{
+		"groups": []map[string]any{
+			{
+				"title":     "ReplacedGroup",
+				"groupType": "website",
+				"sort":      1,
+				"items": []map[string]any{
+					{"title": "Fresh", "url": "https://fresh.example", "openMethod": 2},
+				},
+			},
+		},
+	})
+	wGoodImp := httptest.NewRecorder()
+	reqGoodImp := httptest.NewRequest(http.MethodPost, "/importOverwrite", bytes.NewReader(goodImport))
+	reqGoodImp.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wGoodImp, reqGoodImp)
+	var goodImpResp struct{ Code int }
+	_ = json.Unmarshal(wGoodImp.Body.Bytes(), &goodImpResp)
+	if goodImpResp.Code != 0 {
+		t.Fatalf("expected good importOverwrite ok, got %s", wGoodImp.Body.String())
+	}
+	var newGroups []models.ItemIconGroup
+	db.Where("user_id = ?", u1.ID).Find(&newGroups)
+	if len(newGroups) != 1 || newGroups[0].Title != "ReplacedGroup" {
+		t.Fatalf("expected exactly 1 ReplacedGroup, got %+v", newGroups)
+	}
+	var newItems []models.ItemIcon
+	db.Where("user_id = ?", u1.ID).Find(&newItems)
+	if len(newItems) != 1 || newItems[0].Title != "Fresh" {
+		t.Fatalf("expected exactly 1 Fresh item, got %+v", newItems)
+	}
+}
+
+func TestKeyedLockPoolConcurrentRace(t *testing.T) {
+	var pool keyedLockPool[string]
+	const workers = 32
+	const loops = 50
+	var wg sync.WaitGroup
+	keys := []string{"k0", "k1", "k2", "k3"}
+	counters := make([]int, len(keys))
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < loops; j++ {
+				idx := (id + j) % len(keys)
+				unlock := pool.Lock(keys[idx])
+				counters[idx]++
+				unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	total := 0
+	for _, c := range counters {
+		total += c
+	}
+	if total != workers*loops {
+		t.Fatalf("expected total=%d, got %d", workers*loops, total)
+	}
+	// 所有锁释放后，引用计数映射应清空，零内存泄漏
+	pool.mu.Lock()
+	remaining := len(pool.locks)
+	pool.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 leaked lock entries after release, got %d", remaining)
 	}
 }

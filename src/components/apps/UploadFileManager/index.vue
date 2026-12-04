@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { NButton, NEllipsis, NImage, NImageGroup, NSpin, useDialog, useMessage } from 'naive-ui'
-import { computed, onMounted, ref } from 'vue'
+import { NButton, NEllipsis, NImage, NImageGroup, NInput, NPagination, NSpin, useDialog, useMessage } from 'naive-ui'
+import { computed, onMounted, ref, watch } from 'vue'
 import { deletes, getList } from '@/api/system/file'
-import { set as savePanelConfig } from '@/api/panel/userConfig'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { copyToClipboard, timeFormat } from '@/utils/cmn'
 import { t } from '@/locales'
@@ -13,6 +12,12 @@ interface InfoModalState {
   fileInfo: File.Info | null
 }
 
+type UsageFilter = 'all' | 'inUse' | 'unused'
+
+const ICON_PAGE_SIZE = 25
+const WALLPAPER_PAGE_SIZE = 12
+
+const containerRef = ref<HTMLElement | null>(null)
 const imageList = ref<File.Info[]>([])
 const ms = useMessage()
 const dialog = useDialog()
@@ -20,7 +25,81 @@ const panelStore = usePanelState()
 const loading = ref(false)
 
 const currentFileType = ref<'icon' | 'wallpaper'>('icon')
+const usageFilter = ref<UsageFilter>('all')
+const searchKeyword = ref('')
+const currentPage = ref(1)
+
 const currentTypeLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.baseSettings.wallpaper') : t('common.icon')))
+const pageSize = computed(() => (currentFileType.value === 'wallpaper' ? WALLPAPER_PAGE_SIZE : ICON_PAGE_SIZE))
+
+const inUseCount = computed(() => imageList.value.filter(it => Boolean(it.inUse)).length)
+const unusedCount = computed(() => imageList.value.length - inUseCount.value)
+
+const usageFilterOptions = computed<Array<{ key: UsageFilter; label: string; count: number }>>(() => [
+  { key: 'all', label: t('apps.uploadsFileManager.filterAll'), count: imageList.value.length },
+  { key: 'inUse', label: t('apps.uploadsFileManager.filterInUse'), count: inUseCount.value },
+  { key: 'unused', label: t('apps.uploadsFileManager.filterUnused'), count: unusedCount.value },
+])
+
+const hasActiveFilter = computed(() => usageFilter.value !== 'all' || searchKeyword.value.trim() !== '')
+
+const filteredList = computed(() => {
+  const kw = searchKeyword.value.trim().toLowerCase()
+  return imageList.value.filter((item) => {
+    if (usageFilter.value === 'inUse' && !item.inUse)
+      return false
+    if (usageFilter.value === 'unused' && item.inUse)
+      return false
+    if (!kw)
+      return true
+    const nameMatch = (item.fileName || '').toLowerCase().includes(kw)
+    const srcMatch = (item.src || '').toLowerCase().includes(kw)
+    const refMatch = Array.isArray(item.refs) && item.refs.some(r => (r || '').toLowerCase().includes(kw))
+    return nameMatch || srcMatch || refMatch
+  })
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredList.value.length / pageSize.value)))
+
+const pagedList = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredList.value.slice(start, start + pageSize.value)
+})
+
+const pageRangeSummary = computed(() => {
+  const total = filteredList.value.length
+  if (total === 0)
+    return ''
+  const start = (currentPage.value - 1) * pageSize.value + 1
+  const end = Math.min(total, currentPage.value * pageSize.value)
+  return t('apps.uploadsFileManager.pageSummary', { start, end, total })
+})
+
+watch([usageFilter, searchKeyword], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (maxPage) => {
+  if (currentPage.value > maxPage)
+    currentPage.value = maxPage
+})
+
+function scrollToListTop() {
+  const scrollHost = containerRef.value?.closest('.sp-starter-body')
+  if (scrollHost instanceof HTMLElement)
+    scrollHost.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function handlePageChange(page: number) {
+  currentPage.value = page
+  scrollToListTop()
+}
+
+function handleResetFilters() {
+  usageFilter.value = 'all'
+  searchKeyword.value = ''
+  currentPage.value = 1
+}
 
 const infoModalState = ref<InfoModalState>({
   show: false,
@@ -28,17 +107,25 @@ const infoModalState = ref<InfoModalState>({
 })
 
 let fileListSeq = 0
+const deletingIds = ref<Set<number>>(new Set())
+const settingWallpaper = ref(false)
 
 async function getFileList() {
   const seq = ++fileListSeq
   const reqType = currentFileType.value
   loading.value = true
   try {
-    const { code, data } = await getList<Common.ListResponse<File.Info[]>>(reqType)
+    const { code, data, msg } = await getList<Common.ListResponse<File.Info[]>>(reqType)
     if (seq !== fileListSeq || reqType !== currentFileType.value)
       return
     if (code === 0)
       imageList.value = data.list || []
+    else if (msg)
+      ms.error(msg)
+  }
+  catch {
+    if (seq === fileListSeq)
+      ms.error(t('common.networkError'))
   }
   finally {
     if (seq === fileListSeq)
@@ -50,6 +137,9 @@ function handleSwitchType(nextType: 'icon' | 'wallpaper') {
   if (currentFileType.value === nextType)
     return
   currentFileType.value = nextType
+  usageFilter.value = 'all'
+  searchKeyword.value = ''
+  currentPage.value = 1
   getFileList()
 }
 
@@ -62,6 +152,8 @@ async function copyImageUrl(text: string) {
 }
 
 function handleDelete(item: File.Info) {
+  if (item.id && deletingIds.value.has(item.id))
+    return
   if (item.inUse) {
     const refs = (item.refs || []).join('、')
     ms.warning(refs ? t('apps.uploadsFileManager.inUseDeleteBlockedWithRefs', { refs }) : t('apps.uploadsFileManager.inUseDeleteBlocked'))
@@ -80,11 +172,14 @@ function handleDelete(item: File.Info) {
 }
 
 async function deleteImage(id: number) {
+  if (deletingIds.value.has(id))
+    return
+  deletingIds.value.add(id)
   try {
     const { code, msg } = await deletes([id])
     if (code === 0) {
-      await getFileList()
       ms.success(t('common.deleteSuccess'))
+      await getFileList()
     }
     else {
       ms.error(msg || t('common.deleteFail'))
@@ -93,6 +188,9 @@ async function deleteImage(id: number) {
   catch {
     ms.error(t('common.failed'))
   }
+  finally {
+    deletingIds.value.delete(id)
+  }
 }
 
 function handleInfoClick(fileInfo: File.Info) {
@@ -100,16 +198,39 @@ function handleInfoClick(fileInfo: File.Info) {
   infoModalState.value.show = true
 }
 
-function handleSetWallpaper(imgSrc: string) {
+async function handleSetWallpaper(imgSrc: string) {
+  if (settingWallpaper.value)
+    return
+  settingWallpaper.value = true
+  const prevSrc = panelStore.panelConfig.backgroundImageSrc
+  const prevCleanMode = panelStore.panelConfig.cleanCanvasMode
+
   panelStore.panelConfig.backgroundImageSrc = imgSrc
   panelStore.panelConfig.cleanCanvasMode = false
   panelStore.recordState()
-  savePanelConfig({ panel: panelStore.panelConfig }).then(({ code, msg }) => {
-    if (code === 0)
+
+  try {
+    const { ok, msg } = await panelStore.savePanelConfigToCloud()
+    if (ok) {
       ms.success(t('apps.uploadsFileManager.setWallpaperSuccess'))
-    else
+      getFileList()
+    }
+    else {
+      panelStore.panelConfig.backgroundImageSrc = prevSrc
+      panelStore.panelConfig.cleanCanvasMode = prevCleanMode
+      panelStore.recordState()
       ms.error(msg || t('common.saveFail'))
-  })
+    }
+  }
+  catch {
+    panelStore.panelConfig.backgroundImageSrc = prevSrc
+    panelStore.panelConfig.cleanCanvasMode = prevCleanMode
+    panelStore.recordState()
+    ms.error(t('common.saveFail'))
+  }
+  finally {
+    settingWallpaper.value = false
+  }
 }
 
 onMounted(() => {
@@ -118,13 +239,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="sp-file-manager">
+  <div ref="containerRef" class="sp-file-manager">
     <div class="sp-fm-header">
-      <div class="sp-segment-group">
+      <div class="sp-segment-group" role="group" :aria-label="$t('apps.uploadsFileManager.appName')">
         <button
           type="button"
           class="sp-segment-btn"
           :class="{ 'is-active': currentFileType === 'icon' }"
+          :aria-pressed="currentFileType === 'icon'"
           @click="handleSwitchType('icon')"
         >
           {{ $t('apps.uploadsFileManager.iconAssets') }}
@@ -133,6 +255,7 @@ onMounted(() => {
           type="button"
           class="sp-segment-btn"
           :class="{ 'is-active': currentFileType === 'wallpaper' }"
+          :aria-pressed="currentFileType === 'wallpaper'"
           @click="handleSwitchType('wallpaper')"
         >
           {{ $t('apps.uploadsFileManager.wallpapers') }}
@@ -141,12 +264,43 @@ onMounted(() => {
 
       <div class="flex items-center gap-2">
         <span class="text-xs font-mono-tabular" style="color: var(--sp-ink-muted);">
-          {{ $t('apps.uploadsFileManager.itemCount', { type: currentTypeLabel, count: imageList.length }) }}
+          {{ $t('apps.uploadsFileManager.itemCount', { type: currentTypeLabel, count: filteredList.length }) }}
         </span>
         <NButton size="tiny" secondary :loading="loading" @click="getFileList">
           {{ $t('common.refresh') }}
         </NButton>
       </div>
+    </div>
+
+    <div class="sp-fm-toolbar">
+      <div class="sp-fm-filter-group" role="group" :aria-label="$t('apps.uploadsFileManager.filterAll')">
+        <button
+          v-for="opt in usageFilterOptions"
+          :key="opt.key"
+          type="button"
+          :aria-pressed="usageFilter === opt.key"
+          class="sp-fm-filter-pill"
+          :class="{ 'is-active': usageFilter === opt.key }"
+          @click="usageFilter = opt.key"
+        >
+          <span>{{ opt.label }}</span>
+          <span class="sp-fm-filter-count font-mono-tabular">{{ opt.count }}</span>
+        </button>
+      </div>
+
+      <search class="sp-fm-search">
+        <NInput
+          v-model:value="searchKeyword"
+          size="small"
+          clearable
+          :input-props="{ 'type': 'search', 'enterkeyhint': 'search', 'autocorrect': 'off', 'autocapitalize': 'none', 'spellcheck': false, 'aria-label': $t('apps.uploadsFileManager.searchPlaceholder') }"
+          :placeholder="$t('apps.uploadsFileManager.searchPlaceholder')"
+        >
+          <template #prefix>
+            <SvgIcon icon="lucide:search" class="text-[14px] opacity-60" />
+          </template>
+        </NInput>
+      </search>
     </div>
 
     <div class="sp-fm-tip">
@@ -161,68 +315,93 @@ onMounted(() => {
       {{ $t('apps.uploadsFileManager.nothingText') }}
     </div>
 
-    <NImageGroup v-else>
-      <div class="sp-fm-grid" :class="currentFileType === 'wallpaper' ? 'is-wallpaper' : 'is-icon'">
-        <div v-for="item in imageList" :key="item.id ?? item.src" class="sp-fm-card">
-          <div class="sp-fm-preview sp-checkerboard">
-            <NImage
-              :lazy="true"
-              :src="item.src"
-              :img-props="{ style: currentFileType === 'wallpaper' ? 'width:100%;height:100%;object-fit:cover;' : 'max-width:56px;max-height:56px;object-fit:contain;' }"
-            />
-            <span
-              v-if="item.inUse"
-              class="sp-fm-use-badge font-mono-tabular"
-              :title="(item.refs || []).join('、')"
-            >
-              {{ $t('apps.uploadsFileManager.inUse') }}{{ item.refCount ? ` · ${item.refCount}` : '' }}
-            </span>
-          </div>
+    <div v-else-if="filteredList.length === 0" class="sp-fm-empty-filter">
+      <SvgIcon icon="lucide:search-x" class="text-[24px] opacity-55" />
+      <span>{{ $t('apps.uploadsFileManager.noMatchText') }}</span>
+      <NButton v-if="hasActiveFilter" size="tiny" secondary @click="handleResetFilters">
+        {{ $t('apps.uploadsFileManager.resetFilters') }}
+      </NButton>
+    </div>
 
-          <div class="sp-fm-meta">
-            <NEllipsis class="text-xs font-medium" style="color: var(--sp-ink);">
-              {{ item.fileName }}
-            </NEllipsis>
-            <div class="sp-fm-actions">
-              <button
-                type="button"
-                class="sp-fm-btn"
-                :title="$t('apps.uploadsFileManager.copyLink')"
-                @click="copyImageUrl(item.src)"
+    <template v-else>
+      <NImageGroup>
+        <div class="sp-fm-grid" :class="currentFileType === 'wallpaper' ? 'is-wallpaper' : 'is-icon'">
+          <div v-for="item in pagedList" :key="item.id ?? item.src" class="sp-fm-card">
+            <div class="sp-fm-preview sp-checkerboard">
+              <NImage
+                :lazy="true"
+                :src="item.src"
+                :img-props="{ style: currentFileType === 'wallpaper' ? 'width:100%;height:100%;object-fit:cover;' : 'max-width:56px;max-height:56px;object-fit:contain;' }"
+              />
+              <span
+                v-if="item.inUse"
+                class="sp-fm-use-badge font-mono-tabular"
+                :title="(item.refs || []).join('、')"
               >
-                <SvgIcon icon="ion-copy" class="text-[13px]" />
-              </button>
-              <button
-                type="button"
-                class="sp-fm-btn"
-                :title="timeFormat(item.createTime)"
-                @click="handleInfoClick(item)"
-              >
-                <SvgIcon icon="mdi-information-box-outline" class="text-[14px]" />
-              </button>
-              <button
-                v-if="currentFileType === 'wallpaper'"
-                type="button"
-                class="sp-fm-btn"
-                :title="$t('apps.uploadsFileManager.setWallpaper')"
-                @click="handleSetWallpaper(item.src)"
-              >
-                <SvgIcon icon="lucide:wallpaper" class="text-[13px]" />
-              </button>
-              <button
-                type="button"
-                class="sp-fm-btn is-danger"
-                :class="{ 'is-disabled': item.inUse }"
-                :title="item.inUse ? $t('apps.uploadsFileManager.inUseTooltip', { refs: (item.refs || []).join('、') }) : $t('common.delete')"
-                @click="handleDelete(item)"
-              >
-                <SvgIcon icon="material-symbols-delete" class="text-[14px]" />
-              </button>
+                {{ $t('apps.uploadsFileManager.inUse') }}{{ item.refCount ? ` · ${item.refCount}` : '' }}
+              </span>
+            </div>
+
+            <div class="sp-fm-meta">
+              <NEllipsis class="text-xs font-medium" style="color: var(--sp-ink);">
+                {{ item.fileName }}
+              </NEllipsis>
+              <div class="sp-fm-actions">
+                <button
+                  type="button"
+                  class="sp-fm-btn"
+                  :title="$t('apps.uploadsFileManager.copyLink')"
+                  :aria-label="$t('apps.uploadsFileManager.copyLink')"
+                  @click="copyImageUrl(item.src)"
+                >
+                  <SvgIcon icon="lucide:copy" class="text-[14px]" />
+                </button>
+                <button
+                  type="button"
+                  class="sp-fm-btn"
+                  :title="timeFormat(item.createTime)"
+                  :aria-label="$t('apps.uploadsFileManager.infoTitle')"
+                  @click="handleInfoClick(item)"
+                >
+                  <SvgIcon icon="lucide:info" class="text-[14px]" />
+                </button>
+                <button
+                  v-if="currentFileType === 'wallpaper'"
+                  type="button"
+                  class="sp-fm-btn"
+                  :title="$t('apps.uploadsFileManager.setWallpaper')"
+                  :aria-label="$t('apps.uploadsFileManager.setWallpaper')"
+                  @click="handleSetWallpaper(item.src)"
+                >
+                  <SvgIcon icon="lucide:wallpaper" class="text-[14px]" />
+                </button>
+                <button
+                  type="button"
+                  class="sp-fm-btn is-danger"
+                  :class="{ 'is-disabled': item.inUse }"
+                  :title="item.inUse ? $t('apps.uploadsFileManager.inUseTooltip', { refs: (item.refs || []).join('、') }) : $t('common.delete')"
+                  :aria-label="item.inUse ? $t('apps.uploadsFileManager.inUseTooltip', { refs: (item.refs || []).join('、') }) : $t('common.delete')"
+                  @click="handleDelete(item)"
+                >
+                  <SvgIcon icon="lucide:trash-2" class="text-[14px]" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
+      </NImageGroup>
+
+      <div v-if="totalPages > 1" class="sp-fm-pagination">
+        <span class="sp-fm-page-summary font-mono-tabular">{{ pageRangeSummary }}</span>
+        <NPagination
+          :page="currentPage"
+          :page-count="totalPages"
+          :page-slot="5"
+          size="small"
+          @update:page="handlePageChange"
+        />
       </div>
-    </NImageGroup>
+    </template>
 
     <RoundCardModal
       v-model:show="infoModalState.show"
@@ -307,6 +486,101 @@ onMounted(() => {
   background-color: var(--sp-surface);
   color: var(--sp-accent);
   box-shadow: var(--sp-shadow-sm);
+}
+
+.sp-fm-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sp-fm-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sp-fm-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--sp-ui-radius-xs);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              box-shadow var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-fm-filter-pill:hover {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+  color: var(--sp-ink);
+}
+
+.sp-fm-filter-pill.is-active {
+  border-color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
+  font-weight: 600;
+}
+
+.sp-fm-filter-count {
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.sp-fm-search {
+  width: 220px;
+  max-width: 100%;
+  flex: 0 1 220px;
+}
+
+.sp-fm-empty-filter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 16px;
+  font-size: 13px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-fm-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--sp-border);
+}
+
+.sp-fm-page-summary {
+  font-size: 12px;
+  color: var(--sp-ink-muted);
+}
+
+@media (max-width: 540px) {
+  .sp-fm-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .sp-fm-pagination {
+    justify-content: center;
+  }
 }
 
 .sp-fm-tip {

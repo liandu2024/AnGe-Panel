@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { NButton, NInput, NModal, useMessage } from 'naive-ui'
 import Captcha from '../Captcha/index.vue'
+import { isImeComposing } from '@/utils/cmn'
 
 const props = defineProps<{
   visible: boolean
@@ -27,13 +28,19 @@ const show = computed({
   },
 })
 
-watch(show, (newValue, oldValue) => {
+watch(show, (newValue) => {
   if (newValue === true) {
     captchaRef.value?.refresh()
     vCode.value = ''
     emit('update:loading', false)
   }
 })
+
+function handleSubmitEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  handleSubmit()
+}
 
 // 提交
 function handleSubmit() {
@@ -59,7 +66,12 @@ function handleSubmit() {
       <Captcha ref="captchaRef" class="rounded border" :src="`/api/captcha/getImageByCaptchaId/${verificationId}/200/60?0`" />
       <div class="flex">
         <div class="flex w-[80%]">
-          <NInput v-model:value="vCode" placeholder="输入图中字母或数字后继续" @keydown.enter="handleSubmit" />
+          <NInput
+            v-model:value="vCode"
+            :input-props="{ autocomplete: 'one-time-code', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'done' }"
+            placeholder="输入图中字母或数字后继续"
+            @keydown.enter="handleSubmitEnter"
+          />
         </div>
         <div class="flex ml-[auto]">
           <NButton type="info" :loading="loading" :disabled="loading" @click="handleSubmit">

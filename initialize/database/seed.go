@@ -9,6 +9,7 @@ import (
 	"sun-panel/lib/cmn"
 )
 
+// copyFile 使用同目录临时文件 + Sync + 原子重命名拷贝文件，避免中途失败留下半截损坏的目标文件
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -16,16 +17,38 @@ func copyFile(src, dst string) error {
 	}
 	defer in.Close()
 
-	out, err := os.Create(dst)
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".seed-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = out.Close() }()
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
 
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
 		return err
 	}
-	return out.Sync()
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func copyDir(src, dst string) error {

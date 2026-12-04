@@ -1,9 +1,9 @@
 import type { AxiosError, AxiosProgressEvent, AxiosResponse, GenericAbortSignal } from 'axios'
 import axios from 'axios'
 import request from './axios'
-import { apiRespErrMsg, message } from './apiMessage'
+import { apiRespErrMsg, message, syncDiscreteTheme } from './apiMessage'
 import { t } from '@/locales'
-import { useAppStore, useAuthStore } from '@/store'
+import { useAppStore, useAuthStore, useUserStore } from '@/store'
 import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
 import { router } from '@/router'
 
@@ -37,6 +37,13 @@ function http<T = any>(
 ) {
   const authStore = useAuthStore()
   const appStore = useAppStore()
+  const userStore = useUserStore()
+  const redirectToLogin = () => {
+    authStore.removeToken()
+    userStore.resetUserInfo()
+    if (router.currentRoute.value.path !== '/login')
+      router.push({ path: '/login' })
+  }
   const successHandler = (res: AxiosResponse<Response<T>>) => {
     afterRequest?.()
     if (res.data.code === 0)
@@ -45,6 +52,7 @@ function http<T = any>(
     if (res.data.code === 1001) {
       if (loginMessageShow === false) {
         loginMessageShow = true
+        syncDiscreteTheme()
         message.warning(t('api.loginExpires'), {
           onLeave() {
             loginMessageShow = false
@@ -52,18 +60,17 @@ function http<T = any>(
         })
       }
 
-      router.push({ path: '/login' })
-      authStore.removeToken()
+      redirectToLogin()
       return res.data
     }
 
     if (res.data.code === 1000) {
-      router.push({ path: '/login' })
-      authStore.removeToken()
+      redirectToLogin()
       return res.data
     }
 
     if (res.data.code === 1005) {
+      syncDiscreteTheme()
       message.warning(res.data.msg)
       return res.data
     }
@@ -82,6 +89,7 @@ function http<T = any>(
     if (isCanceledRequest(error))
       return Promise.reject(error)
 
+    syncDiscreteTheme()
     message.error(t('common.networkError'), {
       duration: 4000,
       closable: true,

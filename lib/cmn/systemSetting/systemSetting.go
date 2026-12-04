@@ -49,52 +49,67 @@ var (
 
 // 系统配置启用缓存功能
 func (s *SystemSettingCache) GetValueString(configName string) (result string, err error) {
-	if v, ok := s.Cache.Get(configName); ok {
-		if v1, ok1 := v.(string); ok1 {
-			// fmt.Println("读取缓存")
-			return v1, nil
+	if s.Cache != nil {
+		if v, ok := s.Cache.Get(configName); ok {
+			if v1, ok1 := v.(string); ok1 {
+				return v1, nil
+			}
 		}
 	}
 
 	mSetting := models.SystemSetting{}
 	result, err = mSetting.Get(configName)
-	if err == gorm.ErrRecordNotFound {
-		err = ErrorNoExists
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = ErrorNoExists
+		}
+		// 数据库错误或不存在时绝不将空值写入 5 小时全局缓存，防止缓存毒化
+		return "", err
 	}
-	// 查询出来，缓存起来
-	s.Cache.SetDefault(configName, result)
-	return
+	if s.Cache != nil {
+		s.Cache.SetDefault(configName, result)
+	}
+	return result, nil
 }
 
 // value 需为指针
 func (s *SystemSettingCache) GetValueByInterface(configName string, value interface{}) error {
-	if v, ok := s.Cache.Get(configName); ok {
-		// fmt.Println("缓存")
-		if s, sok := v.(string); sok {
-			if err := json.Unmarshal([]byte(s), value); err != nil {
-				return err
+	if s.Cache != nil {
+		if v, ok := s.Cache.Get(configName); ok {
+			if str, sok := v.(string); sok {
+				if err := json.Unmarshal([]byte(str), value); err != nil {
+					return err
+				}
+				return nil
 			}
-			return nil
 		}
 	}
 
 	mSetting := models.SystemSetting{}
 	result, err := mSetting.Get(configName)
-	if err == gorm.ErrRecordNotFound {
-		err = ErrorNoExists
-		return err
-	}
-	err = json.Unmarshal([]byte(result), value)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrorNoExists
+		}
 		return err
 	}
-	s.Cache.SetDefault(configName, result)
+	if err := json.Unmarshal([]byte(result), value); err != nil {
+		return err
+	}
+	if s.Cache != nil {
+		s.Cache.SetDefault(configName, result)
+	}
 	return nil
 }
 
 func (s *SystemSettingCache) Set(configName string, configValue interface{}) error {
-	s.Cache.Delete(configName)
 	mSetting := models.SystemSetting{}
-	err := mSetting.Set(configName, configValue)
-	return err
+	if err := mSetting.Set(configName, configValue); err != nil {
+		return err
+	}
+	// 先写库成功再删缓存，避免并发读在写库前将旧值回填进缓存
+	if s.Cache != nil {
+		s.Cache.Delete(configName)
+	}
+	return nil
 }

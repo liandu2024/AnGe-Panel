@@ -7,8 +7,8 @@ import (
 // 用户表
 type User struct {
 	BaseModel
-	Username     string `gorm:"index:;index:idx_username_password,priority:1;type:varchar(50)" json:"username" validate:"required"` // 账号
-	Password     string `gorm:"index:idx_username_password;type:varchar(32)" json:"password" validate:"required"`                   // 密码
+	Username     string `gorm:"uniqueIndex;index:idx_username_password,priority:1;type:varchar(50)" json:"username" validate:"required"` // 账号
+	Password     string `gorm:"index:idx_username_password;type:varchar(128)" json:"password" validate:"required"`                       // 密码
 	Name         string `gorm:"type:varchar(20)" json:"name"`                                                                       // 名称
 	HeadImage    string `gorm:"type:varchar(200)" json:"headImage"`                                                                 // 头像地址
 	Status       int    `gorm:"type:tinyint(1)" json:"status"`                                                                      // 状态 1.启用 2.停用 3.未激活
