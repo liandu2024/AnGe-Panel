@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <NCheckbox v-model:checked="state.newWindowOpen" size="small" @update:checked="handleNewWindowToggle">
+      <NCheckbox v-model:checked="state.newWindowOpen" size="small" class="sp-engine-new-window" @update:checked="handleNewWindowToggle">
         <span class="text-xs">{{ $t('deskModule.searchBox.openWithNewOpen') }}</span>
       </NCheckbox>
     </div>
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   height: var(--sp-topbar-h, 42px);
-  padding: 0 var(--sp-topbar-inset, 4px);
+  padding: 0 var(--sp-topbar-inset, 5px);
   border-radius: var(--sp-ui-radius);
   border: none;
   background-color: var(--sp-search-surface-bg);
@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-search-bar.is-collapsible {
-  padding: 0 var(--sp-topbar-inset, 4px);
+  padding: 0 var(--sp-topbar-inset, 5px);
 }
 
 .sp-search-collapse {
@@ -377,12 +377,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
   padding: 0 8px;
   border: none;
   background: transparent;
   color: inherit;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 5px)));
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease);
 }
@@ -422,12 +422,12 @@ onBeforeUnmount(() => {
 }
 
 .sp-icon-action {
-  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
-  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
+  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
   border: none;
   background: transparent;
   color: var(--sp-search-surface-ink-muted);
-  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 5px)));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -451,7 +451,7 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   z-index: 40;
-  padding: 10px 12px;
+  padding: var(--sp-topbar-inset, 5px);
   border-radius: var(--sp-ui-radius);
   border: none;
   background-color: var(--sp-control-bg);
@@ -465,14 +465,19 @@ onBeforeUnmount(() => {
   box-shadow: var(--sp-control-rest-shadow, none);
 }
 
+.sp-engine-new-window {
+  padding: 0 7px;
+}
+
 .sp-engine-option {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
+  padding: 0 10px;
   font-size: 12.5px;
   border: none;
-  border-radius: var(--sp-ui-radius-xs);
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 5px)));
   background-color: var(--sp-control-subtle);
   color: inherit;
   cursor: pointer;

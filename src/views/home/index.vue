@@ -2037,9 +2037,15 @@ function setBrandTitleInputRef(el: unknown) {
   brandTitleInputRef.value = (el as HTMLInputElement | null) ?? null
 }
 
+function handleBrandTitleMouseDown(e: MouseEvent) {
+  if (isLoggedIn.value && e.button === 0 && e.detail >= 2)
+    e.preventDefault()
+}
+
 function startEditBrandTitle() {
   if (!isLoggedIn.value || isSavingBrandTitle.value || isEditingBrandTitle.value)
     return
+  window.getSelection()?.removeAllRanges()
   isEditingBrandTitle.value = true
   editingBrandTitle.value = panelState.panelConfig.logoText || 'AnGe-Panel'
   suppressBrandBlurCommit = false
@@ -2605,6 +2611,7 @@ onUnmounted(() => {
                 class="sp-brand-title"
                 :class="{ 'is-editable': isLoggedIn }"
                 :style="heroTitleColorStyle"
+                @mousedown="handleBrandTitleMouseDown"
                 @dblclick.stop.prevent="startEditBrandTitle"
               >
                 {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
@@ -3796,10 +3803,10 @@ onUnmounted(() => {
   font-weight: var(--sp-hero-title-weight, 600);
   letter-spacing: -0.025em;
   line-height: 1.1;
+  user-select: text;
 }
 
 .sp-brand-title.is-editable {
-  user-select: none;
   cursor: text;
 }
 
@@ -3885,7 +3892,7 @@ onUnmounted(() => {
 /* 顶部单行一体化导航栏（PC：左页签 / 中搜索 / 右横向主题与设置；移动：左页签 / 右搜索图标与横向主题设置） */
 .sp-topbar {
   --sp-topbar-h: 42px;
-  --sp-topbar-inset: 4px;
+  --sp-topbar-inset: 5px;
   position: relative;
   width: 100%;
   min-height: var(--sp-topbar-h);
@@ -3905,7 +3912,7 @@ onUnmounted(() => {
 
 .sp-topbar.is-mobile {
   --sp-topbar-h: 40px;
-  --sp-topbar-inset: 4px;
+  --sp-topbar-inset: 5px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3977,7 +3984,7 @@ onUnmounted(() => {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  padding: var(--sp-topbar-inset, 4px);
+  padding: var(--sp-topbar-inset, 5px);
   gap: 2px;
   border-radius: var(--sp-ui-radius);
   border: none;
@@ -4045,7 +4052,7 @@ onUnmounted(() => {
   height: var(--sp-topbar-h);
   display: inline-flex;
   align-items: center;
-  padding: var(--sp-topbar-inset, 4px);
+  padding: var(--sp-topbar-inset, 5px);
   gap: 2px;
   border-radius: var(--sp-ui-radius);
   border: none;
@@ -4067,7 +4074,7 @@ onUnmounted(() => {
   border: none;
   background: transparent;
   padding: 0 16px;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 5px)));
   font-size: 13px;
   font-weight: 500;
   color: var(--sp-tabs-surface-ink);
@@ -4806,10 +4813,10 @@ onUnmounted(() => {
 /* 顶栏右侧操作按钮 & 回到顶部 */
 .sp-tool-btn,
 .sp-backtop-btn {
-  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
-  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
+  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 5px) * 2);
   border: none;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 5px)));
   background: transparent;
   color: var(--sp-search-surface-ink);
   display: inline-flex;

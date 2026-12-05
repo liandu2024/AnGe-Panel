@@ -238,16 +238,17 @@ function handleSelectLanguage(value: Language) {
 .sp-segment-group {
   display: inline-flex;
   flex-wrap: wrap;
-  padding: 4px;
+  padding: 5px;
   gap: 2px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius);
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--sp-border);
   background-color: var(--sp-subtle);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease);
+  transition: box-shadow var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-segment-group:hover {
-  border-color: var(--sp-hover-border);
+  box-shadow: inset 0 0 0 1px var(--sp-hover-border);
 }
 
 .sp-segment-btn {
@@ -255,11 +256,11 @@ function handleSelectLanguage(value: Language) {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: 32px;
   border: none;
   background: transparent;
   padding: 0 14px;
-  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
   font-size: 12.5px;
   font-weight: 500;
   color: var(--sp-ink-secondary);

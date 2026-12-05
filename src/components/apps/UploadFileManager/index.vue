@@ -540,10 +540,11 @@ onMounted(() => {
 
 .sp-segment-group {
   display: inline-flex;
-  padding: 4px;
+  padding: 5px;
   gap: 2px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius);
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--sp-border);
   background-color: var(--sp-subtle);
 }
 
@@ -551,11 +552,11 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
+  min-height: 32px;
   border: none;
   background: transparent;
   padding: 0 14px;
-  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
   font-size: 12.5px;
   font-weight: 500;
   color: var(--sp-ink-secondary);

@@ -705,11 +705,12 @@ watch(() => props.visible, (newValue) => {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px;
+  padding: 5px;
   margin-bottom: 14px;
   background-color: var(--sp-subtle);
-  border: 1px solid var(--sp-border);
-  border-radius: var(--sp-ui-radius-sm);
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--sp-border);
+  border-radius: var(--sp-ui-radius);
 }
 
 .sp-modal-tab {
@@ -718,7 +719,7 @@ watch(() => props.visible, (newValue) => {
   height: 32px;
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
   background: transparent;
   color: var(--sp-ink-secondary);
   font-size: 13px;
