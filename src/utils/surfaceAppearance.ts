@@ -68,6 +68,8 @@ export interface ComputedSurfaceCssVars {
   '--sp-icon-surface-ink': string
   '--sp-icon-surface-ink-secondary': string
   '--sp-icon-slot-bg': string
+  '--sp-icon-skeleton-bg': string
+  '--sp-icon-skeleton-bg-end': string
 
   '--sp-search-surface-bg': string
   '--sp-search-surface-bg-hover': string
@@ -191,6 +193,21 @@ export function computeControlSurfaceCssVars(
   const bgTextMuted = isDarkBackground ? 'rgba(255, 255, 255, 0.82)' : 'rgba(17, 24, 39, 0.72)'
   const bgSep = isDarkBackground ? 'rgba(255, 255, 255, 0.38)' : 'rgba(17, 24, 39, 0.26)'
 
+  // 骨架屏复用当前图标背景色并在同色系更柔和的不透明度之间呼吸，避免刺眼纯白
+  const skeletonEndAlpha = formatAlpha(alpha * 0.6)
+  const skeletonBg = effectiveOpacity > 0
+    ? bg
+    : isCleanCanvas
+      ? (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)')
+      : (isDark ? 'rgba(30, 37, 48, 0.22)' : 'rgba(255, 255, 255, 0.16)')
+  const skeletonBgEnd = effectiveOpacity > 0
+    ? ((isCleanCanvas && isDark)
+        ? `rgba(34, 42, 56, ${skeletonEndAlpha})`
+        : (isDark ? `rgba(30, 37, 48, ${skeletonEndAlpha})` : `rgba(255, 255, 255, ${skeletonEndAlpha})`))
+    : isCleanCanvas
+      ? (isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.04)')
+      : (isDark ? 'rgba(30, 37, 48, 0.12)' : 'rgba(255, 255, 255, 0.08)')
+
   return {
     '--sp-control-bg': bg,
     '--sp-control-bg-hover': bgHover,
@@ -222,6 +239,8 @@ export function computeControlSurfaceCssVars(
     '--sp-icon-slot-bg': opacity === 0
       ? 'transparent'
       : (useLightSurfaceText ? 'rgba(15, 23, 42, 0.05)' : 'rgba(255, 255, 255, 0.08)'),
+    '--sp-icon-skeleton-bg': skeletonBg,
+    '--sp-icon-skeleton-bg-end': skeletonBgEnd,
 
     '--sp-search-surface-bg': bg,
     '--sp-search-surface-bg-hover': bgHover,

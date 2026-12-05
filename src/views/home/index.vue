@@ -4103,6 +4103,11 @@ onUnmounted(() => {
 }
 
 /* 骨架与空态 */
+.sp-loading-sections :deep(.n-skeleton) {
+  --n-color-start: var(--sp-icon-skeleton-bg) !important;
+  --n-color-end: var(--sp-icon-skeleton-bg-end) !important;
+}
+
 .sp-skeleton-group-header {
   gap: 8px;
   min-height: 24px;
