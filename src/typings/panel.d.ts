@@ -49,6 +49,7 @@ declare namespace Panel {
         category: string
         platform: string
         isColor: boolean
+        isMono?: boolean
         previewUrl: string
         downloaded: boolean
         localSrc?: string

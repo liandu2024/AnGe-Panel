@@ -110,10 +110,10 @@ const glyphTransformStyle = computed(() => ({
   transformOrigin: 'center center',
 }))
 
-// 判断单色 Iconify SVG 离线图标是否需要在深底色上自动反白，保证浅/深模式清晰可读
+// 判断单色离线图标（Iconify / igoutu 单色黑图）是否需要在深底色上自动反白，保证浅/深模式清晰可读
 const shouldInvertMonoIcon = computed(() => {
   const src = (props.itemIcon?.src || '').toLowerCase()
-  if (!src.includes('/iconify-mono--'))
+  if (!src.includes('/iconify-mono--') && !src.includes('/igoutu-mono-'))
     return false
   const bg = resolvedBackground.value.trim().toLowerCase()
   const light = isLightColorString(bg)

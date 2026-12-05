@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NColorPicker, NInput, NSpin, NUpload, NUploadDragger, useMessage, useOsTheme } from 'naive-ui'
 import type { UploadFileInfo } from 'naive-ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import IconScaleInput from '@/components/common/IconScaleInput/index.vue'
 import ItemIcon from '@/components/common/ItemIcon/index.vue'
 import { useAppStore, useAuthStore } from '@/store'
@@ -329,8 +329,133 @@ function switchTab(tab: EditorTab) {
   }
 }
 
+const IGOUTU_DARK_MONO_PLATFORMS = new Set([
+  'ios7',
+  'ios_filled',
+  'ios_glyphs',
+  'm_outlined',
+  'm_rounded',
+  'm_sharp',
+  'm_two_tone',
+  'material',
+  'material-outlined',
+  'material-rounded',
+  'material-sharp',
+  'material-two-tone',
+  'win10',
+  'win8',
+  'android',
+  'androidl',
+  'fluent-systems-regular',
+  'fluent-systems-filled',
+  'plumpy',
+  'glyph-neue',
+  'p1em',
+  'small',
+  'tiny-glyph',
+  'sf-regular',
+  'sf-regular-filled',
+  'sf-black',
+  'sf-black-filled',
+  'sf-ultralight',
+  'sf-ultralight-filled',
+])
+
+type DarkInspectKind = 'mono-dark' | 'dark' | 'normal'
+const imgToneCache = new Map<string, DarkInspectKind>()
+let sharedInspectCanvas: HTMLCanvasElement | null = null
+const detectedImageTone = reactive<Record<string, DarkInspectKind>>({})
+
+function inspectImageDarkness(img: HTMLImageElement): DarkInspectKind | null {
+  if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0)
+    return null
+  try {
+    if (!sharedInspectCanvas) {
+      sharedInspectCanvas = document.createElement('canvas')
+      sharedInspectCanvas.width = 24
+      sharedInspectCanvas.height = 24
+    }
+    const ctx = sharedInspectCanvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx)
+      return null
+    ctx.clearRect(0, 0, 24, 24)
+    ctx.drawImage(img, 0, 0, 24, 24)
+    const { data } = ctx.getImageData(0, 0, 24, 24)
+    let visibleCount = 0
+    let darkMonoCount = 0
+    let darkCount = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3]
+      if (a <= 24)
+        continue
+      const r = data[i]
+      const g = data[i + 1]
+      const b = data[i + 2]
+      const maxC = Math.max(r, g, b)
+      const minC = Math.min(r, g, b)
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b
+      visibleCount++
+      if (maxC <= 55 && maxC - minC <= 24)
+        darkMonoCount++
+      if (luma <= 58)
+        darkCount++
+    }
+    if (visibleCount === 0)
+      return 'normal'
+    if (darkMonoCount / visibleCount >= 0.96)
+      return 'mono-dark'
+    if (darkCount / visibleCount >= 0.88)
+      return 'dark'
+    return 'normal'
+  }
+  catch {
+    return null
+  }
+}
+
+function handlePreviewImageLoad(e: Event, url?: string) {
+  if (!url)
+    return
+  const cached = imgToneCache.get(url)
+  if (cached) {
+    if (detectedImageTone[url] !== cached)
+      detectedImageTone[url] = cached
+    return
+  }
+  const img = e.target as HTMLImageElement | null
+  if (!img)
+    return
+  const kind = inspectImageDarkness(img)
+  if (!kind)
+    return
+  if (imgToneCache.size >= 500)
+    imgToneCache.clear()
+  imgToneCache.set(url, kind)
+  detectedImageTone[url] = kind
+}
+
 function isMonoLocalIcon(src?: string) {
-  return Boolean(src && src.toLowerCase().includes('/iconify-mono--'))
+  if (!src)
+    return false
+  const lower = src.toLowerCase()
+  return lower.includes('/iconify-mono--') || lower.includes('/igoutu-mono-')
+}
+
+function isIgoutuMono(item: Panel.IgoutuSearchItem) {
+  if (!item.isColor || item.isMono || isMonoLocalIcon(item.localSrc))
+    return true
+  if (IGOUTU_DARK_MONO_PLATFORMS.has((item.platform || '').trim().toLowerCase()))
+    return true
+  return detectedImageTone[item.previewUrl] === 'mono-dark'
+}
+
+function needsLightPlateInDark(url?: string, excludeMono = false) {
+  if (!isDarkNow.value || !url)
+    return false
+  if (excludeMono && isMonoLocalIcon(url))
+    return false
+  const kind = detectedImageTone[url]
+  return kind === 'mono-dark' || kind === 'dark'
 }
 
 const downloadedIgoutuIcons = computed(() => {
@@ -862,7 +987,7 @@ onBeforeUnmount(() => {
             :title="`${item.host} · ${item.label} (${item.source})`"
             @click="handleSelectSiteIcon(item)"
           >
-            <div class="sp-igoutu-thumb">
+            <div class="sp-igoutu-thumb" :class="{ 'is-light-plate': needsLightPlateInDark(item.previewUrl) }">
               <NSpin v-if="downloadingId === item.id" size="small" />
               <img
                 v-else
@@ -871,6 +996,7 @@ onBeforeUnmount(() => {
                 loading="lazy"
                 decoding="async"
                 class="sp-igoutu-img"
+                @load="handlePreviewImageLoad($event, item.previewUrl)"
               >
             </div>
             <span class="sp-igoutu-name">{{ item.label }}</span>
@@ -910,7 +1036,11 @@ onBeforeUnmount(() => {
               :alt="item.fileName"
               loading="lazy"
               class="sp-local-chip-img"
-              :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+              :class="{
+                'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src),
+                'is-light-plate': needsLightPlateInDark(item.src, true),
+              }"
+              @load="handlePreviewImageLoad($event, item.src)"
             >
             <span class="sp-local-chip-name">{{ item.fileName }}</span>
             <button
@@ -1007,7 +1137,11 @@ onBeforeUnmount(() => {
               :alt="item.fileName"
               loading="lazy"
               class="sp-local-chip-img"
-              :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+              :class="{
+                'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src),
+                'is-light-plate': needsLightPlateInDark(item.src, true),
+              }"
+              @load="handlePreviewImageLoad($event, item.src)"
             >
             <span class="sp-local-chip-name">{{ item.fileName }}</span>
             <button
@@ -1055,7 +1189,10 @@ onBeforeUnmount(() => {
             :title="`${item.name}${item.platform ? ` (${item.platform})` : ''}`"
             @click="handleSelectIgoutu(item)"
           >
-            <div class="sp-igoutu-thumb">
+            <div
+              class="sp-igoutu-thumb"
+              :class="{ 'is-light-plate': isDarkNow && !isIgoutuMono(item) && detectedImageTone[item.previewUrl] === 'dark' }"
+            >
               <NSpin v-if="downloadingId === item.id" size="small" />
               <img
                 v-else
@@ -1064,6 +1201,8 @@ onBeforeUnmount(() => {
                 loading="lazy"
                 decoding="async"
                 class="sp-igoutu-img"
+                :class="{ 'sp-mono-invert': isDarkNow && isIgoutuMono(item) }"
+                @load="handlePreviewImageLoad($event, item.previewUrl)"
               >
             </div>
             <span class="sp-igoutu-name">{{ item.name }}</span>
@@ -1205,13 +1344,14 @@ onBeforeUnmount(() => {
             :title="item.fileName"
             @click="handlePickLocalIcon(item.src)"
           >
-            <div class="sp-igoutu-thumb">
+            <div class="sp-igoutu-thumb" :class="{ 'is-light-plate': needsLightPlateInDark(item.src, true) }">
               <img
                 :src="item.src"
                 :alt="item.fileName"
                 loading="lazy"
                 class="sp-igoutu-img"
                 :class="{ 'sp-mono-invert': isDarkNow && isMonoLocalIcon(item.src) }"
+                @load="handlePreviewImageLoad($event, item.src)"
               >
             </div>
             <span class="sp-igoutu-name">{{ item.fileName }}</span>
@@ -1422,6 +1562,13 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.sp-local-chip-img.is-light-plate {
+  background-color: rgba(226, 232, 240, 0.90);
+  border-radius: 4px;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
 .sp-local-chip-name {
   font-size: 12px;
   color: var(--sp-ink);
@@ -1509,6 +1656,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: var(--sp-ui-radius-xs);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-igoutu-thumb.is-light-plate {
+  background-color: rgba(226, 232, 240, 0.90);
+  padding: 3px;
+  box-sizing: border-box;
 }
 
 .sp-igoutu-img {

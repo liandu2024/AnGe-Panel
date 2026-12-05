@@ -6,6 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -2325,5 +2328,125 @@ func TestItemIconGroupVisibilitySharedAndPrivate(t *testing.T) {
 	raw = postJSON(rPublic, "/group/getList", map[string]any{"groupType": "website"})
 	if err := json.Unmarshal(raw, &groupListResp); err != nil || groupListResp.Code != 0 || len(groupListResp.Data.List) != 1 || groupListResp.Data.List[0].Title != "Imported Shared" {
 		t.Fatalf("expected only Imported Shared visible in public mode after overwrite, got %s", string(raw))
+	}
+}
+
+func TestIgoutuMonoPNGDetectionAndDownload(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u := models.User{Username: "igmono", Name: "IGMono", Status: 1, Role: 1}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+
+	makePNG := func(c1, c2 color.NRGBA) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+		for y := 2; y < 14; y++ {
+			for x := 2; x < 14; x++ {
+				if (x+y)%2 == 0 {
+					img.SetNRGBA(x, y, c1)
+				} else {
+					img.SetNRGBA(x, y, c2)
+				}
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatalf("encode png failed: %v", err)
+		}
+		return buf.Bytes()
+	}
+
+	monoTwoTonePNG := makePNG(color.NRGBA{0, 0, 0, 255}, color.NRGBA{0, 0, 0, 80})
+	colorfulPNG := makePNG(color.NRGBA{32, 160, 255, 255}, color.NRGBA{255, 196, 0, 255})
+
+	ig := &IgoutuIcon{
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Host == "search.icons8.com" {
+					payload := `{"success":true,"parameters":{"countAll":2},"icons":[{"id":"monoTwo1","name":"ipv6","commonName":"ipv6","category":"Tech","platform":"m_two_tone","isColor":true},{"id":"colorSt1","name":"ipv6","commonName":"ipv6","category":"Tech","platform":"stickers","isColor":true}]}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(payload)),
+					}, nil
+				}
+				if req.URL.Host == "img.icons8.com" {
+					id := req.URL.Query().Get("id")
+					data := colorfulPNG
+					if id == "monoTwo1" {
+						data = monoTwoTonePNG
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"image/png"}},
+						Body:       io.NopCloser(bytes.NewReader(data)),
+					}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+			}),
+		},
+	}
+
+	r := newTestRouterWithUser(u)
+	r.GET("/search", ig.Search)
+	r.POST("/download", ig.Download)
+
+	// 1. 搜索返回 isMono：m_two_tone 虽然 isColor=true 但 isMono=true；stickers isMono=false
+	ws := httptest.NewRecorder()
+	r.ServeHTTP(ws, httptest.NewRequest(http.MethodGet, "/search?q=ipv6", nil))
+	var sResp struct {
+		Code int `json:"code"`
+		Data struct {
+			Items []struct {
+				ID         string `json:"id"`
+				IsMono     bool   `json:"isMono"`
+				Downloaded bool   `json:"downloaded"`
+				LocalSrc   string `json:"localSrc"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(ws.Body.Bytes(), &sResp); err != nil || sResp.Code != 0 || len(sResp.Data.Items) != 2 {
+		t.Fatalf("search failed: %s", ws.Body.String())
+	}
+	if !sResp.Data.Items[0].IsMono || sResp.Data.Items[1].IsMono {
+		t.Fatalf("unexpected isMono flags: %+v", sResp.Data.Items)
+	}
+
+	// 2. 下载双色黑 PNG -> 应落盘为 igoutu-mono-monoTwo1.png
+	wdMono := httptest.NewRecorder()
+	reqMono := httptest.NewRequest(http.MethodPost, "/download", strings.NewReader(`{"id":"monoTwo1","name":"ipv6","platform":"m_two_tone"}`))
+	reqMono.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wdMono, reqMono)
+	var dlMono struct {
+		Code int `json:"code"`
+		Data struct {
+			Src string `json:"src"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wdMono.Body.Bytes(), &dlMono); err != nil || dlMono.Code != 0 || !strings.Contains(dlMono.Data.Src, "/igoutu-mono-monoTwo1.png") {
+		t.Fatalf("expected mono png saved with igoutu-mono- prefix, got %s", wdMono.Body.String())
+	}
+
+	// 3. 下载彩色 PNG -> 应落盘为 igoutu-colorSt1.png（不带 mono 前缀）
+	wdColor := httptest.NewRecorder()
+	reqColor := httptest.NewRequest(http.MethodPost, "/download", strings.NewReader(`{"id":"colorSt1","name":"ipv6","platform":"stickers"}`))
+	reqColor.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wdColor, reqColor)
+	var dlColor struct {
+		Code int `json:"code"`
+		Data struct {
+			Src string `json:"src"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wdColor.Body.Bytes(), &dlColor); err != nil || dlColor.Code != 0 || !strings.Contains(dlColor.Data.Src, "/igoutu-colorSt1.png") {
+		t.Fatalf("expected colorful png saved with igoutu- prefix, got %s", wdColor.Body.String())
+	}
+
+	// 4. 再次搜索应准确识别 igoutu-mono-monoTwo1.png 已下载
+	ws2 := httptest.NewRecorder()
+	r.ServeHTTP(ws2, httptest.NewRequest(http.MethodGet, "/search?q=ipv6", nil))
+	if err := json.Unmarshal(ws2.Body.Bytes(), &sResp); err != nil || sResp.Code != 0 || !sResp.Data.Items[0].Downloaded || !strings.Contains(sResp.Data.Items[0].LocalSrc, "/igoutu-mono-monoTwo1.png") {
+		t.Fatalf("expected search to match downloaded mono icon, got %s", ws2.Body.String())
 	}
 }

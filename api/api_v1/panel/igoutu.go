@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -380,12 +381,101 @@ type igoutuSearchUpstream struct {
 	} `json:"icons"`
 }
 
-func igoutuLocalRelPath(userID uint, sourceID string) string {
+func igoutuLocalRelPath(userID uint, sourceID string, mono bool) string {
 	configUpload := strings.TrimRight(strings.TrimSpace(global.Config.GetValueString("base", "source_path")), "/")
 	if configUpload == "" {
 		configUpload = "./uploads"
 	}
+	if mono {
+		return fmt.Sprintf("%s/igoutu/u%d/igoutu-mono-%s.png", configUpload, userID, sourceID)
+	}
 	return fmt.Sprintf("%s/igoutu/u%d/igoutu-%s.png", configUpload, userID, sourceID)
+}
+
+var igoutuDarkMonoPlatforms = map[string]struct{}{
+	"ios7":                   {},
+	"ios_filled":             {},
+	"ios_glyphs":             {},
+	"m_outlined":             {},
+	"m_rounded":              {},
+	"m_sharp":                {},
+	"m_two_tone":             {},
+	"material":               {},
+	"material-outlined":      {},
+	"material-rounded":       {},
+	"material-sharp":         {},
+	"material-two-tone":      {},
+	"win10":                  {},
+	"win8":                   {},
+	"android":                {},
+	"androidl":               {},
+	"fluent-systems-regular": {},
+	"fluent-systems-filled":  {},
+	"plumpy":                 {},
+	"glyph-neue":             {},
+	"p1em":                   {},
+	"small":                  {},
+	"tiny-glyph":             {},
+	"sf-regular":             {},
+	"sf-regular-filled":      {},
+	"sf-black":               {},
+	"sf-black-filled":        {},
+	"sf-ultralight":          {},
+	"sf-ultralight-filled":   {},
+}
+
+func isIgoutuMonoPlatform(platform string, isColor bool) bool {
+	if !isColor {
+		return true
+	}
+	_, ok := igoutuDarkMonoPlatforms[strings.ToLower(strings.TrimSpace(platform))]
+	return ok
+}
+
+// isMonochromeDarkPNG 检测 PNG 图标是否几乎全部为纯黑/深灰单色透明像素（如 ios7、m_two_tone、plumpy）
+func isMonochromeDarkPNG(raw []byte) (isMono bool, decoded bool) {
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return false, false
+	}
+	bounds := img.Bounds()
+	visibleCount := 0
+	darkMonoCount := 0
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r32, g32, b32, a32 := img.At(x, y).RGBA()
+			a := a32 >> 8
+			if a <= 24 {
+				continue
+			}
+			// 还原非预乘 RGB（RGBA() 返回预乘 16-bit 值）
+			r := (r32 * 255) / a32
+			g := (g32 * 255) / a32
+			b := (b32 * 255) / a32
+			maxC := r
+			if g > maxC {
+				maxC = g
+			}
+			if b > maxC {
+				maxC = b
+			}
+			minC := r
+			if g < minC {
+				minC = g
+			}
+			if b < minC {
+				minC = b
+			}
+			visibleCount++
+			if maxC <= 55 && (maxC-minC) <= 24 {
+				darkMonoCount++
+			}
+		}
+	}
+	if visibleCount == 0 {
+		return false, true
+	}
+	return darkMonoCount*100 >= visibleCount*96, true
 }
 
 func igoutuPublicURL(storedPath string) string {
@@ -509,8 +599,13 @@ func (a *IgoutuIcon) Search(c *gin.Context) {
 			name = sourceID
 		}
 
-		expectedPath := igoutuLocalRelPath(userInfo.ID, sourceID)
-		localSrc, downloaded := existingByPath[expectedPath]
+		isMono := isIgoutuMonoPlatform(raw.Platform, raw.IsColor)
+		monoPath := igoutuLocalRelPath(userInfo.ID, sourceID, true)
+		colorPath := igoutuLocalRelPath(userInfo.ID, sourceID, false)
+		localSrc, downloaded := existingByPath[monoPath]
+		if !downloaded {
+			localSrc, downloaded = existingByPath[colorPath]
+		}
 
 		items = append(items, gin.H{
 			"id":         sourceID,
@@ -519,6 +614,7 @@ func (a *IgoutuIcon) Search(c *gin.Context) {
 			"category":   strings.TrimSpace(raw.Category),
 			"platform":   strings.TrimSpace(raw.Platform),
 			"isColor":    raw.IsColor,
+			"isMono":     isMono,
 			"previewUrl": "/api/panel/icon/igoutu/preview/" + url.PathEscape(sourceID),
 			"downloaded": downloaded,
 			"localSrc":   localSrc,
@@ -583,17 +679,17 @@ func (a *IgoutuIcon) Download(c *gin.Context) {
 	unlock := a.lockDownloadKey(fmt.Sprintf("%d:%s", userInfo.ID, sourceID))
 	defer unlock()
 
-	storedPath := igoutuLocalRelPath(userInfo.ID, sourceID)
-	publicURL := igoutuPublicURL(storedPath)
+	monoPath := igoutuLocalRelPath(userInfo.ID, sourceID, true)
+	colorPath := igoutuLocalRelPath(userInfo.ID, sourceID, false)
 
 	var existing models.File
 	if global.Db != nil {
-		if err := global.Db.Where("user_id = ? AND src = ?", userInfo.ID, storedPath).First(&existing).Error; err == nil {
-			if _, statErr := os.Stat(storedPath); statErr == nil {
+		if err := global.Db.Where("user_id = ? AND src IN ?", userInfo.ID, []string{monoPath, colorPath}).First(&existing).Error; err == nil {
+			if _, statErr := os.Stat(existing.Src); statErr == nil {
 				apiReturn.SuccessData(c, gin.H{
 					"id":       existing.ID,
 					"sourceId": sourceID,
-					"src":      publicURL,
+					"src":      igoutuPublicURL(existing.Src),
 					"fileName": existing.FileName,
 					"reused":   true,
 				})
@@ -616,6 +712,13 @@ func (a *IgoutuIcon) Download(c *gin.Context) {
 		return
 	}
 
+	isMono, decoded := isMonochromeDarkPNG(rawPNG)
+	if !decoded {
+		_, isMono = igoutuDarkMonoPlatforms[strings.ToLower(strings.TrimSpace(req.Platform))]
+	}
+	storedPath := igoutuLocalRelPath(userInfo.ID, sourceID, isMono)
+	publicURL := igoutuPublicURL(storedPath)
+
 	if err := writeFileAtomic(storedPath, rawPNG); err != nil {
 		apiReturn.Error(c, "保存图标文件失败")
 		return
@@ -633,10 +736,19 @@ func (a *IgoutuIcon) Download(c *gin.Context) {
 	var fileID uint
 	if existing.ID != 0 {
 		fileID = existing.ID
-		if global.Db != nil && existing.FileName != displayName {
-			if err := global.Db.Model(&models.File{}).Where("id = ? AND user_id = ?", existing.ID, userInfo.ID).Update("file_name", displayName).Error; err != nil {
-				apiReturn.ErrorDatabase(c, err.Error())
-				return
+		if global.Db != nil {
+			updates := map[string]any{}
+			if existing.FileName != displayName {
+				updates["file_name"] = displayName
+			}
+			if existing.Src != storedPath {
+				updates["src"] = storedPath
+			}
+			if len(updates) > 0 {
+				if err := global.Db.Model(&models.File{}).Where("id = ? AND user_id = ?", existing.ID, userInfo.ID).Updates(updates).Error; err != nil {
+					apiReturn.ErrorDatabase(c, err.Error())
+					return
+				}
 			}
 		}
 	} else if global.Db != nil {

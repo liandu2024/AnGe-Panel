@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { NButton, NEllipsis, NImage, NImageGroup, NInput, NSpin, useDialog, useMessage } from 'naive-ui'
+import { NButton, NEllipsis, NImage, NImageGroup, NInput, NSpin, useDialog, useMessage, useOsTheme } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { deletes, getList } from '@/api/system/file'
 import { AppPagination, RoundCardModal, SvgIcon } from '@/components/common'
 import { copyToClipboard, timeFormat } from '@/utils/cmn'
 import { t } from '@/locales'
-import { usePanelState } from '@/store'
+import { useAppStore, usePanelState } from '@/store'
 
 interface InfoModalState {
   show: boolean
@@ -25,6 +25,8 @@ const imageList = ref<File.Info[]>([])
 const ms = useMessage()
 const dialog = useDialog()
 const panelStore = usePanelState()
+const appStore = useAppStore()
+const osTheme = useOsTheme()
 const loading = ref(false)
 
 const currentFileType = ref<'icon' | 'wallpaper'>('icon')
@@ -32,6 +34,30 @@ const usageFilter = ref<UsageFilter>('all')
 const searchKeyword = ref('')
 const currentPage = ref(1)
 const pageSize = ref(ICON_PAGE_SIZE)
+
+const isDarkNow = computed(() => {
+  if (appStore.theme === 'dark')
+    return true
+  if (appStore.theme === 'light')
+    return false
+  return osTheme.value === 'dark'
+})
+
+function isMonoIconSrc(src?: string) {
+  if (!src)
+    return false
+  const lower = src.toLowerCase()
+  return lower.includes('/iconify-mono--') || lower.includes('/igoutu-mono-')
+}
+
+function getPreviewImgStyle(src?: string) {
+  if (currentFileType.value === 'wallpaper')
+    return 'width:100%;height:100%;object-fit:cover;'
+  const base = 'max-width:56px;max-height:56px;object-fit:contain;'
+  if (isDarkNow.value && isMonoIconSrc(src))
+    return `${base}filter:brightness(0) invert(0.95);`
+  return base
+}
 
 const currentTypeLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.baseSettings.wallpaper') : t('common.icon')))
 const currentAssetCategoryLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.uploadsFileManager.wallpapers') : t('apps.uploadsFileManager.iconAssets')))
@@ -409,7 +435,7 @@ onMounted(() => {
               <NImage
                 :lazy="true"
                 :src="item.src"
-                :img-props="{ style: currentFileType === 'wallpaper' ? 'width:100%;height:100%;object-fit:cover;' : 'max-width:56px;max-height:56px;object-fit:contain;' }"
+                :img-props="{ style: getPreviewImgStyle(item.src) }"
               />
               <span
                 v-if="item.inUse"
