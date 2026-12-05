@@ -781,6 +781,7 @@ function renderNetworkSvg(slot: ActiveLinkSlot, size = 15) {
 const globalMaxLinkCount = computed(() =>
   Math.max(1, maxLinkCountByType.value.website, maxLinkCountByType.value.webpage),
 )
+const canSwitchNetwork = computed(() => globalMaxLinkCount.value > 1)
 
 function getLinkSlotLabel(slot: number): string {
   if (slot <= 0)
@@ -947,6 +948,8 @@ function handleMobileThemeDropdownUpdate(show: boolean) {
 }
 
 function handleMobileNetworkDropdownUpdate(show: boolean) {
+  if (show && !canSwitchNetwork.value)
+    return
   mobileNetworkDropdownShow.value = show
   if (show)
     mobileThemeDropdownShow.value = false
@@ -2695,13 +2698,15 @@ onUnmounted(() => {
                 <NDropdown
                   trigger="click"
                   placement="bottom-end"
+                  :disabled="!canSwitchNetwork"
                   :options="networkDropdownOptions"
                   @select="handleSelectLinkSlot"
                 >
                   <button
                     type="button"
                     class="sp-tool-btn sp-theme-trigger sp-network-trigger"
-                    :class="{ 'is-custom-slot': activeLinkSlot !== 0 }"
+                    :class="{ 'is-custom-slot': canSwitchNetwork && activeLinkSlot !== 0 }"
+                    :disabled="!canSwitchNetwork"
                     :title="currentNetworkTitle"
                     :aria-label="currentNetworkTitle"
                   >
@@ -2929,6 +2934,7 @@ onUnmounted(() => {
                     :show="mobileNetworkDropdownShow"
                     trigger="click"
                     placement="bottom-end"
+                    :disabled="!canSwitchNetwork"
                     :options="networkDropdownOptions"
                     @update:show="handleMobileNetworkDropdownUpdate"
                     @select="handleSelectLinkSlot"
@@ -2936,7 +2942,8 @@ onUnmounted(() => {
                     <button
                       type="button"
                       class="sp-tool-btn sp-theme-trigger sp-network-trigger"
-                      :class="{ 'is-custom-slot': activeLinkSlot !== 0 }"
+                      :class="{ 'is-custom-slot': canSwitchNetwork && activeLinkSlot !== 0 }"
+                      :disabled="!canSwitchNetwork"
                       :title="currentNetworkTitle"
                       :aria-label="currentNetworkTitle"
                     >
