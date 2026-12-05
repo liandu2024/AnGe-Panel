@@ -499,6 +499,20 @@ func (a *ItemIcon) GetListByGroupId(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	itemIcons := []models.ItemIcon{}
 
+	if base.GetCurrentVisitMode(c) == base.VISIT_MODE_PUBLIC {
+		var publicGroupCount int64
+		if err := global.Db.Model(&models.ItemIconGroup{}).
+			Where("id = ? AND user_id = ? AND (is_private = ? OR is_private IS NULL)", req.ItemIconGroupId, userInfo.ID, false).
+			Count(&publicGroupCount).Error; err != nil {
+			apiReturn.ErrorDatabase(c, err.Error())
+			return
+		}
+		if publicGroupCount == 0 {
+			apiReturn.SuccessListData(c, itemIcons, 0)
+			return
+		}
+	}
+
 	if err := global.Db.Order("pinned DESC, sort ASC, created_at DESC").Find(&itemIcons, "item_icon_group_id = ? AND user_id=?", req.ItemIconGroupId, userInfo.ID).Error; err != nil {
 		apiReturn.ErrorDatabase(c, err.Error())
 		return
@@ -724,6 +738,7 @@ type importOverwriteGroup struct {
 	Description string            `json:"description"`
 	Sort        int               `json:"sort"`
 	GroupType   string            `json:"groupType"`
+	IsPrivate   bool              `json:"isPrivate"`
 	Items       []models.ItemIcon `json:"items"`
 	Children    []models.ItemIcon `json:"children"`
 }
@@ -773,6 +788,7 @@ func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
 			Description: truncateRunes(strings.TrimSpace(g.Description), 500),
 			Sort:        sortVal,
 			GroupType:   normalizeGroupType(g.GroupType),
+			IsPrivate:   g.IsPrivate,
 			UserId:      userInfo.ID,
 		}
 		if grp.Icon == "" {

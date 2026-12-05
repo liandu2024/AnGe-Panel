@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, NInputGroup, NSelect, useMessage } from 'naive-ui'
+import { VueDraggable } from 'vue-draggable-plus'
 import IconEditor from './IconEditor.vue'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { edit, getSiteFavicon } from '@/api/panel/itemIcon'
@@ -133,6 +134,13 @@ const domainParts = computed(() => extractDomainParts(model.value.url))
 const capitalizedDomainPrefix = computed(() => capitalizeFirst(domainParts.value.prefix))
 const capitalizedDomainName = computed(() => capitalizeFirst(domainParts.value.domain))
 const hasNoteContent = computed(() => (model.value.note || '').trim().length > 0)
+const draggableExtraLinks = computed<ExtraLinkDraft[]>({
+  get: () => (Array.isArray(model.value.extraLinks) ? (model.value.extraLinks as ExtraLinkDraft[]) : []),
+  set: (list) => {
+    model.value.extraLinks = list
+  },
+})
+const canSortExtraLinks = computed(() => draggableExtraLinks.value.length > 1)
 
 const modalTabs = computed(() => {
   const list: Array<{ key: EditModalTab; label: string; icon: string; dot?: boolean }> = [
@@ -206,6 +214,22 @@ function handleRemoveExtraLink(index: number) {
   if (!Array.isArray(model.value.extraLinks))
     return
   model.value.extraLinks.splice(index, 1)
+}
+
+function handleMoveExtraLink(index: number, delta: -1 | 1, e?: KeyboardEvent) {
+  const list = draggableExtraLinks.value
+  const targetIndex = index + delta
+  if (targetIndex < 0 || targetIndex >= list.length)
+    return
+  const nextList = [...list]
+  const [moved] = nextList.splice(index, 1)
+  nextList.splice(targetIndex, 0, moved)
+  draggableExtraLinks.value = nextList
+  const listEl = (e?.currentTarget as HTMLElement | null)?.closest('.sp-extra-links-list')
+  nextTick(() => {
+    const handles = listEl?.querySelectorAll<HTMLElement>('.sp-extra-link-drag')
+    handles?.[targetIndex]?.focus()
+  })
 }
 
 function handleExtraLinkUrlBlur(index: number) {
@@ -540,12 +564,36 @@ watch(() => props.visible, (newValue) => {
               </NButton>
             </div>
 
-            <div v-if="model.extraLinks && model.extraLinks.length > 0" class="sp-extra-links-list">
+            <VueDraggable
+              v-if="draggableExtraLinks.length > 0"
+              v-model="draggableExtraLinks"
+              tag="div"
+              class="sp-extra-links-list"
+              draggable=".sp-extra-link-row"
+              handle=".sp-extra-link-drag"
+              ghost-class="sp-extra-link-row-ghost"
+              chosen-class="sp-extra-link-row-chosen"
+              :animation="180"
+              :disabled="!canSortExtraLinks"
+            >
               <div
-                v-for="(link, idx) in model.extraLinks"
-                :key="(link as ExtraLinkDraft)._uid ?? idx"
+                v-for="(link, idx) in draggableExtraLinks"
+                :key="link._uid ?? idx"
                 class="sp-extra-link-row"
               >
+                <span
+                  class="sp-extra-link-drag"
+                  :class="{ 'is-disabled': !canSortExtraLinks }"
+                  role="button"
+                  :tabindex="canSortExtraLinks ? 0 : -1"
+                  :title="canSortExtraLinks ? $t('iconItem.dragSortLink') : undefined"
+                  :aria-label="$t('iconItem.dragSortLink')"
+                  :aria-disabled="!canSortExtraLinks"
+                  @keydown.up.prevent="handleMoveExtraLink(idx, -1, $event)"
+                  @keydown.down.prevent="handleMoveExtraLink(idx, 1, $event)"
+                >
+                  <SvgIcon icon="lucide:grip-vertical" class="text-[15px]" />
+                </span>
                 <NInput
                   v-model:value="link.title"
                   size="small"
@@ -573,7 +621,7 @@ watch(() => props.visible, (newValue) => {
                   <SvgIcon icon="lucide:trash-2" class="text-[14px]" />
                 </button>
               </div>
-            </div>
+            </VueDraggable>
           </div>
         </div>
 
@@ -834,6 +882,62 @@ watch(() => props.visible, (newValue) => {
   display: flex;
   align-items: center;
   gap: 6px;
+  border-radius: var(--sp-ui-radius-xs);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-extra-link-row-chosen {
+  background-color: var(--sp-subtle);
+}
+
+.sp-extra-link-row-ghost {
+  opacity: 0.45;
+  background-color: var(--sp-accent-tint);
+  outline: 1px dashed var(--sp-accent);
+  outline-offset: -1px;
+}
+
+.sp-extra-link-drag {
+  width: 22px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: var(--sp-ui-radius-xs);
+  color: var(--sp-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    color var(--sp-dur-fast) var(--sp-ease),
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-extra-link-drag :deep(svg) {
+  pointer-events: none;
+}
+
+.sp-extra-link-drag:hover:not(.is-disabled) {
+  color: var(--sp-ink);
+  background-color: var(--sp-subtle);
+}
+
+.sp-extra-link-drag:active:not(.is-disabled) {
+  cursor: grabbing;
+  color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+}
+
+.sp-extra-link-drag:focus-visible {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: -2px;
+}
+
+.sp-extra-link-drag.is-disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .sp-extra-link-label {
@@ -933,7 +1037,8 @@ watch(() => props.visible, (newValue) => {
   }
 
   .sp-extra-link-label {
-    width: 100%;
+    flex: 1 1 calc(100% - 28px);
+    width: auto;
   }
 }
 </style>

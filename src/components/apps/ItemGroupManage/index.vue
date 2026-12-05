@@ -28,6 +28,7 @@ function createDefaultGroup(groupType: 'website' | 'webpage'): Panel.ItemIconGro
     icon: 'lucide:folder',
     sort: 9999,
     groupType,
+    isPrivate: false,
   }
 }
 
@@ -58,7 +59,10 @@ function handleAddGroup() {
 
 function handleEditGroup(groupInfo: Panel.ItemIconGroup) {
   editModalArg.value.editStatus = 2
-  editModalArg.value.model = { ...groupInfo }
+  editModalArg.value.model = {
+    ...groupInfo,
+    isPrivate: Boolean(groupInfo.isPrivate),
+  }
   editModalArg.value.show = true
 }
 
@@ -142,6 +146,7 @@ function handleSaveGroup() {
       ...editModalArg.value.model,
       title: (editModalArg.value.model.title || '').trim(),
       groupType: editModalArg.value.model.groupType || currentGroupType.value,
+      isPrivate: Boolean(editModalArg.value.model.isPrivate),
     }).then(({ code, msg }) => {
       if (code !== 0) {
         ms.error(msg || t('common.saveFail'))
@@ -256,6 +261,13 @@ onMounted(() => {
             <span class="truncate text-[13.5px] font-medium" style="color: var(--sp-ink);">
               {{ item.title }}
             </span>
+            <span
+              class="sp-gm-visibility-tag"
+              :class="item.isPrivate ? 'is-private' : 'is-shared'"
+              :title="item.isPrivate ? $t('apps.itemGroupManage.visibilityPrivateHint') : $t('apps.itemGroupManage.visibilitySharedHint')"
+            >
+              {{ item.isPrivate ? $t('apps.itemGroupManage.visibilityPrivate') : $t('apps.itemGroupManage.visibilityShared') }}
+            </span>
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
@@ -300,6 +312,39 @@ onMounted(() => {
             show-count
             :input-props="{ enterkeyhint: 'done' }"
           />
+        </NFormItem>
+        <NFormItem path="isPrivate" :label="$t('apps.itemGroupManage.visibility')">
+          <div class="sp-gm-visibility-field">
+            <div
+              class="sp-segment-group sp-gm-visibility-segment"
+              role="radiogroup"
+              :aria-label="$t('apps.itemGroupManage.visibility')"
+            >
+              <button
+                type="button"
+                role="radio"
+                class="sp-segment-btn sp-gm-visibility-btn"
+                :class="{ 'is-active': !editModalArg.model.isPrivate }"
+                :aria-checked="!editModalArg.model.isPrivate"
+                @click="editModalArg.model.isPrivate = false"
+              >
+                {{ $t('apps.itemGroupManage.visibilityShared') }}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                class="sp-segment-btn sp-gm-visibility-btn"
+                :class="{ 'is-active': Boolean(editModalArg.model.isPrivate) }"
+                :aria-checked="Boolean(editModalArg.model.isPrivate)"
+                @click="editModalArg.model.isPrivate = true"
+              >
+                {{ $t('apps.itemGroupManage.visibilityPrivate') }}
+              </button>
+            </div>
+            <div class="sp-gm-visibility-hint">
+              {{ editModalArg.model.isPrivate ? $t('apps.itemGroupManage.visibilityPrivateHint') : $t('apps.itemGroupManage.visibilitySharedHint') }}
+            </div>
+          </div>
         </NFormItem>
       </NForm>
       <template #footer>
@@ -424,5 +469,55 @@ onMounted(() => {
   border-style: dashed;
   border-color: var(--sp-accent);
   background-color: var(--sp-accent-tint);
+}
+
+.sp-gm-visibility-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--sp-ui-radius-xs);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.sp-gm-visibility-tag.is-shared {
+  color: var(--sp-accent);
+  background-color: var(--sp-accent-tint);
+  border-color: var(--sp-accent-ring);
+}
+
+.sp-gm-visibility-tag.is-private {
+  color: var(--sp-ink-secondary);
+  background-color: var(--sp-subtle);
+  border-color: var(--sp-border);
+}
+
+.sp-gm-visibility-field {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-gm-visibility-segment {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.sp-gm-visibility-btn {
+  width: 100%;
+}
+
+.sp-gm-visibility-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sp-ink-muted);
 }
 </style>

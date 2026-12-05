@@ -21,6 +21,16 @@ type getListRequest struct {
 	GroupType string `json:"groupType"`
 }
 
+type itemIconGroupEditRequest struct {
+	ID          uint   `json:"id"`
+	Icon        string `json:"icon"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+	GroupType   string `json:"groupType"`
+	IsPrivate   *bool  `json:"isPrivate"`
+}
+
 var groupInitLockPool keyedLockPool[uint]
 
 func lockGroupInit(userID uint) func() {
@@ -35,11 +45,15 @@ func normalizeGroupType(groupType string) string {
 	return "website"
 }
 
-func queryUserGroups(db *gorm.DB, userID uint, rawGroupType string) ([]models.ItemIconGroup, error) {
+func queryUserGroups(db *gorm.DB, userID uint, rawGroupType string, onlyPublic bool) ([]models.ItemIconGroup, error) {
 	groups := []models.ItemIconGroup{}
 	query := db.Order("sort ASC, created_at ASC").Where("user_id=?", userID)
 	if strings.TrimSpace(rawGroupType) != "" {
 		query = query.Where("group_type=?", normalizeGroupType(rawGroupType))
+	}
+	if onlyPublic {
+		// 兼容历史库迁移后可能为 NULL 的存量记录，未显式设为私有的分组均视为共享
+		query = query.Where("(is_private = ? OR is_private IS NULL)", false)
 	}
 	if err := query.Find(&groups).Error; err != nil {
 		return nil, err
@@ -57,7 +71,7 @@ func fetchOrInitUserGroups(db *gorm.DB, userID uint, rawGroupType string, readOn
 	}
 
 	if emptyTypeCount == 0 {
-		groups, err := queryUserGroups(db, userID, rawGroupType)
+		groups, err := queryUserGroups(db, userID, rawGroupType, readOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +79,7 @@ func fetchOrInitUserGroups(db *gorm.DB, userID uint, rawGroupType string, readOn
 			return groups, nil
 		}
 	} else if readOnly {
-		return queryUserGroups(db, userID, rawGroupType)
+		return queryUserGroups(db, userID, rawGroupType, true)
 	}
 
 	unlock := lockGroupInit(userID)
@@ -84,7 +98,7 @@ func fetchOrInitUserGroups(db *gorm.DB, userID uint, rawGroupType string, readOn
 		}
 
 		var err error
-		groups, err = queryUserGroups(tx, userID, rawGroupType)
+		groups, err = queryUserGroups(tx, userID, rawGroupType, false)
 		if err != nil {
 			return err
 		}
@@ -152,7 +166,7 @@ func fetchOrInitUserGroups(db *gorm.DB, userID uint, rawGroupType string, readOn
 
 func (a *ItemIconGroup) Edit(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
-	req := models.ItemIconGroup{}
+	req := itemIconGroupEditRequest{}
 
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
@@ -165,11 +179,10 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 		return
 	}
 
-	req.UserId = userInfo.ID
 	rawGroupType := strings.TrimSpace(req.GroupType)
 
 	if req.ID != 0 {
-		// 先查原记录确认归属（兼容 MySQL 未改动保存，并保留未显式传入时的原 group_type）
+		// 先查原记录确认归属（兼容 MySQL 未改动保存，并保留未显式传入时的原 group_type / is_private）
 		var existing models.ItemIconGroup
 		if err := global.Db.Where("id=? AND user_id=?", req.ID, userInfo.ID).First(&existing).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -180,35 +193,57 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 			return
 		}
 
-		updateField := []string{"Icon", "Title", "Description"}
+		updated := existing
+		updated.Icon = req.Icon
+		updated.Title = req.Title
+		updated.Description = req.Description
+
+		updateMap := map[string]any{
+			"icon":        req.Icon,
+			"title":       req.Title,
+			"description": req.Description,
+		}
 		if rawGroupType != "" {
-			req.GroupType = normalizeGroupType(rawGroupType)
-			updateField = append(updateField, "GroupType")
-		} else {
-			req.GroupType = existing.GroupType
+			normalizedType := normalizeGroupType(rawGroupType)
+			updated.GroupType = normalizedType
+			updateMap["group_type"] = normalizedType
 		}
 		if req.Sort != 0 {
-			updateField = append(updateField, "Sort")
+			updated.Sort = req.Sort
+			updateMap["sort"] = req.Sort
+		}
+		if req.IsPrivate != nil {
+			updated.IsPrivate = *req.IsPrivate
+			updateMap["is_private"] = *req.IsPrivate
 		}
 		if err := global.Db.Model(&models.ItemIconGroup{}).
-			Select(updateField).
 			Where("id=? AND user_id=?", req.ID, userInfo.ID).
-			Updates(&req).Error; err != nil {
+			Updates(updateMap).Error; err != nil {
 			apiReturn.ErrorDatabase(c, err.Error())
 			return
 		}
-	} else {
-		req.GroupType = normalizeGroupType(rawGroupType)
-		if req.Sort == 0 {
-			req.Sort = 9999
-		}
-		if err := global.Db.Create(&req).Error; err != nil {
-			apiReturn.ErrorDatabase(c, err.Error())
-			return
-		}
+		apiReturn.SuccessData(c, updated)
+		return
 	}
 
-	apiReturn.SuccessData(c, req)
+	created := models.ItemIconGroup{
+		Icon:        req.Icon,
+		Title:       req.Title,
+		Description: req.Description,
+		Sort:        req.Sort,
+		GroupType:   normalizeGroupType(rawGroupType),
+		IsPrivate:   req.IsPrivate != nil && *req.IsPrivate,
+		UserId:      userInfo.ID,
+	}
+	if created.Sort == 0 {
+		created.Sort = 9999
+	}
+	if err := global.Db.Create(&created).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+
+	apiReturn.SuccessData(c, created)
 }
 
 func (a *ItemIconGroup) GetList(c *gin.Context) {

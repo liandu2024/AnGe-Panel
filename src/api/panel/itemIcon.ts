@@ -55,6 +55,7 @@ export interface ImportOverwriteGroupPayload {
   icon?: string
   description?: string
   groupType?: 'website' | 'webpage' | string
+  isPrivate?: boolean
   sort?: number
   items: Panel.ItemInfo[]
 }

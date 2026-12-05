@@ -897,7 +897,7 @@ const networkDropdownOptions = computed(() => {
       return h(
         'div',
         {
-          class: 'sp-theme-menu-row',
+          class: 'sp-theme-menu-row sp-network-menu-row',
           style: active ? { color: 'var(--sp-accent)', fontWeight: '600' } : undefined,
         },
         [
@@ -2056,6 +2056,7 @@ async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
       description: group.description,
       sort: group.sort,
       groupType: group.groupType || currentGroupType.value,
+      isPrivate: Boolean(group.isPrivate),
     })
     if (res.code !== 0) {
       ms.error(res.msg || t('common.saveFail'))
@@ -5031,6 +5032,7 @@ onUnmounted(() => {
 
 .sp-network-trigger.is-custom-slot {
   color: var(--sp-accent);
+  gap: 4px;
 }
 
 :global(.sp-network-icon-wrap) {
@@ -5043,17 +5045,20 @@ onUnmounted(() => {
 
 :global(.sp-network-badge) {
   position: absolute;
-  right: -4px;
-  bottom: -3px;
-  min-width: 11px;
-  height: 11px;
-  padding: 0 2px;
+  right: -5px;
+  bottom: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
   border-radius: 999px;
   background-color: var(--sp-accent);
   color: #ffffff;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   box-sizing: border-box;
 }
@@ -5231,6 +5236,10 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   min-width: 108px;
+}
+
+:global(.sp-network-menu-row) {
+  gap: 10px;
 }
 
 :global(.n-dropdown-menu .n-dropdown-option .n-dropdown-option-body.sp-menu-link-option .n-dropdown-option-body__label) {

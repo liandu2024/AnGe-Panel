@@ -48,6 +48,7 @@ export interface IconGroup {
   description?: string
   sort: number
   groupType?: 'website' | 'webpage'
+  isPrivate?: boolean
   children: Icon[]
 }
 

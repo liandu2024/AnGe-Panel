@@ -15,6 +15,8 @@
     "role": "角色",
     "searchPlaceholder": "搜尋帳號或暱稱",
     "setOrUnsetPublicMode": "設定/取消公開存取",
+    "setPublicMode": "啟用公開存取",
+    "unsetPublicMode": "取消公開存取",
     "userCountText": "共 {count} 位使用者"
   },
   "api": {
@@ -181,7 +183,12 @@
     "itemGroupManage": {
       "appName": "分組管理",
       "deleteWarnText": "確定要刪除此分組 [{name}] 嗎？刪除後此分組內的項目將會遺失。",
-      "groupName": "分組名稱"
+      "groupName": "分組名稱",
+      "visibility": "可見範圍",
+      "visibilityPrivate": "私有",
+      "visibilityPrivateHint": "僅登入後可見，未登入使用者無法看到此分組",
+      "visibilityShared": "公開",
+      "visibilitySharedHint": "未登入使用者也可以看到此分組及其中項目"
     },
     "themeLanguage": {
       "appName": "主題與語言",
@@ -335,6 +342,7 @@
     "clearNote": "清空備註",
     "currentPageLayerOpen": "目前頁面彈窗開啟",
     "currentPageOpen": "目前頁面開啟",
+    "dragSortLink": "拖曳排序",
     "edit": "修改項目",
     "extraLinkLabelPlaceholder": "簡短說明（如備用）",
     "extraLinkUrlInvalid": "第 {index} 條附加連結格式無效（僅支援 http://、https:// 或站內 / 路徑）",
@@ -453,9 +461,14 @@
     "groupNameEmpty": "分組名稱不能為空",
     "lanLink": "內網連結",
     "linkIndex": "連結 {index}",
+    "linkSlotDefault": "預設連結",
+    "linkSlotNth": "第 {index} 連結",
+    "linkSlotSecond": "第 2 連結",
+    "linkSlotThird": "第 3 連結",
     "moveTo": "移動至",
     "movedToGroup": "已移至「{name}」",
     "navCategoryAria": "導航分類",
+    "networkPrefix": "網路：{mode}",
     "noOtherGroup": "暫無其他分組",
     "openInNewTab": "在新分頁開啟",
     "openLanUrl": "開啟區網網址",

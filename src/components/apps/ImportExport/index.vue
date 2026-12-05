@@ -27,7 +27,7 @@ const importRoundModalShow = ref(false)
 const exportRoundModalShow = ref(false)
 const loading = ref(false)
 const uploadLoading = ref(false)
-const version = ref(import.meta.env.VITE_APP_VERSION || '2.22')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.23')
 
 const importObj = ref<ImportJsonResult | null>(null)
 const importItems = ref<string[]>(['icons'])
@@ -83,6 +83,7 @@ async function importIcons(): Promise<string | null> {
         description: (element.description || '').trim(),
         sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : gIdx + 1,
         groupType: element.groupType || 'website',
+        isPrivate: Boolean(element.isPrivate),
         items: Array.isArray(element.children)
           ? element.children.map((iconElement, iIdx) => ({
             title: iconElement.title,
@@ -126,6 +127,7 @@ async function importIcons(): Promise<string | null> {
         description: (element.description || '').trim() || undefined,
         sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : i + 1,
         groupType: element.groupType || 'website',
+        isPrivate: Boolean(element.isPrivate),
       })
 
       if (createGroupResponse.code !== 0)
@@ -225,6 +227,7 @@ async function exportIcons(): Promise<IconGroup[]> {
       description: element.description || '',
       sort: element.exportSort,
       groupType: element.groupType,
+      isPrivate: Boolean(element.isPrivate),
       children,
     }
   }))

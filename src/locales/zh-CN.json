@@ -15,6 +15,8 @@
     "role": "角色",
     "searchPlaceholder": "搜索账号或昵称",
     "setOrUnsetPublicMode": "设置/取消公开访问",
+    "setPublicMode": "启用公开访问",
+    "unsetPublicMode": "取消公开访问",
     "userCountText": "共{count}位用户"
   },
   "api": {
@@ -181,7 +183,12 @@
     "itemGroupManage": {
       "appName": "分组管理",
       "deleteWarnText": "你确定删除此分组[{name}]，删除后此分组应用图标将丢失？",
-      "groupName": "分组名称"
+      "groupName": "分组名称",
+      "visibility": "可见范围",
+      "visibilityPrivate": "私有",
+      "visibilityPrivateHint": "仅登录后可见，未登录用户无法看到此分组",
+      "visibilityShared": "公开",
+      "visibilitySharedHint": "未登录用户也可以看到此分组及其中项目"
     },
     "themeLanguage": {
       "appName": "主题与语言",
@@ -340,6 +347,7 @@
     "clearNote": "清空备注",
     "currentPageLayerOpen": "当前页面弹窗打开",
     "currentPageOpen": "当前页面打开",
+    "dragSortLink": "拖拽排序",
     "edit": "修改项目",
     "extraLinkLabelPlaceholder": "简短说明（如备用）",
     "extraLinkUrlInvalid": "第 {index} 条附加链接格式无效（仅支持 http://、https:// 或站内 / 路径）",
@@ -461,9 +469,9 @@
     "lanLink": "内网链接",
     "linkIndex": "链接 {index}",
     "linkSlotDefault": "默认链接",
-    "linkSlotNth": "第{index}链接",
-    "linkSlotSecond": "第2链接",
-    "linkSlotThird": "第3链接",
+    "linkSlotNth": "第 {index} 链接",
+    "linkSlotSecond": "第 2 链接",
+    "linkSlotThird": "第 3 链接",
     "moveTo": "移动到",
     "movedToGroup": "已移至「{name}」",
     "navCategoryAria": "导航分类",

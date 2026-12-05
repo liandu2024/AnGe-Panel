@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
 	"sun-panel/lib/iniConfig"
 	"sun-panel/models"
@@ -2117,5 +2118,212 @@ func TestExportAndImportRoundTripWithSeedDB(t *testing.T) {
 	_ = json.Unmarshal(wEvil.Body.Bytes(), &evilResp)
 	if evilResp.Code == 0 {
 		t.Fatalf("expected image icon with javascript: src to be rejected in addMultiple")
+	}
+}
+
+func TestItemIconGroupVisibilitySharedAndPrivate(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u := models.User{Username: "vis_owner", Name: "Owner", Status: 1, Role: 1}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+
+	groupAPI := ItemIconGroup{}
+	iconAPI := ItemIcon{}
+
+	rLogin := newTestRouterWithUser(u)
+	rLogin.POST("/group/edit", groupAPI.Edit)
+	rLogin.POST("/group/getList", groupAPI.GetList)
+	rLogin.POST("/icon/getListWithGroups", iconAPI.GetListWithGroups)
+	rLogin.POST("/icon/getListByGroupId", iconAPI.GetListByGroupId)
+	rLogin.POST("/icon/importOverwrite", iconAPI.ImportOverwrite)
+
+	rPublic := gin.New()
+	rPublic.Use(func(c *gin.Context) {
+		c.Set("userInfo", u)
+		c.Set(base.GIN_GET_VISIT_MODE, base.VISIT_MODE_PUBLIC)
+		c.Next()
+	})
+	rPublic.POST("/group/getList", groupAPI.GetList)
+	rPublic.POST("/icon/getListWithGroups", iconAPI.GetListWithGroups)
+	rPublic.POST("/icon/getListByGroupId", iconAPI.GetListByGroupId)
+
+	postJSON := func(r *gin.Engine, path string, payload any) []byte {
+		t.Helper()
+		body, _ := json.Marshal(payload)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		return w.Body.Bytes()
+	}
+
+	// 1. 新建分组不传 isPrivate：默认共享 (isPrivate=false)
+	var sharedCreateResp struct {
+		Code int                  `json:"code"`
+		Data models.ItemIconGroup `json:"data"`
+	}
+	raw := postJSON(rLogin, "/group/edit", map[string]any{
+		"title":     "Shared Group",
+		"groupType": "website",
+	})
+	if err := json.Unmarshal(raw, &sharedCreateResp); err != nil || sharedCreateResp.Code != 0 || sharedCreateResp.Data.ID == 0 {
+		t.Fatalf("create shared group failed: %s", string(raw))
+	}
+	if sharedCreateResp.Data.IsPrivate {
+		t.Fatalf("expected newly created group to default to shared (isPrivate=false)")
+	}
+
+	// 2. 新建私有分组 (isPrivate=true)
+	var privateCreateResp struct {
+		Code int                  `json:"code"`
+		Data models.ItemIconGroup `json:"data"`
+	}
+	raw = postJSON(rLogin, "/group/edit", map[string]any{
+		"title":     "Private Group",
+		"groupType": "website",
+		"isPrivate": true,
+	})
+	if err := json.Unmarshal(raw, &privateCreateResp); err != nil || privateCreateResp.Code != 0 || !privateCreateResp.Data.IsPrivate {
+		t.Fatalf("create private group failed: %s", string(raw))
+	}
+	privateGroupID := privateCreateResp.Data.ID
+	sharedGroupID := sharedCreateResp.Data.ID
+
+	// 3. 仅改名但不传 isPrivate 时，必须保持私有状态不被误改为共享
+	raw = postJSON(rLogin, "/group/edit", map[string]any{
+		"id":        privateGroupID,
+		"title":     "Private Group Renamed",
+		"groupType": "website",
+	})
+	var renameResp struct {
+		Code int                  `json:"code"`
+		Data models.ItemIconGroup `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &renameResp); err != nil || renameResp.Code != 0 || !renameResp.Data.IsPrivate {
+		t.Fatalf("expected renaming without isPrivate to keep private=true, got %s", string(raw))
+	}
+
+	// 4. 显式切为共享(false)，再显式切回私有(true)
+	raw = postJSON(rLogin, "/group/edit", map[string]any{
+		"id":        privateGroupID,
+		"title":     "Private Group Renamed",
+		"groupType": "website",
+		"isPrivate": false,
+	})
+	if err := json.Unmarshal(raw, &renameResp); err != nil || renameResp.Code != 0 || renameResp.Data.IsPrivate {
+		t.Fatalf("expected explicit isPrivate=false to switch to shared, got %s", string(raw))
+	}
+	raw = postJSON(rLogin, "/group/edit", map[string]any{
+		"id":        privateGroupID,
+		"title":     "Private Group Renamed",
+		"groupType": "website",
+		"isPrivate": true,
+	})
+	if err := json.Unmarshal(raw, &renameResp); err != nil || renameResp.Code != 0 || !renameResp.Data.IsPrivate {
+		t.Fatalf("expected explicit isPrivate=true to switch back to private, got %s", string(raw))
+	}
+
+	// 模拟老库迁移产生 is_private IS NULL 的历史共享分组
+	legacyGroup := models.ItemIconGroup{Title: "Legacy Null Group", UserId: u.ID, GroupType: "website", Sort: 3}
+	if err := db.Create(&legacyGroup).Error; err != nil {
+		t.Fatalf("create legacy group failed: %v", err)
+	}
+	if err := db.Exec("UPDATE item_icon_group SET is_private = NULL WHERE id = ?", legacyGroup.ID).Error; err != nil {
+		t.Fatalf("set legacy null failed: %v", err)
+	}
+
+	// 分别为共享组和私有组创建项目
+	sharedItem := models.ItemIcon{Title: "Public Site", Url: "https://public.example", UserId: u.ID, ItemIconGroupId: int(sharedGroupID), Sort: 1}
+	privateItem := models.ItemIcon{Title: "Secret Site", Url: "https://secret.example", UserId: u.ID, ItemIconGroupId: int(privateGroupID), Sort: 1}
+	if err := db.Create(&sharedItem).Error; err != nil || db.Create(&privateItem).Error != nil {
+		t.Fatalf("create test items failed")
+	}
+
+	// 5. 未登录访客模式：GetList / GetListWithGroups 只返回共享分组与 NULL 历史分组，过滤私有分组
+	var groupListResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []models.ItemIconGroup `json:"list"`
+		} `json:"data"`
+	}
+	raw = postJSON(rPublic, "/group/getList", map[string]any{"groupType": "website"})
+	if err := json.Unmarshal(raw, &groupListResp); err != nil || groupListResp.Code != 0 {
+		t.Fatalf("public group getList failed: %s", string(raw))
+	}
+	if len(groupListResp.Data.List) != 2 {
+		t.Fatalf("expected 2 public groups (shared + legacy null), got %d: %+v", len(groupListResp.Data.List), groupListResp.Data.List)
+	}
+	for _, g := range groupListResp.Data.List {
+		if g.ID == privateGroupID {
+			t.Fatalf("private group leaked in public group getList")
+		}
+	}
+
+	var aggResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []struct {
+				models.ItemIconGroup
+				Items []models.ItemIcon `json:"items"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	raw = postJSON(rPublic, "/icon/getListWithGroups", map[string]any{"groupType": "website"})
+	if err := json.Unmarshal(raw, &aggResp); err != nil || aggResp.Code != 0 {
+		t.Fatalf("public getListWithGroups failed: %s", string(raw))
+	}
+	if len(aggResp.Data.List) != 2 {
+		t.Fatalf("expected 2 groups in public getListWithGroups, got %d", len(aggResp.Data.List))
+	}
+	for _, g := range aggResp.Data.List {
+		if g.ID == privateGroupID {
+			t.Fatalf("private group leaked in public getListWithGroups")
+		}
+	}
+
+	// 6. 未登录访客直接通过 groupId 查询私有分组项目：必须返回空列表
+	var byGroupResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []models.ItemIcon `json:"list"`
+		} `json:"data"`
+	}
+	raw = postJSON(rPublic, "/icon/getListByGroupId", map[string]any{"itemIconGroupId": privateGroupID})
+	if err := json.Unmarshal(raw, &byGroupResp); err != nil || byGroupResp.Code != 0 || len(byGroupResp.Data.List) != 0 {
+		t.Fatalf("expected empty list when public mode queries private groupId, got %s", string(raw))
+	}
+	raw = postJSON(rPublic, "/icon/getListByGroupId", map[string]any{"itemIconGroupId": sharedGroupID})
+	if err := json.Unmarshal(raw, &byGroupResp); err != nil || byGroupResp.Code != 0 || len(byGroupResp.Data.List) != 1 {
+		t.Fatalf("expected 1 item when public mode queries shared groupId, got %s", string(raw))
+	}
+
+	// 7. 已登录态可以看到全部 3 个分组以及私有分组里的项目
+	raw = postJSON(rLogin, "/group/getList", map[string]any{"groupType": "website"})
+	if err := json.Unmarshal(raw, &groupListResp); err != nil || groupListResp.Code != 0 || len(groupListResp.Data.List) != 3 {
+		t.Fatalf("expected 3 groups in logged-in getList, got %s", string(raw))
+	}
+	raw = postJSON(rLogin, "/icon/getListByGroupId", map[string]any{"itemIconGroupId": privateGroupID})
+	if err := json.Unmarshal(raw, &byGroupResp); err != nil || byGroupResp.Code != 0 || len(byGroupResp.Data.List) != 1 {
+		t.Fatalf("expected 1 item when logged-in user queries private groupId, got %s", string(raw))
+	}
+
+	// 8. 覆盖导入保留 isPrivate
+	raw = postJSON(rLogin, "/icon/importOverwrite", map[string]any{
+		"groups": []map[string]any{
+			{"title": "Imported Shared", "groupType": "website", "items": []any{}},
+			{"title": "Imported Private", "groupType": "website", "isPrivate": true, "items": []any{}},
+		},
+	})
+	var overwriteResp struct {
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(raw, &overwriteResp); err != nil || overwriteResp.Code != 0 {
+		t.Fatalf("importOverwrite failed: %s", string(raw))
+	}
+	raw = postJSON(rPublic, "/group/getList", map[string]any{"groupType": "website"})
+	if err := json.Unmarshal(raw, &groupListResp); err != nil || groupListResp.Code != 0 || len(groupListResp.Data.List) != 1 || groupListResp.Data.List[0].Title != "Imported Shared" {
+		t.Fatalf("expected only Imported Shared visible in public mode after overwrite, got %s", string(raw))
 	}
 }

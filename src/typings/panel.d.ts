@@ -30,6 +30,7 @@ declare namespace Panel {
         description?: string
         sort?: number
         groupType?: 'website' | 'webpage'
+        isPrivate?: boolean
         items?: ItemInfo[]
     }
 

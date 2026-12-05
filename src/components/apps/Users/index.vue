@@ -125,7 +125,12 @@ const createColumns = ({
           },
           options: [
             { label: t('common.edit'), key: 'update' },
-            { label: t('adminSettingUsers.setOrUnsetPublicMode'), key: 'publicMode' },
+            {
+              label: (publicVisitUserId.value && publicVisitUserId.value === row.id)
+                ? t('adminSettingUsers.unsetPublicMode')
+                : t('adminSettingUsers.setPublicMode'),
+              key: 'publicMode',
+            },
             { label: t('common.delete'), key: 'delete' },
           ],
         }, { default: () => btn })
