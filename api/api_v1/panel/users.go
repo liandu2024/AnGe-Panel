@@ -9,6 +9,7 @@ import (
 	"sun-panel/lib/cmn"
 	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -36,12 +37,12 @@ func (a UsersApi) Create(c *gin.Context) {
 	}
 
 	param.Username = strings.TrimSpace(param.Username)
-	if len(param.Username) < 5 {
-		apiReturn.ErrorParamFomat(c, "The account must be no less than 5 characters long")
+	if utf8.RuneCountInString(param.Username) < 4 {
+		apiReturn.ErrorParamFomat(c, "The account must be no less than 4 characters long")
 		return
 	}
-	if len(param.Password) < 6 || len(param.Password) > 64 {
-		apiReturn.ErrorParamFomat(c, "Password length must be between 6 and 64 characters")
+	if utf8.RuneCountInString(param.Password) < 4 || len(param.Password) > 64 {
+		apiReturn.ErrorParamFomat(c, "Password length must be between 4 and 64 characters")
 		return
 	}
 	if param.Role != 1 && param.Role != 2 {
@@ -177,10 +178,10 @@ func (a UsersApi) Update(c *gin.Context) {
 		return
 	}
 
-	param.Username = strings.Trim(param.Username, " ")
-	if len(param.Username) < 3 {
-		// 账号不得少于3个字符
-		apiReturn.ErrorParamFomat(c, "The account must be no less than 3 characters long")
+	param.Username = strings.TrimSpace(param.Username)
+	if utf8.RuneCountInString(param.Username) < 4 {
+		// 账号不得少于4个字符
+		apiReturn.ErrorParamFomat(c, "The account must be no less than 4 characters long")
 		return
 	}
 	if param.Role != 1 && param.Role != 2 {
@@ -192,8 +193,8 @@ func (a UsersApi) Update(c *gin.Context) {
 
 	// 密码不为默认“-”空，修改密码
 	if param.Password != "-" {
-		if len(param.Password) < 6 || len(param.Password) > 64 {
-			apiReturn.ErrorParamFomat(c, "Password length must be between 6 and 64 characters")
+		if utf8.RuneCountInString(param.Password) < 4 || len(param.Password) > 64 {
+			apiReturn.ErrorParamFomat(c, "Password length must be between 4 and 64 characters")
 			return
 		}
 		hashedPwd, hashErr := cmn.HashPassword(param.Password)

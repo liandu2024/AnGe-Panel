@@ -4,8 +4,8 @@ import "regexp"
 
 // 公式
 const (
-	VERIFY_EXP_USERNAME = `^[a-zA-Z0-9_\.\@]{5,80}$`
-	VERIFY_EXP_PASSWORD = `^[a-zA-Z0-9_\.\&\@]{6,16}$`
+	VERIFY_EXP_USERNAME = `^[a-zA-Z0-9_\.\@]{4,80}$`
+	VERIFY_EXP_PASSWORD = `^[a-zA-Z0-9_\.\&\@]{4,16}$`
 )
 
 // 正则验证

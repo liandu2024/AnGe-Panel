@@ -31,7 +31,7 @@ const passwordFormRules = computed<FormRules>(() => ({
   oldPassword: { required: true, trigger: 'blur', message: t('form.required') },
   password: [
     { required: true, trigger: 'blur', message: t('form.required') },
-    { min: 6, max: 64, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
+    { min: 4, max: 64, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
   ],
   confirmPassword: { required: true, trigger: 'blur', message: t('form.required') },
 }))

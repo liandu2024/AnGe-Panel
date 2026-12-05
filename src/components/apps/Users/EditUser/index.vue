@@ -45,12 +45,11 @@ const rules = computed<FormRules>(() => ({
     {
       required: true,
       trigger: 'blur',
-      message: t('adminSettingUsers.formRules.usernameRequired'),
-    },
-    {
-      min: 5,
-      trigger: 'blur',
-      message: t('adminSettingUsers.formRules.usernameRequired'),
+      validator: (_rule, value: string) => {
+        if ((value || '').trim().length < 4)
+          return new Error(t('adminSettingUsers.formRules.usernameRequired'))
+        return true
+      },
     },
   ],
   role: {
@@ -60,10 +59,19 @@ const rules = computed<FormRules>(() => ({
     message: t('adminSettingUsers.formRules.roleRequired'),
   },
   password: props.userInfo?.id
-    ? { trigger: 'blur' }
+    ? {
+        trigger: 'blur',
+        validator: (_rule, value: string) => {
+          if (!value)
+            return true
+          if (value.length < 4 || value.length > 64)
+            return new Error(t('adminSettingUsers.formRules.passwordLimit'))
+          return true
+        },
+      }
     : [
         { required: true, trigger: 'blur', message: t('adminSettingUsers.passwordPlaceholder') },
-        { min: 6, max: 20, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
+        { min: 4, max: 64, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
       ],
 }))
 

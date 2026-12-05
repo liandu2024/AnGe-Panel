@@ -6,9 +6,9 @@
     "currentUseUsername": "Current username",
     "deletePromptContent": "Are you sure you want to delete {name} ({username})?",
     "formRules": {
-      "passwordLimit": "6-20 characters",
+      "passwordLimit": "4-64 characters",
       "roleRequired": "Please select a role",
-      "usernameRequired": "Enter username with at least 5 characters"
+      "usernameRequired": "Enter username with at least 4 characters"
     },
     "passwordPlaceholder": "Enter password",
     "pblicText": "Public",

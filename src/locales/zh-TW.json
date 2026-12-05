@@ -6,9 +6,9 @@
     "currentUseUsername": "目前帳號",
     "deletePromptContent": "確定要刪除 {name}({username}) 嗎？",
     "formRules": {
-      "passwordLimit": "6-20 個字元",
+      "passwordLimit": "4-64 個字元",
       "roleRequired": "請選擇角色",
-      "usernameRequired": "請輸入帳號且大於 5 個字元"
+      "usernameRequired": "請輸入帳號，至少 4 個字元"
     },
     "passwordPlaceholder": "請輸入密碼",
     "pblicText": "公開",

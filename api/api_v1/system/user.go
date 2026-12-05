@@ -12,6 +12,7 @@ import (
 	"sun-panel/models"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -140,8 +141,8 @@ func (a *UserApi) UpdatePasssword(c *gin.Context) {
 		apiReturn.ErrorParamFomat(c, err.Error())
 		return
 	}
-	if len(params.NewPassword) < 6 || len(params.NewPassword) > 64 {
-		apiReturn.ErrorParamFomat(c, "The new password length must be between 6 and 64 characters")
+	if utf8.RuneCountInString(params.NewPassword) < 4 || len(params.NewPassword) > 64 {
+		apiReturn.ErrorParamFomat(c, "The new password length must be between 4 and 64 characters")
 		return
 	}
 	userInfo, _ := base.GetCurrentUserInfo(c)

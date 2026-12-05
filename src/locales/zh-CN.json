@@ -6,9 +6,9 @@
     "currentUseUsername": "当前账号",
     "deletePromptContent": "你确定删除{name}({username})？",
     "formRules": {
-      "passwordLimit": "6-20个字符",
+      "passwordLimit": "4-64个字符",
       "roleRequired": "请选择角色",
-      "usernameRequired": "请输入账号且大于5个字符"
+      "usernameRequired": "请输入账号，至少4个字符"
     },
     "passwordPlaceholder": "请输入密码",
     "pblicText": "公开",

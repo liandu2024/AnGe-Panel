@@ -9,6 +9,9 @@ import { SvgIcon } from '@/components/common'
 import { deletes, edit, getListWithGroups, saveSortBatch } from '@/api/panel/itemIcon'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { copyToClipboard, isImeComposing, isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
+import { renderLanguageOptionIcon } from '@/utils/choiceIcons'
+import { languageOptions } from '@/utils/defaultData'
+import type { Language } from '@/store/modules/app/helper'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
 import { PanelPanelConfigStyleEnum } from '@/enums'
@@ -186,6 +189,7 @@ const mobileSearchBoxRef = ref<{ focus?: () => void; hasOpenPopover?: () => bool
 const mobileToolsExpanded = ref(false)
 const mobileToolsOverlayRef = ref<HTMLElement | null>(null)
 const mobileThemeDropdownShow = ref(false)
+const mobileLanguageDropdownShow = ref(false)
 const mobileNetworkDropdownShow = ref(false)
 const activeLinkSlot = ref<ActiveLinkSlot>(loadSavedLinkSlot())
 const maxLinkCountByType = ref<{ website: number; webpage: number }>({ website: 1, webpage: 1 })
@@ -363,7 +367,7 @@ function isMobileOverlayOpen(): boolean {
 }
 
 function hasOpenMobileSecondaryMenu(): boolean {
-  if (isMobileToolsOpen() && (mobileThemeDropdownShow.value || mobileNetworkDropdownShow.value))
+  if (isMobileToolsOpen() && (mobileThemeDropdownShow.value || mobileLanguageDropdownShow.value || mobileNetworkDropdownShow.value))
     return true
   if (isMobileSearchOpen() && Boolean(mobileSearchBoxRef.value?.hasOpenPopover?.()))
     return true
@@ -394,6 +398,7 @@ function shouldDismissMobileOverlayOnOutsideTarget(target: EventTarget | null): 
 
 function closeMobileSecondaryMenus() {
   mobileThemeDropdownShow.value = false
+  mobileLanguageDropdownShow.value = false
   mobileNetworkDropdownShow.value = false
   mobileSearchBoxRef.value?.closePopover?.()
 }
@@ -770,6 +775,57 @@ function handleSelectTheme(key: string | number) {
     appStore.setTheme(key)
 }
 
+const currentLanguageLabel = computed(() => {
+  if (appStore.language === 'auto')
+    return t('login.languageAuto')
+  const matched = languageOptions.find(opt => opt.value === appStore.language)
+  return matched?.label || t('login.languageAuto')
+})
+
+const currentLanguageTitle = computed(() =>
+  t('login.languagePrefix', { lang: currentLanguageLabel.value }),
+)
+
+const currentLanguageShortBadge = computed(() => {
+  if (appStore.language === 'zh-CN')
+    return '简'
+  if (appStore.language === 'zh-TW')
+    return '繁'
+  if (appStore.language === 'en-US')
+    return 'EN'
+  return ''
+})
+
+const languageDropdownOptions = computed(() => {
+  const itemsList: Array<{ key: Language; text: string }> = [
+    { key: 'auto', text: t('login.languageAuto') },
+    ...languageOptions.map(opt => ({ key: opt.value as Language, text: opt.label })),
+  ]
+  return itemsList.map(opt => ({
+    key: opt.key,
+    label: () => {
+      const active = appStore.language === opt.key
+      return h(
+        'div',
+        {
+          class: 'sp-theme-menu-row',
+          style: active ? { color: 'var(--sp-accent)', fontWeight: '600' } : undefined,
+        },
+        [
+          h('span', { class: 'sp-choice-icon-slot' }, [renderLanguageOptionIcon(opt.key, 15)]),
+          h('span', { class: 'flex-1' }, opt.text),
+          active ? renderCheckSvg(14) : null,
+        ],
+      )
+    },
+  }))
+})
+
+function handleSelectLanguage(key: string | number) {
+  if (key === 'auto' || key === 'zh-CN' || key === 'zh-TW' || key === 'en-US')
+    appStore.setLanguage(key)
+}
+
 function renderNetworkSvg(slot: ActiveLinkSlot, size = 15) {
   const networkPaths = [
     h('rect', { x: '9', y: '3', width: '6', height: '5', rx: '1.2' }),
@@ -958,6 +1014,7 @@ function openMobileTools() {
   if (mobileSearchExpanded.value)
     closeMobileSearch()
   mobileThemeDropdownShow.value = false
+  mobileLanguageDropdownShow.value = false
   mobileNetworkDropdownShow.value = false
   mobileToolsExpanded.value = true
 }
@@ -965,22 +1022,35 @@ function openMobileTools() {
 function closeMobileTools() {
   resetMobileSearchOutsideTouch()
   mobileThemeDropdownShow.value = false
+  mobileLanguageDropdownShow.value = false
   mobileNetworkDropdownShow.value = false
   mobileToolsExpanded.value = false
 }
 
 function handleMobileThemeDropdownUpdate(show: boolean) {
   mobileThemeDropdownShow.value = show
-  if (show)
+  if (show) {
+    mobileLanguageDropdownShow.value = false
     mobileNetworkDropdownShow.value = false
+  }
+}
+
+function handleMobileLanguageDropdownUpdate(show: boolean) {
+  mobileLanguageDropdownShow.value = show
+  if (show) {
+    mobileThemeDropdownShow.value = false
+    mobileNetworkDropdownShow.value = false
+  }
 }
 
 function handleMobileNetworkDropdownUpdate(show: boolean) {
   if (show && !canSwitchNetwork.value)
     return
   mobileNetworkDropdownShow.value = show
-  if (show)
+  if (show) {
     mobileThemeDropdownShow.value = false
+    mobileLanguageDropdownShow.value = false
+  }
 }
 
 function handleOpenSettingsFromToolbar() {
@@ -2747,6 +2817,52 @@ onUnmounted(() => {
                 <NDropdown
                   trigger="click"
                   placement="bottom-end"
+                  :options="languageDropdownOptions"
+                  @select="handleSelectLanguage"
+                >
+                  <button
+                    type="button"
+                    class="sp-tool-btn sp-theme-trigger sp-language-trigger"
+                    :title="currentLanguageTitle"
+                    :aria-label="currentLanguageTitle"
+                  >
+                    <svg
+                      v-if="appStore.language === 'auto'"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      class="w-[17px] h-[17px] shrink-0"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M3.5 9h17M3.5 15h17" />
+                      <path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" />
+                    </svg>
+                    <span
+                      v-else
+                      class="sp-lang-trigger-badge"
+                      :class="{ 'is-latin': appStore.language === 'en-US' }"
+                    >
+                      {{ currentLanguageShortBadge }}
+                    </span>
+                    <svg
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      class="w-3 h-3 opacity-60 shrink-0"
+                    >
+                      <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </NDropdown>
+
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
                   :disabled="!canSwitchNetwork"
                   :options="networkDropdownOptions"
                   @select="handleSelectLinkSlot"
@@ -2968,6 +3084,54 @@ onUnmounted(() => {
                         <path d="M8.5 20.5h7M12 16.5v4" />
                       </svg>
                       <SvgIcon v-else :icon="appStore.theme === 'light' ? 'lucide:sun' : 'lucide:moon'" class="text-[17px]" />
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        class="w-3 h-3 opacity-60 shrink-0"
+                      >
+                        <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                  </NDropdown>
+
+                  <NDropdown
+                    :show="mobileLanguageDropdownShow"
+                    trigger="click"
+                    placement="bottom-end"
+                    :options="languageDropdownOptions"
+                    @update:show="handleMobileLanguageDropdownUpdate"
+                    @select="handleSelectLanguage"
+                  >
+                    <button
+                      type="button"
+                      class="sp-tool-btn sp-theme-trigger sp-language-trigger"
+                      :title="currentLanguageTitle"
+                      :aria-label="currentLanguageTitle"
+                    >
+                      <svg
+                        v-if="appStore.language === 'auto'"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.85"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="w-[17px] h-[17px] shrink-0"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3.5 9h17M3.5 15h17" />
+                        <path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" />
+                      </svg>
+                      <span
+                        v-else
+                        class="sp-lang-trigger-badge"
+                        :class="{ 'is-latin': appStore.language === 'en-US' }"
+                      >
+                        {{ currentLanguageShortBadge }}
+                      </span>
                       <svg
                         viewBox="0 0 16 16"
                         fill="none"
@@ -4845,6 +5009,24 @@ onUnmounted(() => {
 
 .sp-topbar.is-mobile .sp-tool-btn.sp-theme-trigger {
   width: 44px;
+}
+
+.sp-lang-trigger-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.sp-lang-trigger-badge.is-latin {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .sp-network-trigger.is-custom-slot {
