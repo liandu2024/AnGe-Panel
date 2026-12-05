@@ -139,7 +139,18 @@
       "vague": "模糊",
       "wallpaper": "桌布",
       "wallpaperTextColor": "桌布文字顏色",
-      "webpageListGap": "網頁列表行間距"
+      "webpageListGap": "網頁列表行間距",
+      "heroStyleTitle": "頂欄文字與時鐘樣式",
+      "heroStyleHint": "分別自訂標題、分隔符號、時間與日期的字體大小、顏色與粗細；顏色留空則自動適配目前主題與桌布",
+      "heroStyleReset": "恢復預設",
+      "heroTitleItem": "標題文字",
+      "heroSepItem": "中間分隔 {'|'}",
+      "heroClockTimeItem": "時間",
+      "heroClockDateItem": "日期",
+      "fontSizeLabel": "字體大小",
+      "colorLabel": "顏色",
+      "colorAuto": "預設自動",
+      "boldLabel": "粗體"
     },
     "exportImport": {
       "appName": "匯出與匯入",
@@ -174,7 +185,7 @@
     },
     "themeLanguage": {
       "appName": "主題與語言",
-      "languageDesc": "切換介面顯示語言，選擇後會重新整理頁面生效",
+      "languageDesc": "切換介面顯示語言，選擇後立即生效",
       "languageTitle": "語言設定",
       "themeDesc": "控制全站淺色、深色或跟隨系統自動切換",
       "themeTitle": "主題設定"
@@ -213,7 +224,7 @@
     },
     "userInfo": {
       "appName": "我的資訊",
-      "languageHint": "切換介面語言後會重新整理生效",
+      "languageHint": "選擇後立即生效，無需重新整理頁面",
       "theme": "主題",
       "themeHint": "跟隨系統或固定為淺色 / 深色",
       "themeStyle": {

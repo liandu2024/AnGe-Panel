@@ -655,6 +655,33 @@ const iconGridGapStyle = computed(() => ({
   '--sp-icon-col-gap': `${panelState.panelConfig.iconColGapPx ?? 5}px`,
 }))
 
+const heroBrandStyle = computed<Record<string, string>>(() => {
+  const cfg = panelState.panelConfig
+  const titleSize = Number(cfg.topHeaderTitleSizePx ?? 28)
+  const timeSize = Number(cfg.topClockTimeSizePx ?? 28)
+  const dateSize = Number(cfg.topClockDateSizePx ?? 15)
+  return {
+    'marginBottom': `${cfg.searchToBelowGapPx ?? 35}px`,
+    '--sp-hero-title-size': `${titleSize}px`,
+    '--sp-hero-title-weight': cfg.topHeaderTitleBold === false ? '400' : '600',
+    '--sp-hero-sep-width': cfg.topHeaderSepBold === true ? '2px' : '1px',
+    '--sp-hero-time-size': `${timeSize}px`,
+    '--sp-hero-time-weight': cfg.topClockTimeBold === false ? '400' : '600',
+    '--sp-hero-date-size': `${dateSize}px`,
+    '--sp-hero-date-weight': cfg.topClockDateBold === true ? '600' : '400',
+  }
+})
+
+const heroTitleColorStyle = computed(() => {
+  const color = (panelState.panelConfig.topHeaderTitleColor || '').trim()
+  return color ? { color } : undefined
+})
+
+const heroSepColorStyle = computed(() => {
+  const color = (panelState.panelConfig.topHeaderSepColor || '').trim()
+  return color ? { backgroundColor: color } : undefined
+})
+
 const currentThemeTitle = computed(() => {
   if (appStore.theme === 'light')
     return t('panelHome.themePrefix', { mode: t('panelHome.themeLight') })
@@ -744,11 +771,12 @@ function handleSelectTheme(key: string | number) {
 }
 
 function renderNetworkSvg(slot: ActiveLinkSlot, size = 15) {
-  const globePaths = [
-    h('circle', { cx: '12', cy: '12', r: '9' }),
-    h('path', { d: 'M3.5 12h17' }),
-    h('path', { d: 'M12 3a13.5 13.5 0 0 0 0 18' }),
-    h('path', { d: 'M12 3a13.5 13.5 0 0 1 0 18' }),
+  const networkPaths = [
+    h('rect', { x: '9', y: '3', width: '6', height: '5', rx: '1.2' }),
+    h('rect', { x: '3', y: '16', width: '6', height: '5', rx: '1.2' }),
+    h('rect', { x: '15', y: '16', width: '6', height: '5', rx: '1.2' }),
+    h('path', { d: 'M12 8v4' }),
+    h('path', { d: 'M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2' }),
   ]
   const svgNode = h(
     'svg',
@@ -764,7 +792,7 @@ function renderNetworkSvg(slot: ActiveLinkSlot, size = 15) {
       'style': 'flex-shrink: 0; opacity: 0.88;',
       'aria-hidden': 'true',
     },
-    globePaths,
+    networkPaths,
   )
   if (slot === 0)
     return svgNode
@@ -2440,6 +2468,9 @@ watch(
     panelState.panelConfig.maxWidthUnit,
     panelState.panelConfig.topHeaderShow,
     panelState.panelConfig.topClockShow,
+    panelState.panelConfig.topHeaderTitleSizePx,
+    panelState.panelConfig.topClockTimeSizePx,
+    panelState.panelConfig.topClockDateSizePx,
     panelState.panelConfig.searchBoxShow,
   ],
   () => {
@@ -2542,12 +2573,13 @@ onUnmounted(() => {
         <header v-if="showHeroHeader" class="sp-hero">
           <div
             class="sp-hero-brand"
-            :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 35}px` }"
+            :style="heroBrandStyle"
           >
             <template v-if="showTopTitle">
               <span
                 v-if="isEditingBrandTitle"
                 class="sp-brand-title-editor"
+                :style="heroTitleColorStyle"
                 @click.stop
                 @dblclick.stop
                 @mousedown.stop
@@ -2572,6 +2604,7 @@ onUnmounted(() => {
                 v-else
                 class="sp-brand-title"
                 :class="{ 'is-editable': isLoggedIn }"
+                :style="heroTitleColorStyle"
                 @dblclick.stop.prevent="startEditBrandTitle"
               >
                 {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
@@ -2580,9 +2613,18 @@ onUnmounted(() => {
             <h1 v-else class="sr-only">
               {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
             </h1>
-            <span v-if="showTopTitle && showTopClock" class="sp-brand-sep" aria-hidden="true" />
+            <span
+              v-if="showTopTitle && showTopClock"
+              class="sp-brand-sep"
+              :style="heroSepColorStyle"
+              aria-hidden="true"
+            />
             <div v-if="showTopClock" class="sp-brand-clock">
-              <Clock :hide-second="true" />
+              <Clock
+                :hide-second="true"
+                :time-color="panelState.panelConfig.topClockTimeColor"
+                :date-color="panelState.panelConfig.topClockDateColor"
+              />
             </div>
           </div>
         </header>
@@ -2721,10 +2763,11 @@ onUnmounted(() => {
                         class="w-[17px] h-[17px] shrink-0"
                         aria-hidden="true"
                       >
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M3.5 12h17" />
-                        <path d="M12 3a13.5 13.5 0 0 0 0 18" />
-                        <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                        <rect x="9" y="3" width="6" height="5" rx="1.2" />
+                        <rect x="3" y="16" width="6" height="5" rx="1.2" />
+                        <rect x="15" y="16" width="6" height="5" rx="1.2" />
+                        <path d="M12 8v4" />
+                        <path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
                       </svg>
                       <span v-if="activeLinkSlot !== 0" class="sp-network-badge font-mono-tabular">
                         {{ activeLinkSlot + 1 }}
@@ -2958,10 +3001,11 @@ onUnmounted(() => {
                           class="w-[17px] h-[17px] shrink-0"
                           aria-hidden="true"
                         >
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M3.5 12h17" />
-                          <path d="M12 3a13.5 13.5 0 0 0 0 18" />
-                          <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                          <rect x="9" y="3" width="6" height="5" rx="1.2" />
+                          <rect x="3" y="16" width="6" height="5" rx="1.2" />
+                          <rect x="15" y="16" width="6" height="5" rx="1.2" />
+                          <path d="M12 8v4" />
+                          <path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
                         </svg>
                         <span v-if="activeLinkSlot !== 0" class="sp-network-badge font-mono-tabular">
                           {{ activeLinkSlot + 1 }}
@@ -3748,8 +3792,8 @@ onUnmounted(() => {
 
 .sp-brand-title {
   margin: 0;
-  font-size: 28px;
-  font-weight: 600;
+  font-size: var(--sp-hero-title-size, 28px);
+  font-weight: var(--sp-hero-title-weight, 600);
   letter-spacing: -0.025em;
   line-height: 1.1;
 }
@@ -3763,8 +3807,8 @@ onUnmounted(() => {
   display: inline-grid;
   align-items: center;
   max-width: min(420px, 72vw);
-  font-size: 28px;
-  font-weight: 600;
+  font-size: var(--sp-hero-title-size, 28px);
+  font-weight: var(--sp-hero-title-weight, 600);
   letter-spacing: -0.025em;
   line-height: 1.1;
 }
@@ -3827,9 +3871,11 @@ onUnmounted(() => {
 }
 
 .sp-brand-sep {
-  width: 1px;
-  height: 22px;
+  width: var(--sp-hero-sep-width, 1px);
+  height: calc(max(var(--sp-hero-title-size, 28px), var(--sp-hero-time-size, 28px)) * 0.7857);
+  border-radius: 999px;
   background-color: var(--sp-border-strong);
+  flex-shrink: 0;
 }
 
 .sp-home.is-wallpaper-canvas .sp-brand-sep {
@@ -3839,6 +3885,7 @@ onUnmounted(() => {
 /* 顶部单行一体化导航栏（PC：左页签 / 中搜索 / 右横向主题与设置；移动：左页签 / 右搜索图标与横向主题设置） */
 .sp-topbar {
   --sp-topbar-h: 42px;
+  --sp-topbar-inset: 4px;
   position: relative;
   width: 100%;
   min-height: var(--sp-topbar-h);
@@ -3858,6 +3905,7 @@ onUnmounted(() => {
 
 .sp-topbar.is-mobile {
   --sp-topbar-h: 40px;
+  --sp-topbar-inset: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3929,7 +3977,7 @@ onUnmounted(() => {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  padding: 3px;
+  padding: var(--sp-topbar-inset, 4px);
   gap: 2px;
   border-radius: var(--sp-ui-radius);
   border: none;
@@ -3955,7 +4003,7 @@ onUnmounted(() => {
   position: absolute;
   top: 0;
   left: 0;
-  right: 82px;
+  right: 80px;
   height: var(--sp-topbar-h);
   z-index: 35;
 }
@@ -3997,7 +4045,7 @@ onUnmounted(() => {
   height: var(--sp-topbar-h);
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: var(--sp-topbar-inset, 4px);
   gap: 2px;
   border-radius: var(--sp-ui-radius);
   border: none;
@@ -4019,7 +4067,7 @@ onUnmounted(() => {
   border: none;
   background: transparent;
   padding: 0 16px;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - 3px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
   font-size: 13px;
   font-weight: 500;
   color: var(--sp-tabs-surface-ink);
@@ -4758,10 +4806,10 @@ onUnmounted(() => {
 /* 顶栏右侧操作按钮 & 回到顶部 */
 .sp-tool-btn,
 .sp-backtop-btn {
-  width: calc(var(--sp-topbar-h, 42px) - 6px);
-  height: calc(var(--sp-topbar-h, 42px) - 6px);
+  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
   border: none;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - 3px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
   background: transparent;
   color: var(--sp-search-surface-ink);
   display: inline-flex;
@@ -4774,7 +4822,7 @@ onUnmounted(() => {
 }
 
 .sp-tool-btn.sp-theme-trigger {
-  width: 48px;
+  width: 46px;
   padding: 0 5px;
   gap: 2px;
 }
@@ -4936,7 +4984,11 @@ onUnmounted(() => {
 
   .sp-brand-title,
   .sp-brand-title-editor {
-    font-size: 22px;
+    font-size: clamp(14px, calc(var(--sp-hero-title-size, 28px) * 0.7857), 44px);
+  }
+
+  .sp-brand-sep {
+    height: clamp(12px, calc(max(var(--sp-hero-title-size, 28px), var(--sp-hero-time-size, 28px)) * 0.62), 36px);
   }
 
   .sp-icon-info-grid {

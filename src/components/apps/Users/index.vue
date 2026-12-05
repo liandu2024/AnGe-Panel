@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { NButton, NDataTable, NDropdown, NInput, NTag, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import EditUser from './EditUser/index.vue'
@@ -134,12 +134,12 @@ const createColumns = ({
   ]
 }
 
-const columns = createColumns({
+const columns = computed<DataTableColumns<User.Info>>(() => createColumns({
   update(row: User.Info) {
     editUserUserInfo.value = { ...row }
     editUserDialogShow.value = true
   },
-})
+}))
 
 const userPageSizes = [10, 30, 50, 100]
 

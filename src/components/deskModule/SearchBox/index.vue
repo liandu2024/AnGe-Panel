@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   height: var(--sp-topbar-h, 42px);
-  padding: 0 8px 0 6px;
+  padding: 0 var(--sp-topbar-inset, 4px);
   border-radius: var(--sp-ui-radius);
   border: none;
   background-color: var(--sp-search-surface-bg);
@@ -342,12 +342,10 @@ onBeforeUnmount(() => {
 }
 
 .sp-search-bar.is-collapsible {
-  padding: 0 6px 0 4px;
+  padding: 0 var(--sp-topbar-inset, 4px);
 }
 
 .sp-search-collapse {
-  width: 28px;
-  height: 28px;
   flex-shrink: 0;
   color: var(--sp-search-surface-ink);
 }
@@ -379,12 +377,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
   padding: 0 8px;
   border: none;
   background: transparent;
   color: inherit;
-  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease);
 }
@@ -424,12 +422,12 @@ onBeforeUnmount(() => {
 }
 
 .sp-icon-action {
-  width: 30px;
-  height: 30px;
+  width: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
+  height: calc(var(--sp-topbar-h, 42px) - var(--sp-topbar-inset, 4px) * 2);
   border: none;
   background: transparent;
   color: var(--sp-search-surface-ink-muted);
-  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
+  border-radius: max(0px, calc(var(--sp-ui-radius) - var(--sp-topbar-inset, 4px)));
   display: inline-flex;
   align-items: center;
   justify-content: center;

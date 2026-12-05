@@ -540,7 +540,7 @@ onMounted(() => {
 
 .sp-segment-group {
   display: inline-flex;
-  padding: 2px;
+  padding: 4px;
   gap: 2px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
@@ -555,7 +555,7 @@ onMounted(() => {
   border: none;
   background: transparent;
   padding: 0 14px;
-  border-radius: var(--sp-ui-radius-xs);
+  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
   font-size: 12.5px;
   font-weight: 500;
   color: var(--sp-ink-secondary);

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ButtonProps, InputProps } from 'naive-ui'
 import { NButton, NDropdown, NForm, NInput, useMessage, useOsTheme } from 'naive-ui'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import { getLoginConfig, login } from '@/api'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { router } from '@/router'
-import { t } from '@/locales'
+import i18n, { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
 import { isImeComposing, resetMobileViewportScale, toSafeCssUrl } from '@/utils/cmn'
 import {
@@ -174,6 +174,15 @@ function handleSelectLanguage(key: string | number) {
   if (key === 'auto' || key === 'zh-CN' || key === 'zh-TW' || key === 'en-US')
     appStore.setLanguage(key)
 }
+
+watch(
+  () => i18n.global.locale,
+  () => {
+    const appName = t('common.appName') || 'AnGe-Panel'
+    document.title = `${t('login.loginButton')} - ${appName}`
+  },
+  { immediate: true },
+)
 
 function handleFormEnter(e: KeyboardEvent) {
   if (!isImeComposing(e)) {

@@ -35,10 +35,10 @@ const model = ref<User.Info>(createInitialForm())
 const formRef = ref<FormInst | null>(null)
 const saving = ref(false)
 
-const roleOptions = [
+const roleOptions = computed(() => [
   { label: t('common.role.regularUser'), value: 2 },
   { label: t('common.role.admin'), value: 1 },
-]
+])
 
 const rules = computed<FormRules>(() => ({
   username: [

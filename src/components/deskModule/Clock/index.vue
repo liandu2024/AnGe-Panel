@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useAppStore } from '@/store'
-import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
-import { t } from '@/locales'
+import i18n, { t } from '@/locales'
 
 const props = defineProps<{
   hideSecond?: boolean
+  timeColor?: string
+  dateColor?: string
 }>()
-
-const appStore = useAppStore()
 
 interface CurrentDate {
   time: string
@@ -47,7 +45,7 @@ function updateCurrentDate() {
     t('deskModule.clock.sat'),
   ]
   currentDate.value.week = daysOfWeek[now.getDay()]
-  if (resolveEffectiveLanguage(appStore.language) === 'en-US')
+  if (i18n.global.locale === 'en-US')
     currentDate.value.date = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   else
     currentDate.value.date = `${month}月${day}日`
@@ -55,7 +53,7 @@ function updateCurrentDate() {
 
 let intervalId: ReturnType<typeof setInterval> | null = null
 
-watch([() => props.hideSecond, () => appStore.language], () => {
+watch([() => props.hideSecond, () => i18n.global.locale], () => {
   updateCurrentDate()
 })
 
@@ -74,10 +72,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sp-clock">
-    <span class="sp-clock-time font-mono-tabular">
+    <span
+      class="sp-clock-time font-mono-tabular"
+      :style="props.timeColor ? { color: props.timeColor } : undefined"
+    >
       {{ currentDate.time }}
     </span>
-    <span class="sp-clock-meta">
+    <span
+      class="sp-clock-meta"
+      :style="props.dateColor ? { color: props.dateColor, opacity: 1 } : undefined"
+    >
       <span>{{ currentDate.date }}</span>
       <span>{{ currentDate.week }}</span>
     </span>
@@ -92,8 +96,8 @@ onBeforeUnmount(() => {
 }
 
 .sp-clock-time {
-  font-size: 28px;
-  font-weight: 600;
+  font-size: var(--sp-hero-time-size, 28px);
+  font-weight: var(--sp-hero-time-weight, 600);
   letter-spacing: -0.02em;
   line-height: 1.1;
 }
@@ -102,13 +106,14 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: var(--sp-hero-date-size, 15px);
+  font-weight: var(--sp-hero-date-weight, 400);
   opacity: 0.72;
 }
 
 @media (max-width: 640px) {
   .sp-clock-time {
-    font-size: 22px;
+    font-size: clamp(14px, calc(var(--sp-hero-time-size, 28px) * 0.7857), 44px);
   }
   .sp-clock-meta {
     display: none;

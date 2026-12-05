@@ -139,7 +139,18 @@
       "vague": "Blur",
       "wallpaper": "Wallpaper",
       "wallpaperTextColor": "Wallpaper text color",
-      "webpageListGap": "Bookmark row gap"
+      "webpageListGap": "Bookmark row gap",
+      "heroStyleTitle": "Header Text & Clock Style",
+      "heroStyleHint": "Customize size, color, and weight for the title, divider, time, and date; leave color empty to auto-adapt",
+      "heroStyleReset": "Reset",
+      "heroTitleItem": "Title",
+      "heroSepItem": "Divider {'|'}",
+      "heroClockTimeItem": "Time",
+      "heroClockDateItem": "Date",
+      "fontSizeLabel": "Font size",
+      "colorLabel": "Color",
+      "colorAuto": "Auto",
+      "boldLabel": "Bold"
     },
     "exportImport": {
       "appName": "Export & Import",
@@ -174,7 +185,7 @@
     },
     "themeLanguage": {
       "appName": "Theme & Language",
-      "languageDesc": "Choose the interface language; reloads the page to apply",
+      "languageDesc": "Choose the interface language; applies immediately",
       "languageTitle": "Language",
       "themeDesc": "Switch between light, dark, or follow system appearance",
       "themeTitle": "Theme"
@@ -218,7 +229,7 @@
     },
     "userInfo": {
       "appName": "My Information",
-      "languageHint": "Reloads the page after switching language",
+      "languageHint": "Applies immediately without reloading",
       "theme": "Theme",
       "themeHint": "Follow system or lock to light / dark",
       "themeStyle": {

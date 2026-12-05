@@ -7,6 +7,26 @@ const LOCAL_NAME = 'panelStorage'
 export const DEFAULT_LOGO_TEXT = 'AnGe-Panel'
 export const DEFAULT_BG_MASK_LIGHT = 0.1
 export const DEFAULT_BG_MASK_DARK = 0.6
+export const DEFAULT_HERO_TITLE_SIZE_PX = 28
+export const DEFAULT_HERO_TIME_SIZE_PX = 28
+export const DEFAULT_HERO_DATE_SIZE_PX = 15
+export const HERO_TITLE_SIZE_MIN_PX = 12
+export const HERO_TITLE_SIZE_MAX_PX = 72
+export const HERO_TIME_SIZE_MIN_PX = 12
+export const HERO_TIME_SIZE_MAX_PX = 72
+export const HERO_DATE_SIZE_MIN_PX = 10
+export const HERO_DATE_SIZE_MAX_PX = 48
+
+const SAFE_CSS_COLOR_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\(\s*\d{1,3}(?:\.\d+)?\s*(?:,\s*\d{1,3}(?:\.\d+)?\s*){2}(?:,\s*(?:0|1|0?\.\d+)\s*)?\)|hsla?\(\s*\d{1,3}(?:\.\d+)?(?:deg)?\s*(?:,\s*\d{1,3}(?:\.\d+)?%\s*){2}(?:,\s*(?:0|1|0?\.\d+)\s*)?\))$/i
+
+export function sanitizeHeroCssColor(raw?: unknown): string {
+  if (typeof raw !== 'string')
+    return ''
+  const trimmed = raw.trim()
+  if (!trimmed)
+    return ''
+  return SAFE_CSS_COLOR_RE.test(trimmed) ? trimmed : ''
+}
 
 export function clampWallpaperMask(raw: unknown, fallback: number): number {
   const n = Number(raw)
@@ -53,6 +73,17 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     logoImageSrc: '',
     topHeaderShow: true,
     topClockShow: true,
+    topHeaderTitleSizePx: DEFAULT_HERO_TITLE_SIZE_PX,
+    topHeaderTitleColor: '',
+    topHeaderTitleBold: true,
+    topHeaderSepColor: '',
+    topHeaderSepBold: false,
+    topClockTimeSizePx: DEFAULT_HERO_TIME_SIZE_PX,
+    topClockTimeColor: '',
+    topClockTimeBold: true,
+    topClockDateSizePx: DEFAULT_HERO_DATE_SIZE_PX,
+    topClockDateColor: '',
+    topClockDateBold: false,
     clockShowSecond: false,
     searchBoxShow: true,
     searchBoxSearchIcon: true,
@@ -101,6 +132,17 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
     merged.topHeaderShow = true
   if (typeof config?.topClockShow !== 'boolean')
     merged.topClockShow = merged.topHeaderShow
+  merged.topHeaderTitleSizePx = clampSpacing(config?.topHeaderTitleSizePx, DEFAULT_HERO_TITLE_SIZE_PX, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)
+  merged.topHeaderTitleColor = sanitizeHeroCssColor(config?.topHeaderTitleColor)
+  merged.topHeaderTitleBold = typeof config?.topHeaderTitleBold === 'boolean' ? config.topHeaderTitleBold : true
+  merged.topHeaderSepColor = sanitizeHeroCssColor(config?.topHeaderSepColor)
+  merged.topHeaderSepBold = typeof config?.topHeaderSepBold === 'boolean' ? config.topHeaderSepBold : false
+  merged.topClockTimeSizePx = clampSpacing(config?.topClockTimeSizePx, DEFAULT_HERO_TIME_SIZE_PX, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)
+  merged.topClockTimeColor = sanitizeHeroCssColor(config?.topClockTimeColor)
+  merged.topClockTimeBold = typeof config?.topClockTimeBold === 'boolean' ? config.topClockTimeBold : true
+  merged.topClockDateSizePx = clampSpacing(config?.topClockDateSizePx, DEFAULT_HERO_DATE_SIZE_PX, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)
+  merged.topClockDateColor = sanitizeHeroCssColor(config?.topClockDateColor)
+  merged.topClockDateBold = typeof config?.topClockDateBold === 'boolean' ? config.topClockDateBold : false
   merged.clockShowSecond = false
   merged.iconStyle = PanelPanelConfigStyleEnum.icon
   merged.iconTextColor = '#ffffff'

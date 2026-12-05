@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, useDialog, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -13,7 +13,6 @@ interface EditModalArg {
   show: boolean
   editStatus: number
   model: Panel.ItemIconGroup
-  rules: FormRules
 }
 
 const formRef = ref<FormInst | null>(null)
@@ -35,19 +34,20 @@ function createDefaultGroup(groupType: 'website' | 'webpage'): Panel.ItemIconGro
 const groups = ref<Panel.ItemIconGroup[]>([])
 const currentGroupType = ref<'website' | 'webpage'>('website')
 
+const editFormRules = computed<FormRules>(() => ({
+  title: [
+    {
+      required: true,
+      trigger: 'blur',
+      message: t('form.required'),
+    },
+  ],
+}))
+
 const editModalArg = ref<EditModalArg>({
   show: false,
   editStatus: 1,
   model: createDefaultGroup('website'),
-  rules: {
-    title: [
-      {
-        required: true,
-        trigger: 'blur',
-        message: t('form.required'),
-      },
-    ],
-  },
 })
 
 function handleAddGroup() {
@@ -291,7 +291,7 @@ onMounted(() => {
       :title="editModalArg.editStatus === 1 ? $t('common.add') : $t('common.edit')"
       style="width: 400px; max-width: 92vw;"
     >
-      <NForm ref="formRef" :model="editModalArg.model" :rules="editModalArg.rules" @keydown.enter="handleSaveGroupEnter">
+      <NForm ref="formRef" :model="editModalArg.model" :rules="editFormRules" @keydown.enter="handleSaveGroupEnter">
         <NFormItem path="title" :label="$t('apps.itemGroupManage.groupName')">
           <NInput
             v-model:value="editModalArg.model.title"
@@ -333,7 +333,7 @@ onMounted(() => {
 
 .sp-segment-group {
   display: inline-flex;
-  padding: 2px;
+  padding: 4px;
   gap: 2px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);
@@ -348,7 +348,7 @@ onMounted(() => {
   border: none;
   background: transparent;
   padding: 0 14px;
-  border-radius: var(--sp-ui-radius-xs);
+  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
   font-size: 12.5px;
   font-weight: 500;
   color: var(--sp-ink-secondary);

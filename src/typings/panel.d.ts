@@ -142,6 +142,17 @@ declare namespace Panel {
         logoImageSrc?: string
         topHeaderShow?: boolean
         topClockShow?: boolean
+        topHeaderTitleSizePx?: number
+        topHeaderTitleColor?: string
+        topHeaderTitleBold?: boolean
+        topHeaderSepColor?: string
+        topHeaderSepBold?: boolean
+        topClockTimeSizePx?: number
+        topClockTimeColor?: string
+        topClockTimeBold?: boolean
+        topClockDateSizePx?: number
+        topClockDateColor?: string
+        topClockDateBold?: boolean
         clockShowSecond?: boolean
         clockColor?: string
         searchBoxShow?: boolean

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { enUS, zhCN, zhTW } from 'naive-ui'
+import { dateEnUS, dateZhCN, dateZhTW, enUS, zhCN, zhTW } from 'naive-ui'
 import { useAppStore } from '@/store'
 import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
 import { setLocale } from '@/locales'
@@ -31,7 +31,7 @@ export function useLanguage() {
     (lang) => {
       setLocale(lang)
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   )
 
   const language = computed(() => {
@@ -46,5 +46,17 @@ export function useLanguage() {
     }
   })
 
-  return { language, effectiveLanguage }
+  const dateLocale = computed(() => {
+    switch (effectiveLanguage.value) {
+      case 'zh-CN':
+        return dateZhCN
+      case 'zh-TW':
+        return dateZhTW
+      case 'en-US':
+      default:
+        return dateEnUS
+    }
+  })
+
+  return { language, dateLocale, effectiveLanguage }
 }

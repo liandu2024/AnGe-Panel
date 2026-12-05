@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="30" y1="16" x2="222" y2="240" gradientUnits="userSpaceOnUse"><stop stop-color="#16d9ec"/><stop offset=".38" stop-color="#0086ff"/><stop offset=".78" stop-color="#064cde"/><stop offset="1" stop-color="#09299c"/></linearGradient>
+    <linearGradient id="edge" x1="28" y1="16" x2="222" y2="240" gradientUnits="userSpaceOnUse"><stop stop-color="#aafaff"/><stop offset=".35" stop-color="#21a7ff"/><stop offset="1" stop-color="#255ce5"/></linearGradient>
+    <linearGradient id="white" x1="86" y1="62" x2="181" y2="197" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#f0f7ff"/></linearGradient>
+    <radialGradient id="light" cx="0" cy="0" r="1" gradientTransform="translate(58 25) rotate(49) scale(143 170)" gradientUnits="userSpaceOnUse"><stop stop-color="#a3ffff" stop-opacity=".48"/><stop offset="1" stop-color="#a3ffff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
+  <rect x="9" y="9" width="238" height="238" rx="55" fill="url(#light)" stroke="url(#edge)" stroke-width="2"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M66 57H120C173 57 203 84 203 128C203 172 173 199 120 199H66V57ZM108 92H125C136 92 140 98 140 110V145H163L125 181L87 145H108V92Z" fill="url(#white)"/>
+</svg>

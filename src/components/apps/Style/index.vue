@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { UploadFileInfo } from 'naive-ui'
-import { NButton, NGrid, NGridItem, NInput, NInputGroup, NInputNumber, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
+import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NInputNumber, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { getList } from '@/api/system/file'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { useAuthStore, usePanelState } from '@/store'
@@ -12,7 +12,19 @@ import {
   opacityToTransparency,
   transparencyToOpacity,
 } from '@/utils/surfaceAppearance'
-import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
+import {
+  DEFAULT_HERO_DATE_SIZE_PX,
+  DEFAULT_HERO_TIME_SIZE_PX,
+  DEFAULT_HERO_TITLE_SIZE_PX,
+  HERO_DATE_SIZE_MAX_PX,
+  HERO_DATE_SIZE_MIN_PX,
+  HERO_TIME_SIZE_MAX_PX,
+  HERO_TIME_SIZE_MIN_PX,
+  HERO_TITLE_SIZE_MAX_PX,
+  HERO_TITLE_SIZE_MIN_PX,
+  resolveBackgroundImageSrc,
+  sanitizeHeroCssColor,
+} from '@/store/modules/panel/helper'
 import { toSafeCssUrl } from '@/utils/cmn'
 import { t } from '@/locales'
 
@@ -192,6 +204,100 @@ const effectiveRadiusLabel = computed(() => {
 function handleSelectRadiusPreset(px: number) {
   panelState.panelConfig.globalRadiusEnabled = px > 0
   panelState.panelConfig.globalRadiusPx = px
+}
+
+type HeroSizeKey = 'topHeaderTitleSizePx' | 'topClockTimeSizePx' | 'topClockDateSizePx'
+type HeroColorKey = 'topHeaderTitleColor' | 'topHeaderSepColor' | 'topClockTimeColor' | 'topClockDateColor'
+
+const heroColorSwatches = [
+  '#FFFFFF',
+  'rgba(255, 255, 255, 0.72)',
+  'rgba(255, 255, 255, 0.38)',
+  '#111827',
+  '#4B5563',
+  'rgba(17, 24, 39, 0.26)',
+  '#0F766E',
+  '#2DD4BF',
+  '#F59E0B',
+  '#EF4444',
+]
+
+function getHeroSizeValue(key: HeroSizeKey, fallback: number, min: number, max: number): number {
+  const raw = Number(panelState.panelConfig[key])
+  if (!Number.isFinite(raw))
+    return fallback
+  return Math.max(min, Math.min(max, Math.round(raw)))
+}
+
+function handleHeroSizeChange(key: HeroSizeKey, val: number | number[] | null, min: number, max: number) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig[key] = Math.max(min, Math.min(max, Math.round(num)))
+}
+
+function handleHeroColorChange(key: HeroColorKey, val: string | null) {
+  panelState.panelConfig[key] = sanitizeHeroCssColor(val)
+}
+
+function renderHeroColorLabel(color: string | null): string {
+  return color || t('apps.baseSettings.colorAuto')
+}
+
+const currentHeroTitleSize = computed(() =>
+  getHeroSizeValue('topHeaderTitleSizePx', DEFAULT_HERO_TITLE_SIZE_PX, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX),
+)
+const currentHeroTimeSize = computed(() =>
+  getHeroSizeValue('topClockTimeSizePx', DEFAULT_HERO_TIME_SIZE_PX, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX),
+)
+const currentHeroDateSize = computed(() =>
+  getHeroSizeValue('topClockDateSizePx', DEFAULT_HERO_DATE_SIZE_PX, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX),
+)
+
+const heroTitleBold = computed({
+  get: () => panelState.panelConfig.topHeaderTitleBold !== false,
+  set: (v: boolean) => { panelState.panelConfig.topHeaderTitleBold = v },
+})
+const heroSepBold = computed({
+  get: () => panelState.panelConfig.topHeaderSepBold === true,
+  set: (v: boolean) => { panelState.panelConfig.topHeaderSepBold = v },
+})
+const heroTimeBold = computed({
+  get: () => panelState.panelConfig.topClockTimeBold !== false,
+  set: (v: boolean) => { panelState.panelConfig.topClockTimeBold = v },
+})
+const heroDateBold = computed({
+  get: () => panelState.panelConfig.topClockDateBold === true,
+  set: (v: boolean) => { panelState.panelConfig.topClockDateBold = v },
+})
+
+const hasCustomHeroStyle = computed(() => {
+  const cfg = panelState.panelConfig
+  return currentHeroTitleSize.value !== DEFAULT_HERO_TITLE_SIZE_PX
+    || Boolean(cfg.topHeaderTitleColor)
+    || cfg.topHeaderTitleBold === false
+    || Boolean(cfg.topHeaderSepColor)
+    || cfg.topHeaderSepBold === true
+    || currentHeroTimeSize.value !== DEFAULT_HERO_TIME_SIZE_PX
+    || Boolean(cfg.topClockTimeColor)
+    || cfg.topClockTimeBold === false
+    || currentHeroDateSize.value !== DEFAULT_HERO_DATE_SIZE_PX
+    || Boolean(cfg.topClockDateColor)
+    || cfg.topClockDateBold === true
+})
+
+function resetHeroStyles() {
+  panelState.panelConfig.topHeaderTitleSizePx = DEFAULT_HERO_TITLE_SIZE_PX
+  panelState.panelConfig.topHeaderTitleColor = ''
+  panelState.panelConfig.topHeaderTitleBold = true
+  panelState.panelConfig.topHeaderSepColor = ''
+  panelState.panelConfig.topHeaderSepBold = false
+  panelState.panelConfig.topClockTimeSizePx = DEFAULT_HERO_TIME_SIZE_PX
+  panelState.panelConfig.topClockTimeColor = ''
+  panelState.panelConfig.topClockTimeBold = true
+  panelState.panelConfig.topClockDateSizePx = DEFAULT_HERO_DATE_SIZE_PX
+  panelState.panelConfig.topClockDateColor = ''
+  panelState.panelConfig.topClockDateBold = false
 }
 
 function handleUpdateMaxWidth(v: string) {
@@ -657,6 +763,290 @@ onBeforeUnmount(() => {
           placeholder="AnGe-Panel"
         />
       </div>
+
+      <!-- 顶栏标题、分隔线、时间与日期字号/颜色/加粗独立定义 -->
+      <div class="sp-radius-panel sp-hero-style-panel">
+        <div class="sp-hero-style-head">
+          <div class="sp-row-meta">
+            <div class="sp-row-label">
+              {{ $t('apps.baseSettings.heroStyleTitle') }}
+            </div>
+            <div class="sp-row-hint">
+              {{ $t('apps.baseSettings.heroStyleHint') }}
+            </div>
+          </div>
+          <NButton
+            v-if="hasCustomHeroStyle"
+            size="tiny"
+            secondary
+            @click="resetHeroStyles"
+          >
+            {{ $t('apps.baseSettings.heroStyleReset') }}
+          </NButton>
+        </div>
+
+        <div class="sp-hero-style-list">
+          <!-- 1. 标题文字 -->
+          <div class="sp-hero-style-item" :class="{ 'is-disabled': panelState.panelConfig.topHeaderShow === false }">
+            <div class="sp-hero-item-head">
+              <span class="sp-hero-item-name">{{ $t('apps.baseSettings.heroTitleItem') }}</span>
+              <div class="sp-hero-item-controls">
+                <div class="sp-hero-color-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.colorLabel') }}</span>
+                  <div class="sp-hero-color-wrap" :class="{ 'is-auto': !panelState.panelConfig.topHeaderTitleColor }">
+                    <NColorPicker
+                      :value="panelState.panelConfig.topHeaderTitleColor || null"
+                      size="small"
+                      :modes="['hex', 'rgb']"
+                      :show-alpha="true"
+                      :actions="['clear']"
+                      :swatches="heroColorSwatches"
+                      :render-label="renderHeroColorLabel"
+                      class="sp-hero-color-picker"
+                      @update:value="(v: string | null) => handleHeroColorChange('topHeaderTitleColor', v)"
+                    />
+                    <span v-if="!panelState.panelConfig.topHeaderTitleColor" class="sp-hero-color-auto-hint" aria-hidden="true">
+                      {{ $t('apps.baseSettings.colorAuto') }}
+                    </span>
+                  </div>
+                  <button
+                    v-if="panelState.panelConfig.topHeaderTitleColor"
+                    type="button"
+                    class="sp-hero-color-clear"
+                    :title="$t('apps.baseSettings.colorAuto')"
+                    :aria-label="$t('apps.baseSettings.colorAuto')"
+                    @click="handleHeroColorChange('topHeaderTitleColor', '')"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3 h-3" aria-hidden="true">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+                <label class="sp-hero-bold-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.boldLabel') }}</span>
+                  <NSwitch v-model:value="heroTitleBold" size="small" />
+                </label>
+              </div>
+            </div>
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroTitleSize"
+                :min="HERO_TITLE_SIZE_MIN_PX"
+                :max="HERO_TITLE_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topHeaderTitleSizePx', v, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroTitleSize"
+                :min="HERO_TITLE_SIZE_MIN_PX"
+                :max="HERO_TITLE_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroTitleItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topHeaderTitleSizePx', v, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
+          </div>
+
+          <!-- 2. 中间分隔 | -->
+          <div
+            class="sp-hero-style-item"
+            :class="{ 'is-disabled': panelState.panelConfig.topHeaderShow === false || panelState.panelConfig.topClockShow === false }"
+          >
+            <div class="sp-hero-item-head">
+              <span class="sp-hero-item-name">{{ $t('apps.baseSettings.heroSepItem') }}</span>
+              <div class="sp-hero-item-controls">
+                <div class="sp-hero-color-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.colorLabel') }}</span>
+                  <div class="sp-hero-color-wrap" :class="{ 'is-auto': !panelState.panelConfig.topHeaderSepColor }">
+                    <NColorPicker
+                      :value="panelState.panelConfig.topHeaderSepColor || null"
+                      size="small"
+                      :modes="['hex', 'rgb']"
+                      :show-alpha="true"
+                      :actions="['clear']"
+                      :swatches="heroColorSwatches"
+                      :render-label="renderHeroColorLabel"
+                      class="sp-hero-color-picker"
+                      @update:value="(v: string | null) => handleHeroColorChange('topHeaderSepColor', v)"
+                    />
+                    <span v-if="!panelState.panelConfig.topHeaderSepColor" class="sp-hero-color-auto-hint" aria-hidden="true">
+                      {{ $t('apps.baseSettings.colorAuto') }}
+                    </span>
+                  </div>
+                  <button
+                    v-if="panelState.panelConfig.topHeaderSepColor"
+                    type="button"
+                    class="sp-hero-color-clear"
+                    :title="$t('apps.baseSettings.colorAuto')"
+                    :aria-label="$t('apps.baseSettings.colorAuto')"
+                    @click="handleHeroColorChange('topHeaderSepColor', '')"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3 h-3" aria-hidden="true">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+                <label class="sp-hero-bold-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.boldLabel') }}</span>
+                  <NSwitch v-model:value="heroSepBold" size="small" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 时间 -->
+          <div class="sp-hero-style-item" :class="{ 'is-disabled': panelState.panelConfig.topClockShow === false }">
+            <div class="sp-hero-item-head">
+              <span class="sp-hero-item-name">{{ $t('apps.baseSettings.heroClockTimeItem') }}</span>
+              <div class="sp-hero-item-controls">
+                <div class="sp-hero-color-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.colorLabel') }}</span>
+                  <div class="sp-hero-color-wrap" :class="{ 'is-auto': !panelState.panelConfig.topClockTimeColor }">
+                    <NColorPicker
+                      :value="panelState.panelConfig.topClockTimeColor || null"
+                      size="small"
+                      :modes="['hex', 'rgb']"
+                      :show-alpha="true"
+                      :actions="['clear']"
+                      :swatches="heroColorSwatches"
+                      :render-label="renderHeroColorLabel"
+                      class="sp-hero-color-picker"
+                      @update:value="(v: string | null) => handleHeroColorChange('topClockTimeColor', v)"
+                    />
+                    <span v-if="!panelState.panelConfig.topClockTimeColor" class="sp-hero-color-auto-hint" aria-hidden="true">
+                      {{ $t('apps.baseSettings.colorAuto') }}
+                    </span>
+                  </div>
+                  <button
+                    v-if="panelState.panelConfig.topClockTimeColor"
+                    type="button"
+                    class="sp-hero-color-clear"
+                    :title="$t('apps.baseSettings.colorAuto')"
+                    :aria-label="$t('apps.baseSettings.colorAuto')"
+                    @click="handleHeroColorChange('topClockTimeColor', '')"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3 h-3" aria-hidden="true">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+                <label class="sp-hero-bold-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.boldLabel') }}</span>
+                  <NSwitch v-model:value="heroTimeBold" size="small" />
+                </label>
+              </div>
+            </div>
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroTimeSize"
+                :min="HERO_TIME_SIZE_MIN_PX"
+                :max="HERO_TIME_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topClockTimeSizePx', v, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroTimeSize"
+                :min="HERO_TIME_SIZE_MIN_PX"
+                :max="HERO_TIME_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroClockTimeItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topClockTimeSizePx', v, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
+          </div>
+
+          <!-- 4. 日期 -->
+          <div class="sp-hero-style-item" :class="{ 'is-disabled': panelState.panelConfig.topClockShow === false }">
+            <div class="sp-hero-item-head">
+              <span class="sp-hero-item-name">{{ $t('apps.baseSettings.heroClockDateItem') }}</span>
+              <div class="sp-hero-item-controls">
+                <div class="sp-hero-color-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.colorLabel') }}</span>
+                  <div class="sp-hero-color-wrap" :class="{ 'is-auto': !panelState.panelConfig.topClockDateColor }">
+                    <NColorPicker
+                      :value="panelState.panelConfig.topClockDateColor || null"
+                      size="small"
+                      :modes="['hex', 'rgb']"
+                      :show-alpha="true"
+                      :actions="['clear']"
+                      :swatches="heroColorSwatches"
+                      :render-label="renderHeroColorLabel"
+                      class="sp-hero-color-picker"
+                      @update:value="(v: string | null) => handleHeroColorChange('topClockDateColor', v)"
+                    />
+                    <span v-if="!panelState.panelConfig.topClockDateColor" class="sp-hero-color-auto-hint" aria-hidden="true">
+                      {{ $t('apps.baseSettings.colorAuto') }}
+                    </span>
+                  </div>
+                  <button
+                    v-if="panelState.panelConfig.topClockDateColor"
+                    type="button"
+                    class="sp-hero-color-clear"
+                    :title="$t('apps.baseSettings.colorAuto')"
+                    :aria-label="$t('apps.baseSettings.colorAuto')"
+                    @click="handleHeroColorChange('topClockDateColor', '')"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3 h-3" aria-hidden="true">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+                <label class="sp-hero-bold-group">
+                  <span class="sp-hero-mini-label">{{ $t('apps.baseSettings.boldLabel') }}</span>
+                  <NSwitch v-model:value="heroDateBold" size="small" />
+                </label>
+              </div>
+            </div>
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroDateSize"
+                :min="HERO_DATE_SIZE_MIN_PX"
+                :max="HERO_DATE_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topClockDateSizePx', v, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroDateSize"
+                :min="HERO_DATE_SIZE_MIN_PX"
+                :max="HERO_DATE_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroClockDateItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topClockDateSizePx', v, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 4. 版面与间距 -->
@@ -940,7 +1330,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 7px 3px 4px;
+  padding: 4px 8px 4px 4px;
   border-radius: var(--sp-ui-radius-xs);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-surface);
@@ -950,7 +1340,7 @@ onBeforeUnmount(() => {
   position: relative;
   width: 18px;
   height: 18px;
-  border-radius: max(0px, calc(var(--sp-ui-radius-xs) - 2px));
+  border-radius: max(0px, calc(var(--sp-ui-radius-xs) - 5px));
   border: 1px solid var(--sp-border-strong);
   overflow: hidden;
   flex-shrink: 0;
@@ -1069,6 +1459,140 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--sp-ink-muted);
   user-select: none;
+}
+
+.sp-hero-style-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sp-hero-style-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sp-hero-style-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sp-hero-style-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--sp-border);
+  transition: opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-hero-style-item:last-child {
+  padding-bottom: 2px;
+}
+
+.sp-hero-style-item.is-disabled {
+  opacity: 0.52;
+}
+
+.sp-hero-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.sp-hero-item-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sp-ink);
+  white-space: nowrap;
+}
+
+.sp-hero-item-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.sp-hero-color-group,
+.sp-hero-bold-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sp-hero-bold-group {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sp-hero-mini-label {
+  font-size: 12px;
+  color: var(--sp-ink-secondary);
+  white-space: nowrap;
+}
+
+.sp-hero-color-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sp-hero-color-wrap.is-auto :deep(.n-color-picker-checkboard) {
+  opacity: 0;
+}
+
+.sp-hero-color-auto-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  color: var(--sp-ink-secondary);
+  pointer-events: none;
+  user-select: none;
+}
+
+.sp-hero-color-picker {
+  width: 118px;
+}
+
+.sp-hero-color-picker :deep(.n-color-picker-trigger) {
+  height: 28px;
+  border-radius: var(--sp-ui-radius-xs) !important;
+}
+
+.sp-hero-color-picker :deep(.n-color-picker-trigger__value) {
+  font-size: 11.5px;
+}
+
+.sp-hero-color-clear {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-hero-color-clear:hover {
+  border-color: var(--sp-hover-border);
+  color: var(--sp-ink);
 }
 
 .sp-settings-footer {

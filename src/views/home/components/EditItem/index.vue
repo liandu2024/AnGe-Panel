@@ -88,7 +88,7 @@ function normalizeInitialExtraLinks(item?: Panel.Info | null): ExtraLinkDraft[] 
 const model = ref<Panel.Info>(createDefaultModel())
 const formRef = ref<FormInst | null>(null)
 
-const rules: FormRules = {
+const rules = computed<FormRules>(() => ({
   title: {
     required: true,
     trigger: 'blur',
@@ -110,7 +110,7 @@ const rules: FormRules = {
       },
     },
   ],
-}
+}))
 
 const openMethodOptions = computed(() => [
   { label: t('iconItem.currentPageOpen'), value: 1 },
@@ -643,7 +643,7 @@ watch(() => props.visible, (newValue) => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 4px 2px 10px;
+  padding: 3px 4px 3px 10px;
   margin-right: 4px;
   border: 1px solid var(--sp-border);
   border-radius: var(--sp-ui-radius-sm);
@@ -681,7 +681,7 @@ watch(() => props.visible, (newValue) => {
   --n-color-active: transparent !important;
   --n-height: 24px !important;
   background-color: transparent !important;
-  border-radius: var(--sp-ui-radius-xs) !important;
+  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 4px)) !important;
 }
 
 .sp-header-group-select :deep(.n-base-selection:hover) {
@@ -705,7 +705,7 @@ watch(() => props.visible, (newValue) => {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px;
+  padding: 4px;
   margin-bottom: 14px;
   background-color: var(--sp-subtle);
   border: 1px solid var(--sp-border);
@@ -718,7 +718,7 @@ watch(() => props.visible, (newValue) => {
   height: 32px;
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: var(--sp-ui-radius-xs);
+  border-radius: max(0px, calc(var(--sp-ui-radius-sm) - 5px));
   background: transparent;
   color: var(--sp-ink-secondary);
   font-size: 13px;
@@ -895,7 +895,7 @@ watch(() => props.visible, (newValue) => {
 
 @media (max-width: 540px) {
   .sp-header-crumb {
-    padding: 2px 2px 2px 8px;
+    padding: 3px 4px 3px 8px;
     gap: 3px;
     max-width: 195px;
   }
