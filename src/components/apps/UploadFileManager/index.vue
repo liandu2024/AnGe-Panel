@@ -18,6 +18,7 @@ const ICON_PAGE_SIZE = 25
 const WALLPAPER_PAGE_SIZE = 12
 const ICON_PAGE_SIZES = [25, 50, 100]
 const WALLPAPER_PAGE_SIZES = [12, 24, 48]
+const BATCH_DELETE_CHUNK_SIZE = 200
 
 const containerRef = ref<HTMLElement | null>(null)
 const imageList = ref<File.Info[]>([])
@@ -33,6 +34,7 @@ const currentPage = ref(1)
 const pageSize = ref(ICON_PAGE_SIZE)
 
 const currentTypeLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.baseSettings.wallpaper') : t('common.icon')))
+const currentAssetCategoryLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.uploadsFileManager.wallpapers') : t('apps.uploadsFileManager.iconAssets')))
 const pageSizeOptions = computed(() => (currentFileType.value === 'wallpaper' ? WALLPAPER_PAGE_SIZES : ICON_PAGE_SIZES))
 
 const inUseCount = computed(() => imageList.value.filter(it => Boolean(it.inUse)).length)
@@ -60,6 +62,14 @@ const filteredList = computed(() => {
     const refMatch = Array.isArray(item.refs) && item.refs.some(r => (r || '').toLowerCase().includes(kw))
     return nameMatch || srcMatch || refMatch
   })
+})
+
+const unusedTargetIds = computed(() => {
+  if (usageFilter.value !== 'unused')
+    return []
+  return filteredList.value
+    .filter(item => !item.inUse && typeof item.id === 'number' && item.id > 0)
+    .map(item => item.id as number)
 })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredList.value.length / pageSize.value)))
@@ -108,6 +118,7 @@ const infoModalState = ref<InfoModalState>({
 
 let fileListSeq = 0
 const deletingIds = ref<Set<number>>(new Set())
+const batchDeleting = ref(false)
 const settingWallpaper = ref(false)
 
 async function getFileList() {
@@ -153,7 +164,7 @@ async function copyImageUrl(text: string) {
 }
 
 function handleDelete(item: File.Info) {
-  if (item.id && deletingIds.value.has(item.id))
+  if (batchDeleting.value || (item.id && deletingIds.value.has(item.id)))
     return
   if (item.inUse) {
     const refs = (item.refs || []).join('、')
@@ -170,6 +181,61 @@ function handleDelete(item: File.Info) {
         deleteImage(item.id)
     },
   })
+}
+
+function handleBatchDeleteUnused() {
+  if (batchDeleting.value || loading.value || deletingIds.value.size > 0)
+    return
+  const ids = [...unusedTargetIds.value]
+  if (ids.length === 0)
+    return
+  const categoryLabel = currentAssetCategoryLabel.value
+  const hasSearch = searchKeyword.value.trim() !== ''
+  dialog.warning({
+    title: t('apps.uploadsFileManager.batchDeleteUnusedTitle'),
+    content: t(
+      hasSearch ? 'apps.uploadsFileManager.batchDeleteUnusedFilteredConfirm' : 'apps.uploadsFileManager.batchDeleteUnusedConfirm',
+      { count: ids.length, type: categoryLabel },
+    ),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => batchDeleteUnusedImages(ids, categoryLabel),
+  })
+}
+
+async function batchDeleteUnusedImages(ids: number[], categoryLabel: string) {
+  if (batchDeleting.value || ids.length === 0)
+    return
+  batchDeleting.value = true
+  let deletedCount = 0
+  let failedMsg = ''
+  try {
+    for (let i = 0; i < ids.length; i += BATCH_DELETE_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + BATCH_DELETE_CHUNK_SIZE)
+      const { code, msg } = await deletes(chunk)
+      if (code === 0) {
+        deletedCount += chunk.length
+      }
+      else {
+        failedMsg = msg || t('common.deleteFail')
+        break
+      }
+    }
+
+    if (failedMsg)
+      ms.error(failedMsg)
+    else if (deletedCount > 0)
+      ms.success(t('apps.uploadsFileManager.batchDeleteUnusedSuccess', { count: deletedCount, type: categoryLabel }))
+
+    await getFileList()
+  }
+  catch {
+    ms.error(t('common.failed'))
+    await getFileList()
+  }
+  finally {
+    batchDeleting.value = false
+  }
 }
 
 async function deleteImage(id: number) {
@@ -286,6 +352,17 @@ onMounted(() => {
         >
           <span>{{ opt.label }}</span>
           <span class="sp-fm-filter-count font-mono-tabular">{{ opt.count }}</span>
+        </button>
+
+        <button
+          v-if="usageFilter === 'unused' && unusedTargetIds.length > 0"
+          type="button"
+          class="sp-fm-batch-delete-btn"
+          :disabled="batchDeleting || loading"
+          @click="handleBatchDeleteUnused"
+        >
+          <SvgIcon icon="lucide:trash-2" class="text-[13.5px]" />
+          <span>{{ $t('apps.uploadsFileManager.batchDeleteUnused') }}</span>
         </button>
       </div>
 
@@ -538,6 +615,44 @@ onMounted(() => {
 .sp-fm-filter-count {
   font-size: 11px;
   opacity: 0.78;
+}
+
+.sp-fm-batch-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--sp-ui-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--sp-crimson) 32%, transparent);
+  background-color: color-mix(in srgb, var(--sp-crimson) 8%, transparent);
+  color: var(--sp-crimson);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--sp-dur-fast) var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease),
+              color var(--sp-dur-fast) var(--sp-ease),
+              transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-fm-batch-delete-btn:hover:not(:disabled) {
+  border-color: var(--sp-crimson);
+  background-color: color-mix(in srgb, var(--sp-crimson) 14%, transparent);
+}
+
+.sp-fm-batch-delete-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.sp-fm-batch-delete-btn:focus-visible {
+  outline: 2px solid var(--sp-crimson);
+  outline-offset: 1px;
+}
+
+.sp-fm-batch-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sp-fm-search {

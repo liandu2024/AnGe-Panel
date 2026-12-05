@@ -54,7 +54,31 @@ const currentAddItemIconGroupId = ref<number | undefined>()
 const GROUP_TYPE_STORAGE_KEY = 'sp_home_active_group_type'
 const SKELETON_LAYOUT_STORAGE_KEY = 'sp_home_skeleton_layout_v1'
 const COLLAPSED_GROUPS_STORAGE_KEY = 'sp_home_collapsed_groups_v1'
+const ACTIVE_LINK_SLOT_STORAGE_KEY = 'sp_home_active_link_slot_v1'
 type SkeletonLayoutCache = Partial<Record<'website' | 'webpage', number[]>>
+type ActiveLinkSlot = number
+
+function loadSavedLinkSlot(): ActiveLinkSlot {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_LINK_SLOT_STORAGE_KEY)
+    const num = Number(raw)
+    if (Number.isInteger(num) && num >= 0)
+      return num
+  }
+  catch {
+    // ignore storage errors
+  }
+  return 0
+}
+
+function saveActiveLinkSlot(slot: ActiveLinkSlot) {
+  try {
+    window.localStorage.setItem(ACTIVE_LINK_SLOT_STORAGE_KEY, String(slot))
+  }
+  catch {
+    // ignore storage errors
+  }
+}
 
 function loadCollapsedGroupMap(): Record<number, boolean> {
   try {
@@ -157,7 +181,16 @@ const appStarterMounted = ref(false)
 const websiteTabRef = ref<HTMLButtonElement | null>(null)
 const webpageTabRef = ref<HTMLButtonElement | null>(null)
 const mobileSearchExpanded = ref(false)
-const mobileSearchBoxRef = ref<{ focus?: () => void } | null>(null)
+const mobileSearchOverlayRef = ref<HTMLElement | null>(null)
+const mobileSearchBoxRef = ref<{ focus?: () => void; hasOpenPopover?: () => boolean; closePopover?: () => void } | null>(null)
+const mobileToolsExpanded = ref(false)
+const mobileToolsOverlayRef = ref<HTMLElement | null>(null)
+const mobileThemeDropdownShow = ref(false)
+const mobileNetworkDropdownShow = ref(false)
+const activeLinkSlot = ref<ActiveLinkSlot>(loadSavedLinkSlot())
+const maxLinkCountByType = ref<{ website: number; webpage: number }>({ website: 1, webpage: 1 })
+const linkCountProbedByType = ref<{ website: boolean; webpage: boolean }>({ website: false, webpage: false })
+let otherTypeLinkProbeSeq = 0
 const items = ref<ItemGroup[]>([])
 const filterItems = ref<ItemGroup[]>([])
 const currentGroupType = ref<'website' | 'webpage'>(loadSavedGroupType())
@@ -217,6 +250,8 @@ const collapsedGroupMap = ref<Record<number, boolean>>(loadCollapsedGroupMap())
 const canDragGroups = computed(() =>
   isLoggedIn.value
   && !isSearching.value
+  && !mobileSearchExpanded.value
+  && !mobileToolsExpanded.value
   && !isSavingSort.value
   && !isSavingGroupSort.value
   && editingGroupId.value === null,
@@ -237,6 +272,8 @@ const draggableGroups = computed<ItemGroup[]>({
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
 let dragChosenActive = false
 let dragStartedDuringChoose = false
+let isPrimaryPointerDown = false
+let isCancellingSortableDrag = false
 let dragSnapshot: Array<{ id?: number; items: Panel.ItemInfo[] }> | null = null
 let groupDragSnapshot: ItemGroup[] | null = null
 let groupSortSeq = 0
@@ -256,6 +293,12 @@ let touchLongPressTriggered = false
 let suppressClickUntil = 0
 let suppressOutsideClickUntil = 0
 let suppressOutsideCloseUntil = 0
+let mobileSearchOutsideTouchActive = false
+let mobileSearchOutsideTouchMoved = false
+let mobileSearchOutsideTouchHadSecondaryMenu = false
+let mobileSearchOutsideTouchStartX = 0
+let mobileSearchOutsideTouchStartY = 0
+let suppressMobileSearchOutsideClickUntil = 0
 
 function clearTouchLongPress() {
   if (touchLongPressTimer !== null) {
@@ -285,7 +328,99 @@ function clearPendingItemClick() {
   }
 }
 
-function handleDocumentTouchStartCapture() {
+function cancelPendingSortableDrag() {
+  if (isCancellingSortableDrag || typeof document === 'undefined')
+    return
+  const shouldCancel = isPrimaryPointerDown || dragChosenActive || isDragging.value || isGroupDragging.value
+  isPrimaryPointerDown = false
+  setSortingCursor(false)
+  if (!shouldCancel)
+    return
+  isCancellingSortableDrag = true
+  try {
+    // 先复位本地 chosen 标记，避免合成 mouseup 触发 handleDragUnchoose 误置 suppressClickUntil 拦截后续点击
+    dragChosenActive = false
+    dragStartedDuringChoose = false
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }))
+    if (typeof PointerEvent !== 'undefined')
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }))
+  }
+  finally {
+    isCancellingSortableDrag = false
+  }
+}
+
+function isMobileSearchOpen(): boolean {
+  return Boolean(isMobile.value && panelState.panelConfig.searchBoxShow && mobileSearchExpanded.value)
+}
+
+function isMobileToolsOpen(): boolean {
+  return Boolean(isMobile.value && mobileToolsExpanded.value)
+}
+
+function isMobileOverlayOpen(): boolean {
+  return isMobileSearchOpen() || isMobileToolsOpen()
+}
+
+function hasOpenMobileSecondaryMenu(): boolean {
+  if (isMobileToolsOpen() && (mobileThemeDropdownShow.value || mobileNetworkDropdownShow.value))
+    return true
+  if (isMobileSearchOpen() && Boolean(mobileSearchBoxRef.value?.hasOpenPopover?.()))
+    return true
+  return false
+}
+
+function shouldDismissMobileOverlayOnOutsideTarget(target: EventTarget | null): boolean {
+  if (!isMobileOverlayOpen() || !(target instanceof Node))
+    return false
+  // 点击在展开的搜索框（含搜索引擎弹出条）或展开的工具栏内部：保持展开，正常交互
+  if (isMobileSearchOpen() && mobileSearchOverlayRef.value?.contains(target))
+    return false
+  if (isMobileToolsOpen() && mobileToolsOverlayRef.value?.contains(target))
+    return false
+  if (target instanceof Element) {
+    // 放行由展开工具栏触发的主题/网络下拉菜单，避免选菜单项时被误判为外部空白
+    if (isMobileToolsOpen() && target.closest('.n-dropdown-menu, .n-dropdown, .v-binder-follower-content'))
+      return false
+    // 有其他弹窗/抽屉打开时交由模态层自行处理
+    if (target.closest('[role="dialog"], [aria-modal="true"], .n-modal, .n-dialog, .n-drawer'))
+      return false
+    // 正在用关键词筛选站内项目且无二级弹出条时，允许直接点击筛选出的站点图标或网页收藏跳转
+    if (!hasOpenMobileSecondaryMenu() && isMobileSearchOpen() && isSearching.value && target.closest('.sp-item-anchor, .sp-webpage-link'))
+      return false
+  }
+  return true
+}
+
+function closeMobileSecondaryMenus() {
+  mobileThemeDropdownShow.value = false
+  mobileNetworkDropdownShow.value = false
+  mobileSearchBoxRef.value?.closePopover?.()
+}
+
+function dismissTopmostMobileOverlay(hadSecondaryMenu = false) {
+  // 存在打开的二级下拉/弹出菜单时，仅关闭二级菜单，保持当前一级展开态不变
+  if (hadSecondaryMenu || hasOpenMobileSecondaryMenu()) {
+    closeMobileSecondaryMenus()
+    return
+  }
+  closeActiveMobileOverlays()
+}
+
+function closeActiveMobileOverlays() {
+  if (mobileSearchExpanded.value)
+    closeMobileSearch()
+  if (mobileToolsExpanded.value)
+    closeMobileTools()
+}
+
+function resetMobileSearchOutsideTouch() {
+  mobileSearchOutsideTouchActive = false
+  mobileSearchOutsideTouchMoved = false
+  mobileSearchOutsideTouchHadSecondaryMenu = false
+}
+
+function handleDocumentTouchStartCapture(e: TouchEvent) {
   if (dropdownShow.value && !touchLongPressTriggered) {
     // 松手后用户发起全新一次触摸时，立即解除防误关窗口，点击菜单外空白处可即时关闭
     suppressOutsideCloseUntil = 0
@@ -295,17 +430,125 @@ function handleDocumentTouchStartCapture() {
     suppressClickUntil = 0
     suppressOutsideClickUntil = 0
   }
+
+  // 每一次全新触摸开始时立即解除上一次外部收起残留的防透传窗口，避免吞掉紧接着的正常点击
+  suppressMobileSearchOutsideClickUntil = 0
+
+  if (!isMobileOverlayOpen()) {
+    resetMobileSearchOutsideTouch()
+    return
+  }
+
+  if (e.touches.length === 1 && shouldDismissMobileOverlayOnOutsideTarget(e.target)) {
+    const touch = e.touches[0]
+    mobileSearchOutsideTouchActive = true
+    mobileSearchOutsideTouchMoved = false
+    // 捕获阶段优先快照二级菜单态，防止组件 clickoutside 在 touchstart 冒泡时提前关掉导致 touchend 误关一级层
+    mobileSearchOutsideTouchHadSecondaryMenu = hasOpenMobileSecondaryMenu()
+    mobileSearchOutsideTouchStartX = touch.clientX
+    mobileSearchOutsideTouchStartY = touch.clientY
+  }
+  else {
+    resetMobileSearchOutsideTouch()
+  }
+}
+
+function handleDocumentTouchMoveCapture(e: TouchEvent) {
+  if (!mobileSearchOutsideTouchActive)
+    return
+  if (e.touches.length !== 1) {
+    mobileSearchOutsideTouchMoved = true
+    return
+  }
+  const touch = e.touches[0]
+  if (Math.hypot(touch.clientX - mobileSearchOutsideTouchStartX, touch.clientY - mobileSearchOutsideTouchStartY) > 10)
+    mobileSearchOutsideTouchMoved = true
+}
+
+function handleDocumentTouchEndCapture(e: TouchEvent) {
+  if (!mobileSearchOutsideTouchActive)
+    return
+  const moved = mobileSearchOutsideTouchMoved
+  const hadSecondaryMenu = mobileSearchOutsideTouchHadSecondaryMenu
+  resetMobileSearchOutsideTouch()
+  if (moved || !isMobileOverlayOpen())
+    return
+  // 手机端（含 iOS Safari 纯空白区）轻点外部任意区域：逐级收起（先关二级菜单，再收起一级展开层），且不触发其他动作
+  suppressMobileSearchOutsideClickUntil = Date.now() + 500
+  if (e.cancelable)
+    e.preventDefault()
+  e.stopPropagation()
+  dismissTopmostMobileOverlay(hadSecondaryMenu)
+}
+
+function handleDocumentTouchCancelCapture() {
+  resetMobileSearchOutsideTouch()
 }
 
 function handleDocumentPointerDownCapture(e: PointerEvent) {
+  if (e.button === 0)
+    isPrimaryPointerDown = true
   // 桌面端菜单已关闭后用户发起新的点击交互时，立即清零残留防透传窗口，避免吞掉紧接着的正常点击
   if (e.pointerType !== 'touch' && !dropdownShow.value && !touchLongPressTriggered) {
     suppressClickUntil = 0
     suppressOutsideClickUntil = 0
   }
+  if (e.pointerType !== 'touch')
+    suppressMobileSearchOutsideClickUntil = 0
+}
+
+function handleDocumentMouseDownCapture(e: MouseEvent) {
+  if (Date.now() < suppressMobileSearchOutsideClickUntil) {
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  if (e.button !== 0 || mobileSearchOutsideTouchActive)
+    return
+  // 排除点击在浏览器原生滚动条轨道上的情况
+  if (e.clientX >= document.documentElement.clientWidth)
+    return
+  if (!shouldDismissMobileOverlayOnOutsideTarget(e.target))
+    return
+  suppressMobileSearchOutsideClickUntil = Date.now() + 500
+  e.preventDefault()
+  e.stopPropagation()
+  dismissTopmostMobileOverlay()
+}
+
+function handleDocumentPointerUpCapture() {
+  isPrimaryPointerDown = false
+}
+
+function handleWindowBlur() {
+  clearPendingItemClick()
+  clearPendingGroupTitleClick()
+  cancelPendingSortableDrag()
+}
+
+function handleDocumentVisibilityChange() {
+  if (document.hidden) {
+    clearPendingItemClick()
+    clearPendingGroupTitleClick()
+    cancelPendingSortableDrag()
+  }
 }
 
 function handleDocumentClickCapture(e: MouseEvent) {
+  if (Date.now() < suppressMobileSearchOutsideClickUntil) {
+    // 移动端展开层/二级菜单点外部关闭后紧随其后的合成 click 一律拦截，不触发底层图标/按钮/分组折叠等任何动作
+    suppressMobileSearchOutsideClickUntil = 0
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  if (shouldDismissMobileOverlayOnOutsideTarget(e.target)) {
+    // 兜底拦截未经过 touch/mousedown 路径的程序化外部点击
+    e.preventDefault()
+    e.stopPropagation()
+    dismissTopmostMobileOverlay()
+    return
+  }
   if (Date.now() < suppressOutsideClickUntil) {
     // 菜单点外部关闭后紧随其后的合成 click 一律拦截在捕获阶段，杜绝透传触发底层图标/按钮/收藏行
     suppressOutsideClickUntil = 0
@@ -318,8 +561,8 @@ function handleDocumentClickCapture(e: MouseEvent) {
 function handleItemTouchStart(e: TouchEvent, item: Panel.ItemInfo) {
   if (!isMobile.value || e.touches.length !== 1)
     return
-  // 菜单处于打开状态时，触摸菜单外任意图标仅用于关闭菜单，不启动新长按计时
-  if (dropdownShow.value)
+  // 菜单或移动端顶栏展开层处于打开状态时，触摸外部图标仅用于关闭浮层，不启动新长按计时
+  if (dropdownShow.value || shouldDismissMobileOverlayOnOutsideTarget(e.target))
     return
   clearTouchLongPress()
   clearResetLongPressFlagTimer()
@@ -381,10 +624,10 @@ function handleItemTouchEnd(e: TouchEvent) {
 }
 
 const mainContainerStyle = computed(() => {
-  const mt = Number(panelState.panelConfig.marginTop ?? 40)
-  const mb = Number(panelState.panelConfig.marginBottom ?? 40)
+  const mt = Number(panelState.panelConfig.marginTop ?? 35)
+  const mb = Number(panelState.panelConfig.marginBottom ?? 35)
   const mx = Number(panelState.panelConfig.marginX ?? 50)
-  const maxWidth = (panelState.panelConfig.maxWidth ?? 1200) + (panelState.panelConfig.maxWidthUnit || 'px')
+  const maxWidth = (panelState.panelConfig.maxWidth ?? 1300) + (panelState.panelConfig.maxWidthUnit || 'px')
 
   if (isMobile.value) {
     return {
@@ -409,7 +652,7 @@ const mainContainerStyle = computed(() => {
 
 const iconGridGapStyle = computed(() => ({
   '--sp-icon-row-gap': `${panelState.panelConfig.iconRowGapPx ?? 15}px`,
-  '--sp-icon-col-gap': `${panelState.panelConfig.iconColGapPx ?? 15}px`,
+  '--sp-icon-col-gap': `${panelState.panelConfig.iconColGapPx ?? 5}px`,
 }))
 
 const currentThemeTitle = computed(() => {
@@ -500,14 +743,169 @@ function handleSelectTheme(key: string | number) {
     appStore.setTheme(key)
 }
 
+function renderNetworkSvg(slot: ActiveLinkSlot, size = 15) {
+  const globePaths = [
+    h('circle', { cx: '12', cy: '12', r: '9' }),
+    h('path', { d: 'M3.5 12h17' }),
+    h('path', { d: 'M12 3a13.5 13.5 0 0 0 0 18' }),
+    h('path', { d: 'M12 3a13.5 13.5 0 0 1 0 18' }),
+  ]
+  const svgNode = h(
+    'svg',
+    {
+      'viewBox': '0 0 24 24',
+      'width': size,
+      'height': size,
+      'fill': 'none',
+      'stroke': 'currentColor',
+      'stroke-width': '1.85',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'style': 'flex-shrink: 0; opacity: 0.88;',
+      'aria-hidden': 'true',
+    },
+    globePaths,
+  )
+  if (slot === 0)
+    return svgNode
+  return h(
+    'span',
+    { class: 'sp-network-icon-wrap', style: 'flex-shrink: 0;' },
+    [
+      svgNode,
+      h('span', { class: 'sp-network-badge font-mono-tabular' }, String(slot + 1)),
+    ],
+  )
+}
+
+const globalMaxLinkCount = computed(() =>
+  Math.max(1, maxLinkCountByType.value.website, maxLinkCountByType.value.webpage),
+)
+
+function getLinkSlotLabel(slot: number): string {
+  if (slot <= 0)
+    return t('panelHome.linkSlotDefault')
+  if (slot === 1)
+    return t('panelHome.linkSlotSecond')
+  if (slot === 2)
+    return t('panelHome.linkSlotThird')
+  return t('panelHome.linkSlotNth', { index: slot + 1 })
+}
+
+const currentNetworkLabel = computed(() => {
+  if (activeLinkSlot.value > 0 && activeLinkSlot.value < globalMaxLinkCount.value)
+    return getLinkSlotLabel(activeLinkSlot.value)
+  return t('panelHome.linkSlotDefault')
+})
+
+const currentNetworkTitle = computed(() => t('panelHome.networkPrefix', { mode: currentNetworkLabel.value }))
+
+const networkDropdownOptions = computed(() => {
+  const count = globalMaxLinkCount.value
+  const itemsList: Array<{ key: number; text: string }> = []
+  for (let slot = 0; slot < count; slot++)
+    itemsList.push({ key: slot, text: getLinkSlotLabel(slot) })
+  return itemsList.map(opt => ({
+    key: String(opt.key),
+    label: () => {
+      const active = activeLinkSlot.value === opt.key
+      return h(
+        'div',
+        {
+          class: 'sp-theme-menu-row',
+          style: active ? { color: 'var(--sp-accent)', fontWeight: '600' } : undefined,
+        },
+        [
+          renderNetworkSvg(opt.key, 15),
+          h('span', { class: 'flex-1' }, opt.text),
+          active ? renderCheckSvg(14) : null,
+        ],
+      )
+    },
+  }))
+})
+
+function handleSelectLinkSlot(key: string | number) {
+  const num = Number(key)
+  if (!Number.isInteger(num) || num < 0 || num >= globalMaxLinkCount.value)
+    return
+  activeLinkSlot.value = num
+  saveActiveLinkSlot(num)
+}
+
+function getItemExtraUrls(item?: Panel.ItemInfo | null): string[] {
+  if (!item)
+    return []
+  const extraUrls: string[] = []
+  if (Array.isArray(item.extraLinks)) {
+    for (const lk of item.extraLinks) {
+      const u = (lk?.url || '').trim()
+      if (u)
+        extraUrls.push(u)
+    }
+  }
+  else if (item.lanUrl && item.lanUrl.trim()) {
+    extraUrls.push(item.lanUrl.trim())
+  }
+  return extraUrls
+}
+
+function computeGroupsMaxLinkCount(groupList: ItemGroup[]): number {
+  let maxCount = 1
+  for (const g of groupList) {
+    for (const item of g.items || []) {
+      const baseCount = (item.url || '').trim() ? 1 : 0
+      const total = baseCount + getItemExtraUrls(item).length
+      if (total > maxCount)
+        maxCount = total
+    }
+  }
+  return maxCount
+}
+
+function reconcileActiveLinkSlot() {
+  if (
+    activeLinkSlot.value > 0
+    && linkCountProbedByType.value.website
+    && linkCountProbedByType.value.webpage
+    && activeLinkSlot.value >= globalMaxLinkCount.value
+  ) {
+    activeLinkSlot.value = 0
+    saveActiveLinkSlot(0)
+  }
+}
+
+async function probeOtherGroupTypeLinkCount(currentType: 'website' | 'webpage') {
+  const otherType: 'website' | 'webpage' = currentType === 'website' ? 'webpage' : 'website'
+  const seq = ++otherTypeLinkProbeSeq
+  try {
+    const res = await getListWithGroups<Common.ListResponse<ItemGroup[]>>(otherType)
+    if (seq !== otherTypeLinkProbeSeq)
+      return
+    if (res.code === 0 && Array.isArray(res.data?.list)) {
+      maxLinkCountByType.value[otherType] = computeGroupsMaxLinkCount(res.data.list)
+      linkCountProbedByType.value[otherType] = true
+      reconcileActiveLinkSlot()
+    }
+  }
+  catch {
+    // 忽略后台探测失败，保留当前页签统计
+  }
+}
+
 function updateIsMobile() {
   const nextMobile = window.innerWidth <= 640
-  if (isMobile.value && !nextMobile)
-    mobileSearchExpanded.value = false
+  if (isMobile.value && !nextMobile) {
+    closeMobileSearch()
+    closeMobileTools()
+  }
   isMobile.value = nextMobile
 }
 
 function openMobileSearch() {
+  suppressMobileSearchOutsideClickUntil = 0
+  resetMobileSearchOutsideTouch()
+  mobileToolsExpanded.value = false
   mobileSearchExpanded.value = true
   nextTick(() => {
     mobileSearchBoxRef.value?.focus?.()
@@ -515,7 +913,55 @@ function openMobileSearch() {
 }
 
 function closeMobileSearch() {
+  resetMobileSearchOutsideTouch()
+  if (!mobileSearchExpanded.value)
+    return
+  if (document.activeElement instanceof HTMLElement && mobileSearchOverlayRef.value?.contains(document.activeElement))
+    document.activeElement.blur()
   mobileSearchExpanded.value = false
+  if (currentSearchKeyword.value)
+    itemFrontEndSearch('')
+}
+
+function openMobileTools() {
+  suppressMobileSearchOutsideClickUntil = 0
+  resetMobileSearchOutsideTouch()
+  if (mobileSearchExpanded.value)
+    closeMobileSearch()
+  mobileThemeDropdownShow.value = false
+  mobileNetworkDropdownShow.value = false
+  mobileToolsExpanded.value = true
+}
+
+function closeMobileTools() {
+  resetMobileSearchOutsideTouch()
+  mobileThemeDropdownShow.value = false
+  mobileNetworkDropdownShow.value = false
+  mobileToolsExpanded.value = false
+}
+
+function handleMobileThemeDropdownUpdate(show: boolean) {
+  mobileThemeDropdownShow.value = show
+  if (show)
+    mobileNetworkDropdownShow.value = false
+}
+
+function handleMobileNetworkDropdownUpdate(show: boolean) {
+  mobileNetworkDropdownShow.value = show
+  if (show)
+    mobileThemeDropdownShow.value = false
+}
+
+function handleOpenSettingsFromToolbar() {
+  if (mobileToolsExpanded.value)
+    closeMobileTools()
+  settingModalShow.value = !settingModalShow.value
+}
+
+function handleGoToLoginFromToolbar() {
+  if (mobileToolsExpanded.value)
+    closeMobileTools()
+  router.push('/login')
 }
 
 function handleWindowResize() {
@@ -547,6 +993,8 @@ function openPage(openMethod: number, url: string, title?: string) {
     ms.error(t('common.unsafeUrlBlocked'))
     return
   }
+  // 跳转或新开窗口前主动结束 SortableJS 的长按计时/预拖拽态，避免焦点切走丢失 mouseup 导致图标卡在拖拽排序状态
+  cancelPendingSortableDrag()
   switch (openMethod) {
     case 1:
       window.location.href = target
@@ -596,8 +1044,9 @@ function openItemEditModal(item: Panel.ItemInfo) {
 }
 
 function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
+  const activeUrl = resolveItemActiveUrl(item)
   // 允许 Ctrl/Cmd/Shift 组合点击走原生链接新标签页打开（仅当不是拖拽态且 URL 合法时）
-  if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(item.url)) {
+  if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(activeUrl)) {
     clearPendingItemClick()
     return
   }
@@ -639,6 +1088,7 @@ function handleItemAnchorDblClick(e: MouseEvent, item: Panel.ItemInfo) {
   e.preventDefault()
   e.stopPropagation()
   clearPendingItemClick()
+  cancelPendingSortableDrag()
   if (isDragging.value || Date.now() < suppressClickUntil || !item)
     return
   window.getSelection?.()?.removeAllRanges?.()
@@ -646,7 +1096,7 @@ function handleItemAnchorDblClick(e: MouseEvent, item: Panel.ItemInfo) {
 }
 
 function handleItemKeydown(e: KeyboardEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
-  if (getSafeItemHref(item.url))
+  if (getSafeItemHref(resolveItemActiveUrl(item)))
     return
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
@@ -662,7 +1112,19 @@ function handleItemClick(_itemGroupIndex: number, item: Panel.ItemInfo) {
   if (isDragging.value || Date.now() < suppressClickUntil || !item)
     return
 
-  openPage(item.openMethod, item.url, item.title)
+  openPage(item.openMethod, resolveItemActiveUrl(item), item.title)
+}
+
+function resolveItemActiveUrl(item?: Panel.ItemInfo | null): string {
+  if (!item)
+    return ''
+  const defaultUrl = (item.url || '').trim()
+  const extraUrls = getItemExtraUrls(item)
+
+  const slot = activeLinkSlot.value
+  if (slot > 0)
+    return extraUrls[slot - 1] || defaultUrl
+  return defaultUrl || extraUrls[0] || ''
 }
 
 interface ResolvedItemLink {
@@ -726,6 +1188,11 @@ async function getList(): Promise<boolean> {
         ...g,
         items: Array.isArray(g.items) ? g.items : [],
       }))
+      maxLinkCountByType.value[reqType] = computeGroupsMaxLinkCount(items.value)
+      linkCountProbedByType.value[reqType] = true
+      reconcileActiveLinkSlot()
+      if (!linkCountProbedByType.value[reqType === 'website' ? 'webpage' : 'website'])
+        probeOtherGroupTypeLinkCount(reqType)
       if (editingGroupId.value !== null && !items.value.some(g => Number(g.id) === editingGroupId.value)) {
         editingGroupId.value = null
         editingGroupTitle.value = ''
@@ -1080,6 +1547,13 @@ function setSortingCursor(active: boolean) {
 
 function handleDragChoose() {
   clearPendingItemClick()
+  // 若鼠标已松开或页面已失焦/隐藏（例如新开窗口抢占焦点导致丢 mouseup），立即中止幽灵拖拽态
+  if (!isPrimaryPointerDown || (typeof document !== 'undefined' && (document.hidden || !document.hasFocus()))) {
+    dragChosenActive = false
+    dragStartedDuringChoose = false
+    cancelPendingSortableDrag()
+    return
+  }
   dragChosenActive = true
   dragStartedDuringChoose = false
   setSortingCursor(true)
@@ -1921,7 +2395,7 @@ function getGroupDotTop(groupId?: number) {
 }
 
 function getGroupSectionStyle(_group: unknown, groupIndex: number) {
-  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 40) : (panelState.panelConfig.groupToGroupGapPx ?? 40)}px`
+  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 35) : (panelState.panelConfig.groupToGroupGapPx ?? 35)}px`
   return { marginTop }
 }
 
@@ -1938,6 +2412,7 @@ watch(editItemInfoShow, (val) => {
 watch(
   () => panelState.groupsVersion,
   () => {
+    linkCountProbedByType.value = { website: false, webpage: false }
     getList()
   },
 )
@@ -1973,8 +2448,16 @@ onMounted(() => {
   resetMobileViewportScale()
   updateIsMobile()
   window.addEventListener('resize', handleWindowResize, { passive: true })
+  window.addEventListener('blur', handleWindowBlur)
+  document.addEventListener('visibilitychange', handleDocumentVisibilityChange)
   document.addEventListener('touchstart', handleDocumentTouchStartCapture, { capture: true, passive: true })
+  document.addEventListener('touchmove', handleDocumentTouchMoveCapture, { capture: true, passive: true })
+  document.addEventListener('touchend', handleDocumentTouchEndCapture, { capture: true, passive: false })
+  document.addEventListener('touchcancel', handleDocumentTouchCancelCapture, { capture: true, passive: true })
   document.addEventListener('pointerdown', handleDocumentPointerDownCapture, { capture: true, passive: true })
+  document.addEventListener('mousedown', handleDocumentMouseDownCapture, true)
+  document.addEventListener('pointerup', handleDocumentPointerUpCapture, { capture: true, passive: true })
+  document.addEventListener('pointercancel', handleDocumentPointerUpCapture, { capture: true, passive: true })
   document.addEventListener('click', handleDocumentClickCapture, true)
   if (typeof ResizeObserver !== 'undefined' && mainContentRef.value) {
     mainResizeObserver = new ResizeObserver(() => {
@@ -1995,9 +2478,18 @@ onUnmounted(() => {
   clearResetLongPressFlagTimer()
   clearPendingGroupTitleClick()
   clearPendingItemClick()
+  cancelPendingSortableDrag()
   window.removeEventListener('resize', handleWindowResize)
+  window.removeEventListener('blur', handleWindowBlur)
+  document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
   document.removeEventListener('touchstart', handleDocumentTouchStartCapture, { capture: true })
+  document.removeEventListener('touchmove', handleDocumentTouchMoveCapture, { capture: true })
+  document.removeEventListener('touchend', handleDocumentTouchEndCapture, { capture: true })
+  document.removeEventListener('touchcancel', handleDocumentTouchCancelCapture, { capture: true })
   document.removeEventListener('pointerdown', handleDocumentPointerDownCapture, { capture: true })
+  document.removeEventListener('mousedown', handleDocumentMouseDownCapture, true)
+  document.removeEventListener('pointerup', handleDocumentPointerUpCapture, { capture: true })
+  document.removeEventListener('pointercancel', handleDocumentPointerUpCapture, { capture: true })
   document.removeEventListener('click', handleDocumentClickCapture, true)
   mainResizeObserver?.disconnect()
   mainResizeObserver = null
@@ -2047,7 +2539,7 @@ onUnmounted(() => {
         <header v-if="showHeroHeader" class="sp-hero">
           <div
             class="sp-hero-brand"
-            :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 40}px` }"
+            :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 35}px` }"
           >
             <template v-if="showTopTitle">
               <span
@@ -2103,6 +2595,7 @@ onUnmounted(() => {
             :class="{
               'is-mobile': isMobile,
               'is-mobile-search-open': isMobile && mobileSearchExpanded,
+              'is-mobile-tools-open': isMobile && mobileToolsExpanded,
             }"
           >
             <!-- 左：网站导航 / 网页收藏 -->
@@ -2142,13 +2635,13 @@ onUnmounted(() => {
               <SearchBox :clean-mode="isCleanMode" @item-search="itemFrontEndSearch" />
             </div>
 
-            <!-- 右：移动端搜索图标 + 主题 / 设置横向操作组 -->
+            <!-- 右：移动端搜索图标 + 桌面端（主题/网络切换/设置/^）或移动端（< ^ 展开胶囊） -->
             <div class="sp-topbar-right">
               <button
                 v-if="isMobile && panelState.panelConfig.searchBoxShow"
                 type="button"
                 class="sp-top-search-btn"
-                :class="{ 'is-hidden': mobileSearchExpanded }"
+                :class="{ 'is-hidden': mobileSearchExpanded || mobileToolsExpanded }"
                 :aria-label="$t('panelHome.expandSearch')"
                 @click="openMobileSearch"
               >
@@ -2158,7 +2651,8 @@ onUnmounted(() => {
                 </svg>
               </button>
 
-              <div class="sp-top-tool-group">
+              <!-- 桌面端：主题 / 网络切换 / 设置 / 全部折叠 -->
+              <div v-if="!isMobile" class="sp-top-tool-group">
                 <NDropdown
                   trigger="click"
                   placement="bottom-end"
@@ -2198,13 +2692,58 @@ onUnmounted(() => {
                   </button>
                 </NDropdown>
 
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  :options="networkDropdownOptions"
+                  @select="handleSelectLinkSlot"
+                >
+                  <button
+                    type="button"
+                    class="sp-tool-btn sp-theme-trigger sp-network-trigger"
+                    :class="{ 'is-custom-slot': activeLinkSlot !== 0 }"
+                    :title="currentNetworkTitle"
+                    :aria-label="currentNetworkTitle"
+                  >
+                    <span class="sp-network-icon-wrap">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.85"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="w-[17px] h-[17px] shrink-0"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3.5 12h17" />
+                        <path d="M12 3a13.5 13.5 0 0 0 0 18" />
+                        <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                      </svg>
+                      <span v-if="activeLinkSlot !== 0" class="sp-network-badge font-mono-tabular">
+                        {{ activeLinkSlot + 1 }}
+                      </span>
+                    </span>
+                    <svg
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      class="w-3 h-3 opacity-60 shrink-0"
+                    >
+                      <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </NDropdown>
+
                 <button
                   v-if="isLoggedIn"
                   type="button"
                   class="sp-tool-btn"
                   :title="$t('appLauncher.title')"
                   :aria-label="$t('appLauncher.title')"
-                  @click="settingModalShow = !settingModalShow"
+                  @click="handleOpenSettingsFromToolbar"
                 >
                   <SvgIcon icon="lucide:sliders-horizontal" class="text-[17px]" />
                 </button>
@@ -2215,7 +2754,7 @@ onUnmounted(() => {
                   class="sp-tool-btn"
                   :title="$t('panelHome.goToLogin')"
                   :aria-label="$t('panelHome.goToLogin')"
-                  @click="router.push('/login')"
+                  @click="handleGoToLoginFromToolbar"
                 >
                   <SvgIcon icon="lucide:circle-user" class="text-[17px]" />
                 </button>
@@ -2244,12 +2783,66 @@ onUnmounted(() => {
                   </svg>
                 </button>
               </div>
+
+              <!-- 移动端默认紧凑胶囊：< 与 ^ -->
+              <div
+                v-else
+                class="sp-top-tool-group sp-mobile-compact-tools"
+                :class="{ 'is-hidden': mobileToolsExpanded }"
+              >
+                <button
+                  type="button"
+                  class="sp-tool-btn sp-mobile-tools-toggle"
+                  :title="$t('panelHome.expandToolbar')"
+                  :aria-label="$t('panelHome.expandToolbar')"
+                  :aria-expanded="mobileToolsExpanded"
+                  @click="openMobileTools"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.85"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="w-[17px] h-[17px]"
+                    aria-hidden="true"
+                  >
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  class="sp-tool-btn sp-collapse-all-btn"
+                  :class="{ 'is-collapsed': allGroupsCollapsed }"
+                  :disabled="!hasToggleableGroups"
+                  :aria-expanded="!allGroupsCollapsed"
+                  :title="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                  :aria-label="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                  @click="handleToggleAllGroupsCollapsed"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.85"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="sp-collapse-all-icon"
+                    aria-hidden="true"
+                  >
+                    <path d="m18 15-6-6-6 6" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
-            <!-- 移动端搜索展开层：从搜索图标处向左展开并覆盖页签，点击框内 × 收缩 -->
+            <!-- 移动端搜索展开层：从搜索图标处向左展开并覆盖页签，点击框前 > 或框外空白处收缩 -->
             <Transition name="sp-mobile-search-slide">
               <div
                 v-if="isMobile && panelState.panelConfig.searchBoxShow && mobileSearchExpanded"
+                ref="mobileSearchOverlayRef"
                 class="sp-mobile-search-overlay"
               >
                 <SearchBox
@@ -2259,6 +2852,172 @@ onUnmounted(() => {
                   @item-search="itemFrontEndSearch"
                   @collapse="closeMobileSearch"
                 />
+              </div>
+            </Transition>
+
+            <!-- 移动端工具栏展开层：点击 < 向左展开覆盖搜索图标与页签，显示 > 主题 网络切换 设置 ^ -->
+            <Transition name="sp-mobile-search-slide">
+              <div
+                v-if="isMobile && mobileToolsExpanded"
+                ref="mobileToolsOverlayRef"
+                class="sp-mobile-tools-overlay"
+              >
+                <div class="sp-top-tool-group sp-mobile-tools-expanded-group">
+                  <button
+                    type="button"
+                    class="sp-tool-btn sp-mobile-tools-close"
+                    :title="$t('panelHome.collapseToolbar')"
+                    :aria-label="$t('panelHome.collapseToolbar')"
+                    @click="closeMobileTools"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      class="w-[17px] h-[17px]"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
+                  </button>
+
+                  <NDropdown
+                    :show="mobileThemeDropdownShow"
+                    trigger="click"
+                    placement="bottom-end"
+                    :options="themeDropdownOptions"
+                    @update:show="handleMobileThemeDropdownUpdate"
+                    @select="handleSelectTheme"
+                  >
+                    <button
+                      type="button"
+                      class="sp-tool-btn sp-theme-trigger"
+                      :title="currentThemeTitle"
+                      :aria-label="currentThemeTitle"
+                    >
+                      <svg
+                        v-if="appStore.theme === 'auto'"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.9"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="w-[17px] h-[17px] shrink-0"
+                        aria-hidden="true"
+                      >
+                        <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
+                        <path d="M8.5 20.5h7M12 16.5v4" />
+                      </svg>
+                      <SvgIcon v-else :icon="appStore.theme === 'light' ? 'lucide:sun' : 'lucide:moon'" class="text-[17px]" />
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        class="w-3 h-3 opacity-60 shrink-0"
+                      >
+                        <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                  </NDropdown>
+
+                  <NDropdown
+                    :show="mobileNetworkDropdownShow"
+                    trigger="click"
+                    placement="bottom-end"
+                    :options="networkDropdownOptions"
+                    @update:show="handleMobileNetworkDropdownUpdate"
+                    @select="handleSelectLinkSlot"
+                  >
+                    <button
+                      type="button"
+                      class="sp-tool-btn sp-theme-trigger sp-network-trigger"
+                      :class="{ 'is-custom-slot': activeLinkSlot !== 0 }"
+                      :title="currentNetworkTitle"
+                      :aria-label="currentNetworkTitle"
+                    >
+                      <span class="sp-network-icon-wrap">
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.85"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          class="w-[17px] h-[17px] shrink-0"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M3.5 12h17" />
+                          <path d="M12 3a13.5 13.5 0 0 0 0 18" />
+                          <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                        </svg>
+                        <span v-if="activeLinkSlot !== 0" class="sp-network-badge font-mono-tabular">
+                          {{ activeLinkSlot + 1 }}
+                        </span>
+                      </span>
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        class="w-3 h-3 opacity-60 shrink-0"
+                      >
+                        <path d="M4.5 6.5 8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                  </NDropdown>
+
+                  <button
+                    v-if="isLoggedIn"
+                    type="button"
+                    class="sp-tool-btn"
+                    :title="$t('appLauncher.title')"
+                    :aria-label="$t('appLauncher.title')"
+                    @click="handleOpenSettingsFromToolbar"
+                  >
+                    <SvgIcon icon="lucide:sliders-horizontal" class="text-[17px]" />
+                  </button>
+
+                  <button
+                    v-else
+                    type="button"
+                    class="sp-tool-btn"
+                    :title="$t('panelHome.goToLogin')"
+                    :aria-label="$t('panelHome.goToLogin')"
+                    @click="handleGoToLoginFromToolbar"
+                  >
+                    <SvgIcon icon="lucide:circle-user" class="text-[17px]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    class="sp-tool-btn sp-collapse-all-btn"
+                    :class="{ 'is-collapsed': allGroupsCollapsed }"
+                    :disabled="!hasToggleableGroups"
+                    :aria-expanded="!allGroupsCollapsed"
+                    :title="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                    :aria-label="allGroupsCollapsed ? $t('panelHome.expandAllGroups') : $t('panelHome.collapseAllGroups')"
+                    @click="handleToggleAllGroupsCollapsed"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      class="sp-collapse-all-icon"
+                      aria-hidden="true"
+                    >
+                      <path d="m18 15-6-6-6 6" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             </Transition>
           </div>
@@ -2548,8 +3307,8 @@ onUnmounted(() => {
                           @touchcancel="handleItemTouchEnd"
                         >
                           <a
-                            :href="getSafeItemHref(item.url)"
-                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
+                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
                             :target="item.openMethod === 2 ? '_blank' : undefined"
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
@@ -2652,8 +3411,8 @@ onUnmounted(() => {
                           <a
                             v-for="item in itemGroup.items"
                             :key="item.id"
-                            :href="getSafeItemHref(item.url)"
-                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
+                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
                             :target="item.openMethod === 2 ? '_blank' : undefined"
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
@@ -2724,8 +3483,8 @@ onUnmounted(() => {
                           <a
                             v-for="item in itemGroup.items"
                             :key="item.id"
-                            :href="getSafeItemHref(item.url)"
-                            :tabindex="getSafeItemHref(item.url) ? undefined : 0"
+                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
+                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
                             :target="item.openMethod === 2 ? '_blank' : undefined"
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
@@ -2819,7 +3578,7 @@ onUnmounted(() => {
     <NBackTop
       :listen-to="() => scrollContainerRef"
       :right="panelState.panelConfig.rightScrollBarShow === false ? 12 : 24"
-      :bottom="Math.max(16, Number(panelState.panelConfig.marginBottom ?? 40))"
+      :bottom="Math.max(16, Number(panelState.panelConfig.marginBottom ?? 35))"
       style="background-color: transparent; border: none; box-shadow: none;"
     >
       <button
@@ -3107,7 +3866,8 @@ onUnmounted(() => {
   transition: opacity 150ms var(--sp-ease);
 }
 
-.sp-topbar.is-mobile-search-open .sp-topbar-left {
+.sp-topbar.is-mobile-search-open .sp-topbar-left,
+.sp-topbar.is-mobile-tools-open .sp-topbar-left {
   opacity: 0;
   pointer-events: none;
 }
@@ -3179,13 +3939,33 @@ onUnmounted(() => {
   box-shadow: var(--sp-control-hover-glow);
 }
 
+.sp-top-tool-group.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .sp-mobile-search-overlay {
   position: absolute;
   top: 0;
   left: 0;
-  right: 128px;
+  right: 82px;
   height: var(--sp-topbar-h);
   z-index: 35;
+}
+
+.sp-mobile-tools-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--sp-topbar-h);
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.sp-mobile-tools-expanded-group {
+  gap: 3px;
 }
 
 .sp-mobile-search-slide-enter-active,
@@ -3830,19 +4610,21 @@ onUnmounted(() => {
   justify-content: center;
   cursor: pointer;
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
-              color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease);
+              color var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-row-action-btn:hover {
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
-  box-shadow: var(--sp-control-hover-glow);
+  border: none;
+  box-shadow: none;
 }
 
 .sp-row-action-btn.is-danger:hover {
   color: var(--sp-crimson);
   background-color: rgba(185, 28, 28, 0.1);
+  border: none;
+  box-shadow: none;
 }
 
 .sp-empty-add-row {
@@ -3996,6 +4778,39 @@ onUnmounted(() => {
 
 .sp-topbar.is-mobile .sp-tool-btn.sp-theme-trigger {
   width: 44px;
+}
+
+.sp-network-trigger.is-custom-slot {
+  color: var(--sp-accent);
+}
+
+:global(.sp-network-icon-wrap) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:global(.sp-network-badge) {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 999px;
+  background-color: var(--sp-accent);
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+:global(.dark .sp-network-badge) {
+  color: #0a0d12;
 }
 
 .sp-tool-btn:hover {

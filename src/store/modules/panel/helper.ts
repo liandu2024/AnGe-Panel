@@ -56,11 +56,11 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     clockShowSecond: false,
     searchBoxShow: true,
     searchBoxSearchIcon: true,
-    marginBottom: 40,
-    marginTop: 40,
+    marginBottom: 35,
+    marginTop: 35,
     marginUnit: 'px',
-    spacingVersion: 3,
-    maxWidth: 1200,
+    spacingVersion: 4,
+    maxWidth: 1300,
     maxWidthUnit: 'px',
     marginX: 50,
     paddingTop: 0,
@@ -72,12 +72,12 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     rightScrollBarShow: true,
 
     // Spacing (px)
-    searchToBelowGapPx: 40,
-    tabsToFirstGroupGapPx: 40,
-    groupToGroupGapPx: 40,
+    searchToBelowGapPx: 35,
+    tabsToFirstGroupGapPx: 35,
+    groupToGroupGapPx: 35,
     webpageListGapPx: 10,
     iconRowGapPx: 15,
-    iconColGapPx: 15,
+    iconColGapPx: 5,
   }
 }
 
@@ -115,23 +115,35 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   const prevSpacingVersion = Number(config?.spacingVersion ?? 0)
   const isLegacyV1 = !config || prevSpacingVersion < 2
   const isLegacyV2 = !config || prevSpacingVersion < 3
+  const isLegacyV3 = !config || prevSpacingVersion < 4
 
-  // 旧配置（未标记 marginUnit: 'px'）原为 % 单位，平滑迁移至默认 40px
+  if (isLegacyV3 && (config?.maxWidth === undefined || (config?.maxWidth === 1200 && (config?.maxWidthUnit || 'px') === 'px'))) {
+    merged.maxWidth = 1300
+    merged.maxWidthUnit = 'px'
+  }
+
+  // 旧配置（未标记 marginUnit: 'px'）原为 % 单位，平滑迁移至默认 35px
   if (config?.marginUnit !== 'px') {
-    merged.marginTop = 40
-    merged.marginBottom = 40
+    merged.marginTop = 35
+    merged.marginBottom = 35
     merged.marginUnit = 'px'
   }
   else {
-    merged.marginTop = (isLegacyV2 && (config?.marginTop === undefined || config?.marginTop === 30))
-      ? 40
-      : clampSpacing(merged.marginTop, 40, 0, 160)
-    merged.marginBottom = (isLegacyV2 && (config?.marginBottom === undefined || config?.marginBottom === 30))
-      ? 40
-      : clampSpacing(merged.marginBottom, 40, 0, 160)
+    merged.marginTop = (
+      (isLegacyV2 && (config?.marginTop === undefined || config?.marginTop === 30))
+      || (isLegacyV3 && (config?.marginTop === undefined || config?.marginTop === 40))
+    )
+      ? 35
+      : clampSpacing(merged.marginTop, 35, 0, 100)
+    merged.marginBottom = (
+      (isLegacyV2 && (config?.marginBottom === undefined || config?.marginBottom === 30))
+      || (isLegacyV3 && (config?.marginBottom === undefined || config?.marginBottom === 40))
+    )
+      ? 35
+      : clampSpacing(merged.marginBottom, 35, 0, 100)
   }
 
-  // 合并布局后的新边距体系（spacingVersion = 3）：统一默认上下边距与各级纵向间距为 40px，保留用户自定义值
+  // 新版默认边距体系（spacingVersion = 4）：最大宽度 1300px，纵向间距 35px，图标列间距 5px，保留用户自定义值
   merged.paddingTop = 0
   merged.paddingBottom = 0
   merged.marginX = (isLegacyV1 && (config?.marginX === undefined || config?.marginX === 8))
@@ -140,24 +152,32 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.searchToBelowGapPx = (
     (isLegacyV1 && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 24))
     || (isLegacyV2 && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 30))
+    || (isLegacyV3 && (config?.searchToBelowGapPx === undefined || config?.searchToBelowGapPx === 40))
   )
-    ? 40
-    : clampSpacing(merged.searchToBelowGapPx, 40, 0, 120)
+    ? 35
+    : clampSpacing(merged.searchToBelowGapPx, 35, 0, 100)
   merged.tabsToFirstGroupGapPx = (
     (isLegacyV1 && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 32))
     || (isLegacyV2 && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 30))
+    || (isLegacyV3 && (config?.tabsToFirstGroupGapPx === undefined || config?.tabsToFirstGroupGapPx === 40))
   )
-    ? 40
-    : clampSpacing(merged.tabsToFirstGroupGapPx, 40, 0, 120)
-  merged.groupToGroupGapPx = (isLegacyV1 && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 32))
-    ? 40
-    : clampSpacing(merged.groupToGroupGapPx, 40, 0, 120)
+    ? 35
+    : clampSpacing(merged.tabsToFirstGroupGapPx, 35, 0, 100)
+  merged.groupToGroupGapPx = (
+    (isLegacyV1 && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 32))
+    || (isLegacyV2 && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 30))
+    || (isLegacyV3 && (config?.groupToGroupGapPx === undefined || config?.groupToGroupGapPx === 40))
+  )
+    ? 35
+    : clampSpacing(merged.groupToGroupGapPx, 35, 0, 100)
   merged.webpageListGapPx = (isLegacyV1 && (config?.webpageListGapPx === undefined || config?.webpageListGapPx === 8))
     ? 10
     : clampSpacing(merged.webpageListGapPx, 10, 0, 28)
-  merged.iconRowGapPx = clampSpacing(config?.iconRowGapPx, 15, 0, 60)
-  merged.iconColGapPx = clampSpacing(config?.iconColGapPx, 15, 0, 60)
-  merged.spacingVersion = 3
+  merged.iconRowGapPx = clampSpacing(config?.iconRowGapPx, 15, 0, 100)
+  merged.iconColGapPx = (isLegacyV3 && (config?.iconColGapPx === undefined || config?.iconColGapPx === 15))
+    ? 5
+    : clampSpacing(config?.iconColGapPx, 5, 0, 100)
+  merged.spacingVersion = 4
   return merged
 }
 

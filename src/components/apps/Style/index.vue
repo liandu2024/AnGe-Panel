@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { UploadFileInfo } from 'naive-ui'
-import { NButton, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
+import { NButton, NGrid, NGridItem, NInput, NInputGroup, NInputNumber, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { getList } from '@/api/system/file'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { useAuthStore, usePanelState } from '@/store'
@@ -44,8 +44,62 @@ const currentControlTransparency = computed(() => opacityToTransparency(currentC
 const lightControlPreviewBg = computed(() => controlBgRgba(false, currentControlOpacity.value))
 const darkControlPreviewBg = computed(() => controlBgRgba(true, currentControlOpacity.value))
 
-function handleUpdateControlTransparency(val: number) {
-  panelState.panelConfig.controlBgOpacity = transparencyToOpacity(val)
+function handleUpdateControlTransparency(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  const clamped = Math.max(0, Math.min(100, Math.round(num)))
+  panelState.panelConfig.controlBgOpacity = transparencyToOpacity(clamped)
+}
+
+const currentGlobalRadiusPx = computed(() => {
+  const raw = Number(panelState.panelConfig.globalRadiusPx)
+  if (!Number.isFinite(raw))
+    return 16
+  return Math.max(0, Math.min(30, Math.round(raw)))
+})
+
+function handleUpdateGlobalRadiusPx(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig.globalRadiusPx = Math.max(0, Math.min(30, Math.round(num)))
+}
+
+const currentBackgroundBlur = computed(() => {
+  const raw = Number(panelState.panelConfig.backgroundBlur)
+  if (!Number.isFinite(raw))
+    return 20
+  return Math.max(0, Math.min(40, Math.round(raw)))
+})
+
+function handleUpdateBackgroundBlur(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig.backgroundBlur = Math.max(0, Math.min(40, Math.round(num)))
+}
+
+const currentMaskLightPercent = computed(() => {
+  const raw = Number(panelState.panelConfig.backgroundMaskLight)
+  if (!Number.isFinite(raw))
+    return 10
+  return Math.max(0, Math.min(90, Math.round(raw * 100)))
+})
+
+const currentMaskDarkPercent = computed(() => {
+  const raw = Number(panelState.panelConfig.backgroundMaskDark)
+  if (!Number.isFinite(raw))
+    return 60
+  return Math.max(0, Math.min(90, Math.round(raw * 100)))
+})
+
+function handleUpdateMaskPercent(key: 'backgroundMaskLight' | 'backgroundMaskDark', val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  const clamped = Math.max(0, Math.min(90, Math.round(num)))
+  panelState.panelConfig[key] = clamped / 100
 }
 
 const wallpaperEnabled = computed({
@@ -64,12 +118,12 @@ const effectiveWallpaperPreviewCss = computed(() =>
 )
 
 let suppressNextWatch = false
-const maxWidthDraft = ref(String(panelState.panelConfig.maxWidth ?? 1200))
+const maxWidthDraft = ref(String(panelState.panelConfig.maxWidth ?? 1300))
 
 watch(
   () => panelState.panelConfig.maxWidth,
   (val) => {
-    const nextStr = String(val ?? 1200)
+    const nextStr = String(val ?? 1300)
     if (maxWidthDraft.value !== nextStr)
       maxWidthDraft.value = nextStr
   },
@@ -90,6 +144,43 @@ const maxWidthUnitOption = [
   { label: 'px', value: 'px' },
   { label: '%', value: '%' },
 ]
+
+const SPACING_MAX_PX = 100
+
+type SpacingConfigKey =
+  | 'marginTop'
+  | 'marginBottom'
+  | 'marginX'
+  | 'groupToGroupGapPx'
+  | 'searchToBelowGapPx'
+  | 'tabsToFirstGroupGapPx'
+  | 'iconRowGapPx'
+  | 'iconColGapPx'
+
+const spacingSliderItems = computed<Array<{ key: SpacingConfigKey; label: string; defaultVal: number }>>(() => [
+  { key: 'marginTop', label: t('apps.baseSettings.topMargin'), defaultVal: 35 },
+  { key: 'marginBottom', label: t('apps.baseSettings.bottomMargin'), defaultVal: 35 },
+  { key: 'marginX', label: t('apps.baseSettings.leftRightMargin'), defaultVal: 50 },
+  { key: 'groupToGroupGapPx', label: t('apps.baseSettings.groupGap'), defaultVal: 35 },
+  { key: 'searchToBelowGapPx', label: t('apps.baseSettings.headerToTopbarGap'), defaultVal: 35 },
+  { key: 'tabsToFirstGroupGapPx', label: t('apps.baseSettings.topbarToFirstGroupGap'), defaultVal: 35 },
+  { key: 'iconRowGapPx', label: t('apps.baseSettings.iconRowGap'), defaultVal: 15 },
+  { key: 'iconColGapPx', label: t('apps.baseSettings.iconColGap'), defaultVal: 5 },
+])
+
+function getSpacingValue(key: SpacingConfigKey, defaultVal: number): number {
+  const raw = Number(panelState.panelConfig[key])
+  if (!Number.isFinite(raw))
+    return defaultVal
+  return Math.max(0, Math.min(SPACING_MAX_PX, Math.round(raw)))
+}
+
+function handleSpacingChange(key: SpacingConfigKey, val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig[key] = Math.max(0, Math.min(SPACING_MAX_PX, Math.round(num)))
+}
 
 const effectiveRadiusLabel = computed(() => {
   if (panelState.panelConfig.globalRadiusEnabled === false)
@@ -121,7 +212,7 @@ function handleMaxWidthBlur() {
   }
   else {
     const cur = panelState.panelConfig.maxWidth
-    const fallback = (cur && cur > 0) ? cur : 1200
+    const fallback = (cur && cur > 0) ? cur : 1300
     panelState.panelConfig.maxWidth = fallback
     maxWidthDraft.value = String(fallback)
   }
@@ -266,14 +357,31 @@ onBeforeUnmount(() => {
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.globalRadiusPx') }}</span>
             <NSlider
-              v-model:value="panelState.panelConfig.globalRadiusPx"
+              :value="currentGlobalRadiusPx"
               :min="0"
               :max="30"
               :step="1"
               :disabled="panelState.panelConfig.globalRadiusEnabled === false"
               class="flex-1"
+              @update:value="handleUpdateGlobalRadiusPx"
             />
-            <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.globalRadiusPx ?? 16 }}px</span>
+            <NInputNumber
+              :value="currentGlobalRadiusPx"
+              :min="0"
+              :max="30"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              :disabled="panelState.panelConfig.globalRadiusEnabled === false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.globalRadiusPx')"
+              @update:value="handleUpdateGlobalRadiusPx"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">px</span>
+              </template>
+            </NInputNumber>
           </div>
 
           <div class="sp-preset-row">
@@ -335,7 +443,22 @@ onBeforeUnmount(() => {
               class="flex-1"
               @update:value="handleUpdateControlTransparency"
             />
-            <span class="sp-slider-val font-mono-tabular">{{ currentControlTransparency }}%</span>
+            <NInputNumber
+              :value="currentControlTransparency"
+              :min="0"
+              :max="100"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.controlBgOpacityLabel')"
+              @update:value="handleUpdateControlTransparency"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
           </div>
 
           <div class="sp-preset-row">
@@ -410,20 +533,86 @@ onBeforeUnmount(() => {
 
         <div class="sp-slider-row mt-3">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.vague') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.backgroundBlur" :step="1" :max="40" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.backgroundBlur ?? 20 }}px</span>
+          <NSlider
+            :value="currentBackgroundBlur"
+            :min="0"
+            :max="40"
+            :step="1"
+            class="flex-1"
+            @update:value="handleUpdateBackgroundBlur"
+          />
+          <NInputNumber
+            :value="currentBackgroundBlur"
+            :min="0"
+            :max="40"
+            :step="1"
+            :precision="0"
+            :show-button="false"
+            size="tiny"
+            class="sp-slider-input font-mono-tabular"
+            :aria-label="$t('apps.baseSettings.vague')"
+            @update:value="handleUpdateBackgroundBlur"
+          >
+            <template #suffix>
+              <span class="sp-slider-unit">px</span>
+            </template>
+          </NInputNumber>
         </div>
 
         <div class="sp-two-col mt-2.5">
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.maskLight') }}</span>
-            <NSlider v-model:value="panelState.panelConfig.backgroundMaskLight" :step="0.05" :max="0.9" class="flex-1" />
-            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskLight ?? 0.1) * 100) }}%</span>
+            <NSlider
+              :value="currentMaskLightPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              class="flex-1"
+              @update:value="(v: number | number[]) => handleUpdateMaskPercent('backgroundMaskLight', v)"
+            />
+            <NInputNumber
+              :value="currentMaskLightPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.maskLight')"
+              @update:value="(v: number | null) => handleUpdateMaskPercent('backgroundMaskLight', v)"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
           </div>
           <div class="sp-slider-row">
             <span class="sp-slider-label">{{ $t('apps.baseSettings.maskDark') }}</span>
-            <NSlider v-model:value="panelState.panelConfig.backgroundMaskDark" :step="0.05" :max="0.9" class="flex-1" />
-            <span class="sp-slider-val font-mono-tabular">{{ Math.round((panelState.panelConfig.backgroundMaskDark ?? 0.6) * 100) }}%</span>
+            <NSlider
+              :value="currentMaskDarkPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              class="flex-1"
+              @update:value="(v: number | number[]) => handleUpdateMaskPercent('backgroundMaskDark', v)"
+            />
+            <NInputNumber
+              :value="currentMaskDarkPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.maskDark')"
+              @update:value="(v: number | null) => handleUpdateMaskPercent('backgroundMaskDark', v)"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
           </div>
         </div>
       </div>
@@ -495,7 +684,7 @@ onBeforeUnmount(() => {
           <NInput
             :value="maxWidthDraft"
             size="small"
-            placeholder="1200"
+            placeholder="1300"
             @update:value="handleUpdateMaxWidth"
             @blur="handleMaxWidthBlur"
           />
@@ -509,45 +698,32 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="sp-sliders-grid mt-3">
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.topMargin') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.marginTop" :step="2" :max="160" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginTop ?? 40 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.bottomMargin') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.marginBottom" :step="2" :max="160" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginBottom ?? 40 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.marginX" :step="2" :max="100" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 50 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 40 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.headerToTopbarGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.searchToBelowGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.searchToBelowGapPx ?? 40 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.topbarToFirstGroupGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.tabsToFirstGroupGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.tabsToFirstGroupGapPx ?? 40 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.iconRowGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.iconRowGapPx" :step="1" :max="60" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.iconRowGapPx ?? 15 }}px</span>
-        </div>
-        <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.iconColGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.iconColGapPx" :step="1" :max="60" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.iconColGapPx ?? 15 }}px</span>
+        <div v-for="item in spacingSliderItems" :key="item.key" class="sp-slider-row">
+          <span class="sp-slider-label">{{ item.label }}</span>
+          <NSlider
+            :value="getSpacingValue(item.key, item.defaultVal)"
+            :min="0"
+            :max="SPACING_MAX_PX"
+            :step="1"
+            class="flex-1"
+            @update:value="(v: number | number[]) => handleSpacingChange(item.key, v)"
+          />
+          <NInputNumber
+            :value="getSpacingValue(item.key, item.defaultVal)"
+            :min="0"
+            :max="SPACING_MAX_PX"
+            :step="1"
+            :precision="0"
+            :show-button="false"
+            size="tiny"
+            class="sp-slider-input font-mono-tabular"
+            :aria-label="item.label"
+            @update:value="(v: number | null) => handleSpacingChange(item.key, v)"
+          >
+            <template #suffix>
+              <span class="sp-slider-unit">px</span>
+            </template>
+          </NInputNumber>
         </div>
       </div>
     </section>
@@ -589,9 +765,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 已上传壁纸选择弹窗 -->
-    <RoundCardModal v-model:show="wallpaperPickerShow" style="max-width: 780px; width: 92vw;" size="small" :title="$t('apps.baseSettings.pickWallpaperModalTitle')">
-      <div class="min-h-[180px]">
-        <div class="flex items-center justify-between mb-3">
+    <RoundCardModal v-model:show="wallpaperPickerShow" style="max-width: 960px; width: 94vw;" size="small" :title="$t('apps.baseSettings.pickWallpaperModalTitle')">
+      <div class="sp-wall-picker-body">
+        <div class="sp-wall-picker-toolbar">
           <span class="text-xs" style="color: var(--sp-ink-muted);">{{ $t('apps.baseSettings.pickWallpaperHint') }}</span>
           <NButton size="small" secondary :loading="wallpaperPickerLoading" @click="loadWallpaperList">
             {{ $t('common.refresh') }}
@@ -605,16 +781,18 @@ onBeforeUnmount(() => {
           {{ $t('apps.baseSettings.noUploadedWallpaper') }}
         </div>
 
-        <NGrid v-else cols="2 500:3 800:4" :x-gap="10" :y-gap="10">
-          <NGridItem v-for="it in wallpaperList" :key="it.id ?? it.src">
-            <button type="button" class="sp-wall-card" @click="handlePickWallpaper(it.src)">
-              <div class="sp-wall-thumb" :style="{ backgroundImage: toSafeCssUrl(it.src) }" />
-              <div class="sp-wall-name">
-                {{ it.fileName }}
-              </div>
-            </button>
-          </NGridItem>
-        </NGrid>
+        <div v-else class="sp-wall-picker-scroll show-native-scrollbar">
+          <NGrid cols="2 500:3 800:4" :x-gap="12" :y-gap="12">
+            <NGridItem v-for="it in wallpaperList" :key="it.id ?? it.src">
+              <button type="button" class="sp-wall-card" @click="handlePickWallpaper(it.src)">
+                <div class="sp-wall-thumb" :style="{ backgroundImage: toSafeCssUrl(it.src) }" />
+                <div class="sp-wall-name">
+                  {{ it.fileName }}
+                </div>
+              </button>
+            </NGridItem>
+          </NGrid>
+        </div>
       </div>
     </RoundCardModal>
   </div>
@@ -854,13 +1032,13 @@ onBeforeUnmount(() => {
 .sp-slider-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .sp-slider-label {
   font-size: 12px;
   color: var(--sp-ink-secondary);
-  min-width: 86px;
+  min-width: 76px;
   flex-shrink: 0;
 }
 
@@ -872,11 +1050,57 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.sp-slider-input {
+  width: 68px;
+  flex-shrink: 0;
+}
+
+.sp-slider-input :deep(.n-input) {
+  border-radius: var(--sp-ui-radius-xs);
+}
+
+.sp-slider-input :deep(.n-input__input-el) {
+  text-align: right;
+  font-size: 12px;
+  padding-right: 2px;
+}
+
+.sp-slider-unit {
+  font-size: 11px;
+  color: var(--sp-ink-muted);
+  user-select: none;
+}
+
 .sp-settings-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 16px;
+}
+
+.sp-wall-picker-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+.sp-wall-picker-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.sp-wall-picker-scroll {
+  max-height: min(calc(100vh - 180px), 680px);
+  max-height: min(calc(100dvh - 180px), 680px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  margin-right: -6px;
+  padding: 2px 6px 2px 0;
+  overscroll-behavior: contain;
 }
 
 .sp-wall-card {
@@ -898,7 +1122,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-wall-thumb {
-  height: 112px;
+  height: 126px;
   width: 100%;
   background-size: cover;
   background-position: center;

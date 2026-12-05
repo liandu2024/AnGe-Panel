@@ -140,8 +140,18 @@ function focusInput() {
   inputRef.value?.focus()
 }
 
+function hasOpenPopover() {
+  return searchSelectListShow.value
+}
+
+function closePopover() {
+  searchSelectListShow.value = false
+}
+
 defineExpose({
   focus: focusInput,
+  hasOpenPopover,
+  closePopover,
 })
 
 function handleDocumentClick(e: MouseEvent) {
@@ -201,6 +211,19 @@ onBeforeUnmount(() => {
       ]"
     >
       <button
+        v-if="collapsible"
+        type="button"
+        class="sp-icon-action sp-search-collapse"
+        :title="$t('panelHome.collapseSearch')"
+        :aria-label="$t('panelHome.collapseSearch')"
+        @click="handleCloseOrClear"
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true">
+          <path d="M6 3.5 10.5 8 6 12.5" />
+        </svg>
+      </button>
+
+      <button
         type="button"
         class="sp-engine-btn"
         :title="state.currentSearchEngine.title"
@@ -243,11 +266,11 @@ onBeforeUnmount(() => {
       >
 
       <button
-        v-if="collapsible || searchTerm !== ''"
+        v-if="searchTerm !== ''"
         type="button"
         class="sp-icon-action sp-search-close"
-        :aria-label="collapsible ? $t('panelHome.collapseSearch') : $t('common.clear')"
-        @click="handleCloseOrClear"
+        :aria-label="$t('common.clear')"
+        @click="handleClearSearchTerm"
       >
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="w-3.5 h-3.5" aria-hidden="true">
           <path d="m4.5 4.5 7 7m0-7-7 7" stroke-linecap="round" />
@@ -316,6 +339,25 @@ onBeforeUnmount(() => {
 .sp-search-bar:hover {
   background-color: var(--sp-search-surface-bg-hover);
   box-shadow: var(--sp-control-hover-glow);
+}
+
+.sp-search-bar.is-collapsible {
+  padding: 0 6px 0 4px;
+}
+
+.sp-search-collapse {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: var(--sp-search-surface-ink);
+}
+
+.sp-search-bar.is-collapsible .sp-engine-btn {
+  padding: 0 6px;
+}
+
+.sp-search-bar.is-collapsible .sp-search-divider {
+  margin: 0 4px 0 2px;
 }
 
 .sp-search-bar.is-focused {
