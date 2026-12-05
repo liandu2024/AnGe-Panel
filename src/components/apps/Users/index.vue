@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import { h, onMounted, reactive, ref } from 'vue'
 import { NButton, NDataTable, NDropdown, NInput, NTag, useDialog, useMessage } from 'naive-ui'
-import type { DataTableColumns, PaginationProps } from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
 import EditUser from './EditUser/index.vue'
 import { getPublicVisitUser, setPublicVisitUser, deletes as usersDeletes, getList as usersGetList } from '@/api/panel/users'
-import { SvgIcon } from '@/components/common'
+import { AppPagination, SvgIcon } from '@/components/common'
 import { useAuthStore } from '@/store'
 import { isImeComposing } from '@/utils/cmn'
 import { t } from '@/locales'
@@ -141,25 +141,24 @@ const columns = createColumns({
   },
 })
 
+const userPageSizes = [10, 30, 50, 100]
+
 const pagination = reactive({
   page: 1,
-  showSizePicker: true,
-  pageSizes: [10, 30, 50, 100],
   pageSize: 10,
   itemCount: 0,
-  onChange: (page: number) => {
-    pagination.page = page
-    getList(page)
-  },
-  onUpdatePageSize: (pageSize: number) => {
-    pagination.pageSize = pageSize
-    pagination.page = 1
-    getList(1)
-  },
-  prefix(item: PaginationProps) {
-    return t('adminSettingUsers.userCountText', { count: item.itemCount })
-  },
 })
+
+function handlePageChange(page: number) {
+  pagination.page = page
+  getList(page)
+}
+
+function handlePageSizeChange(pageSize: number) {
+  pagination.pageSize = pageSize
+  pagination.page = 1
+  getList(1)
+}
 
 function handleSearchEnter(e: KeyboardEvent) {
   if (isImeComposing(e))
@@ -264,10 +263,20 @@ onMounted(() => {
     <NDataTable
       :columns="columns"
       :data="userList"
-      :pagination="pagination"
+      :pagination="false"
       :bordered="false"
       :loading="tableIsLoading"
       :remote="true"
+    />
+
+    <AppPagination
+      :page="pagination.page"
+      :page-size="pagination.pageSize"
+      :item-count="pagination.itemCount"
+      :page-sizes="userPageSizes"
+      :bordered="false"
+      @update:page="handlePageChange"
+      @update:page-size="handlePageSizeChange"
     />
 
     <EditUser v-model:visible="editUserDialogShow" :user-info="editUserUserInfo" @done="handleDone" />

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { NButton, NEllipsis, NImage, NImageGroup, NInput, NPagination, NSpin, useDialog, useMessage } from 'naive-ui'
+import { NButton, NEllipsis, NImage, NImageGroup, NInput, NSpin, useDialog, useMessage } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { deletes, getList } from '@/api/system/file'
-import { RoundCardModal, SvgIcon } from '@/components/common'
+import { AppPagination, RoundCardModal, SvgIcon } from '@/components/common'
 import { copyToClipboard, timeFormat } from '@/utils/cmn'
 import { t } from '@/locales'
 import { usePanelState } from '@/store'
@@ -16,6 +16,8 @@ type UsageFilter = 'all' | 'inUse' | 'unused'
 
 const ICON_PAGE_SIZE = 25
 const WALLPAPER_PAGE_SIZE = 12
+const ICON_PAGE_SIZES = [25, 50, 100]
+const WALLPAPER_PAGE_SIZES = [12, 24, 48]
 
 const containerRef = ref<HTMLElement | null>(null)
 const imageList = ref<File.Info[]>([])
@@ -28,9 +30,10 @@ const currentFileType = ref<'icon' | 'wallpaper'>('icon')
 const usageFilter = ref<UsageFilter>('all')
 const searchKeyword = ref('')
 const currentPage = ref(1)
+const pageSize = ref(ICON_PAGE_SIZE)
 
 const currentTypeLabel = computed(() => (currentFileType.value === 'wallpaper' ? t('apps.baseSettings.wallpaper') : t('common.icon')))
-const pageSize = computed(() => (currentFileType.value === 'wallpaper' ? WALLPAPER_PAGE_SIZE : ICON_PAGE_SIZE))
+const pageSizeOptions = computed(() => (currentFileType.value === 'wallpaper' ? WALLPAPER_PAGE_SIZES : ICON_PAGE_SIZES))
 
 const inUseCount = computed(() => imageList.value.filter(it => Boolean(it.inUse)).length)
 const unusedCount = computed(() => imageList.value.length - inUseCount.value)
@@ -66,15 +69,6 @@ const pagedList = computed(() => {
   return filteredList.value.slice(start, start + pageSize.value)
 })
 
-const pageRangeSummary = computed(() => {
-  const total = filteredList.value.length
-  if (total === 0)
-    return ''
-  const start = (currentPage.value - 1) * pageSize.value + 1
-  const end = Math.min(total, currentPage.value * pageSize.value)
-  return t('apps.uploadsFileManager.pageSummary', { start, end, total })
-})
-
 watch([usageFilter, searchKeyword], () => {
   currentPage.value = 1
 })
@@ -92,6 +86,12 @@ function scrollToListTop() {
 
 function handlePageChange(page: number) {
   currentPage.value = page
+  scrollToListTop()
+}
+
+function handlePageSizeChange(nextSize: number) {
+  pageSize.value = nextSize
+  currentPage.value = 1
   scrollToListTop()
 }
 
@@ -140,6 +140,7 @@ function handleSwitchType(nextType: 'icon' | 'wallpaper') {
   usageFilter.value = 'all'
   searchKeyword.value = ''
   currentPage.value = 1
+  pageSize.value = nextType === 'wallpaper' ? WALLPAPER_PAGE_SIZE : ICON_PAGE_SIZE
   getFileList()
 }
 
@@ -391,16 +392,14 @@ onMounted(() => {
         </div>
       </NImageGroup>
 
-      <div v-if="totalPages > 1" class="sp-fm-pagination">
-        <span class="sp-fm-page-summary font-mono-tabular">{{ pageRangeSummary }}</span>
-        <NPagination
-          :page="currentPage"
-          :page-count="totalPages"
-          :page-slot="5"
-          size="small"
-          @update:page="handlePageChange"
-        />
-      </div>
+      <AppPagination
+        :page="currentPage"
+        :page-size="pageSize"
+        :item-count="filteredList.length"
+        :page-sizes="pageSizeOptions"
+        @update:page="handlePageChange"
+        @update:page-size="handlePageSizeChange"
+      />
     </template>
 
     <RoundCardModal
@@ -558,29 +557,10 @@ onMounted(() => {
   color: var(--sp-ink-muted);
 }
 
-.sp-fm-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 6px;
-  border-top: 1px solid var(--sp-border);
-}
-
-.sp-fm-page-summary {
-  font-size: 12px;
-  color: var(--sp-ink-muted);
-}
-
 @media (max-width: 540px) {
   .sp-fm-search {
     width: 100%;
     flex: 1 1 100%;
-  }
-
-  .sp-fm-pagination {
-    justify-content: center;
   }
 }
 

@@ -267,10 +267,11 @@ body {
   width: 28px !important;
   height: 28px !important;
   font-size: 16px !important;
+  border: none !important;
+  box-shadow: none !important;
   border-radius: var(--sp-ui-radius-xs) !important;
   color: var(--sp-ink-secondary);
   transition: background-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease),
               transform var(--sp-dur-fast) var(--sp-ease) !important;
 }
@@ -280,9 +281,10 @@ body {
 .sp-modal-card .n-card-header__close::before {
   width: 28px !important;
   height: 28px !important;
+  border: none !important;
+  box-shadow: none !important;
   border-radius: var(--sp-ui-radius-xs) !important;
-  transition: background-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease) !important;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease) !important;
 }
 
 .n-dialog .n-dialog__close:focus:not(:focus-visible):not(:hover)::before,
@@ -296,19 +298,24 @@ body {
 .n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):hover,
 .sp-modal-card .n-card-header__close:not(.n-base-close--disabled):hover {
   color: var(--sp-accent) !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .n-dialog .n-dialog__close:not(.n-base-close--disabled):hover::before,
 .n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):hover::before,
 .sp-modal-card .n-card-header__close:not(.n-base-close--disabled):hover::before {
   background-color: var(--sp-accent-tint) !important;
-  box-shadow: inset 0 0 0 1px var(--sp-hover-border), 0 0 8px var(--sp-hover-ring) !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .n-dialog .n-dialog__close:not(.n-base-close--disabled):active,
 .n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):active,
 .sp-modal-card .n-card-header__close:not(.n-base-close--disabled):active {
   color: var(--sp-accent-pressed) !important;
+  border: none !important;
+  box-shadow: none !important;
   transform: scale(0.94);
 }
 
@@ -316,6 +323,8 @@ body {
 .n-modal.n-card .n-card-header__close:not(.n-base-close--disabled):active::before,
 .sp-modal-card .n-card-header__close:not(.n-base-close--disabled):active::before {
   background-color: var(--sp-accent-ring) !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .n-card {
@@ -472,6 +481,33 @@ body {
 
 .n-switch .n-switch__rail {
   border-radius: var(--sp-ui-radius-pill) !important;
+}
+
+/* 全站分页控件统一尺寸、圆角与等高每页条数选择器 */
+.n-pagination .n-pagination-item {
+  border-radius: var(--sp-ui-radius-xs) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.n-pagination .n-pagination-item.n-pagination-item--active {
+  font-weight: 600;
+}
+
+.n-pagination .n-select {
+  width: auto;
+  min-width: 96px;
+}
+
+.n-pagination .n-base-selection {
+  min-height: 30px !important;
+  border-radius: var(--sp-ui-radius-xs) !important;
+}
+
+.n-pagination .n-base-selection .n-base-selection-label {
+  height: 30px !important;
+  min-height: 30px !important;
+  border-radius: var(--sp-ui-radius-xs) !important;
+  font-size: 12.5px !important;
 }
 
 .n-tooltip.n-popover {

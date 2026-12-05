@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import type { FormInst, FormRules } from 'naive-ui'
-import { NButton, NForm, NFormItem, NInput, NSelect, useDialog, useMessage } from 'naive-ui'
+import { NButton, NForm, NFormItem, NInput, useDialog, useMessage } from 'naive-ui'
 import { computed, ref } from 'vue'
 import { useAppStore, useAuthStore, usePanelState, useUserStore } from '@/store'
-import { languageOptions } from '@/utils/defaultData'
-import type { Language, Theme } from '@/store/modules/app/helper'
 import { logout } from '@/api'
-import { RoundCardModal, SvgIcon } from '@/components/common'
+import { SvgIcon } from '@/components/common'
 import { updateInfo, updatePassword } from '@/api/system/user'
 import { isImeComposing, updateLocalUserInfo } from '@/utils/cmn'
-import { renderLanguageSelectLabel, renderThemeSelectLabel } from '@/utils/choiceIcons'
 import { t } from '@/locales'
 
 const userStore = useUserStore()
@@ -19,48 +16,33 @@ const panelState = usePanelState()
 const ms = useMessage()
 const dialog = useDialog()
 
-const languageValue = ref(appStore.language)
-const themeValue = ref(appStore.theme)
 const nickName = ref(authStore.userInfo?.name || '')
 const isEditNickNameStatus = ref(false)
 const formRef = ref<FormInst | null>(null)
+const updatingPassword = ref(false)
 
-const languageSelectOptions = computed<{ label: string; key: Language; value: Language }[]>(() => [
-  { label: t('login.languageAuto'), key: 'auto', value: 'auto' },
-  ...languageOptions,
-])
-
-const themeOptions = computed<{ label: string; key: string; value: Theme }[]>(() => [
-  { label: t('apps.userInfo.themeStyle.auto').trim(), key: 'auto', value: 'auto' },
-  { label: t('apps.userInfo.themeStyle.light').trim(), key: 'light', value: 'light' },
-  { label: t('apps.userInfo.themeStyle.dark').trim(), key: 'dark', value: 'dark' },
-])
-
-const updatePasswordModalState = ref({
-  show: false,
-  loading: false,
-  form: {
-    password: '',
-    oldPassword: '',
-    confirmPassword: '',
-  },
+const passwordForm = ref({
+  oldPassword: '',
+  password: '',
+  confirmPassword: '',
 })
 
-const updatePasswordModalFormRules: FormRules = {
+const passwordFormRules = computed<FormRules>(() => ({
   oldPassword: { required: true, trigger: 'blur', message: t('form.required') },
   password: [
     { required: true, trigger: 'blur', message: t('form.required') },
     { min: 6, max: 64, trigger: 'blur', message: t('adminSettingUsers.formRules.passwordLimit') },
   ],
   confirmPassword: { required: true, trigger: 'blur', message: t('form.required') },
-}
+}))
 
 function resetPasswordForm() {
-  updatePasswordModalState.value.form = {
-    password: '',
+  passwordForm.value = {
     oldPassword: '',
+    password: '',
     confirmPassword: '',
   }
+  formRef.value?.restoreValidation()
 }
 
 async function logoutApi() {
@@ -105,21 +87,21 @@ function handleSaveInfo() {
   })
 }
 
-function handleUpdatePassword(e: MouseEvent) {
-  e.preventDefault()
+function submitUpdatePassword() {
+  if (updatingPassword.value)
+    return
   formRef.value?.validate((errors) => {
     if (errors)
       return
 
-    if (updatePasswordModalState.value.form.password !== updatePasswordModalState.value.form.confirmPassword) {
+    if (passwordForm.value.password !== passwordForm.value.confirmPassword) {
       ms.error(t('settingUserInfo.confirmPasswordInconsistentMsg'))
       return
     }
-    updatePasswordModalState.value.loading = true
-    updatePassword(updatePasswordModalState.value.form.oldPassword, updatePasswordModalState.value.form.password)
+    updatingPassword.value = true
+    updatePassword(passwordForm.value.oldPassword, passwordForm.value.password)
       .then(({ code, msg }) => {
         if (code === 0) {
-          updatePasswordModalState.value.show = false
           resetPasswordForm()
           ms.success(t('common.success'))
         }
@@ -131,9 +113,21 @@ function handleUpdatePassword(e: MouseEvent) {
         ms.error(t('common.serverError'))
       })
       .finally(() => {
-        updatePasswordModalState.value.loading = false
+        updatingPassword.value = false
       })
   })
+}
+
+function handleUpdatePassword(e: MouseEvent) {
+  e.preventDefault()
+  submitUpdatePassword()
+}
+
+function handlePasswordEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  submitUpdatePassword()
 }
 
 function handleLogout() {
@@ -146,17 +140,6 @@ function handleLogout() {
       logoutApi()
     },
   })
-}
-
-function handleChangeLanguage(value: Language) {
-  languageValue.value = value
-  appStore.setLanguage(value)
-  location.reload()
-}
-
-function handleChangeTheme(value: Theme) {
-  themeValue.value = value
-  appStore.setTheme(value)
 }
 </script>
 
@@ -203,50 +186,59 @@ function handleChangeTheme(value: Theme) {
           </div>
         </div>
       </div>
+    </section>
 
-      <div class="sp-ui-row">
-        <div>
-          <div class="sp-ui-label">
-            {{ $t('common.language') }}
-          </div>
-          <div class="sp-ui-hint">
-            {{ $t('apps.userInfo.languageHint') }}
-          </div>
-        </div>
-        <div class="w-[188px]">
-          <NSelect
-            v-model:value="languageValue"
-            size="small"
-            :options="languageSelectOptions"
-            :render-label="renderLanguageSelectLabel"
-            @update:value="handleChangeLanguage"
-          />
-        </div>
+    <section class="sp-ui-password-section">
+      <div class="sp-ui-section-head">
+        <h3 class="sp-ui-section-title">
+          {{ $t('settingUserInfo.updatePassword') }}
+        </h3>
       </div>
 
-      <div class="sp-ui-row">
-        <div>
-          <div class="sp-ui-label">
-            {{ $t('apps.userInfo.theme') }}
-          </div>
-          <div class="sp-ui-hint">
-            {{ $t('apps.userInfo.themeHint') }}
-          </div>
-        </div>
-        <div class="w-[188px]">
-          <NSelect
-            v-model:value="themeValue"
-            size="small"
-            :options="themeOptions"
-            :render-label="renderThemeSelectLabel"
-            @update:value="handleChangeTheme"
+      <NForm
+        ref="formRef"
+        :model="passwordForm"
+        :rules="passwordFormRules"
+        size="small"
+        class="sp-password-form"
+      >
+        <NFormItem path="oldPassword" :label="$t('settingUserInfo.oldPassword')">
+          <NInput
+            v-model:value="passwordForm.oldPassword"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'current-password' }"
+            :placeholder="$t('settingUserInfo.oldPassword')"
+            @keydown.enter="handlePasswordEnter"
           />
-        </div>
-      </div>
+        </NFormItem>
+
+        <NFormItem path="password" :label="$t('settingUserInfo.newPassword')">
+          <NInput
+            v-model:value="passwordForm.password"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'new-password' }"
+            :placeholder="$t('settingUserInfo.newPassword')"
+            @keydown.enter="handlePasswordEnter"
+          />
+        </NFormItem>
+
+        <NFormItem path="confirmPassword" :label="$t('settingUserInfo.confirmPassword')">
+          <NInput
+            v-model:value="passwordForm.confirmPassword"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'new-password' }"
+            :placeholder="$t('settingUserInfo.confirmPassword')"
+            @keydown.enter="handlePasswordEnter"
+          />
+        </NFormItem>
+      </NForm>
     </section>
 
     <section class="sp-ui-actions">
-      <NButton size="small" secondary @click="resetPasswordForm(); updatePasswordModalState.show = true">
+      <NButton type="primary" size="small" :loading="updatingPassword" @click="handleUpdatePassword">
         <template #icon>
           <SvgIcon icon="lucide:key-round" />
         </template>
@@ -260,57 +252,6 @@ function handleChangeTheme(value: Theme) {
         {{ $t('settingUserInfo.logout') }}
       </NButton>
     </section>
-
-    <RoundCardModal
-      v-model:show="updatePasswordModalState.show"
-      size="small"
-      preset="card"
-      style="width: 400px; max-width: 92vw;"
-      :title="$t('settingUserInfo.updatePassword')"
-    >
-      <NForm ref="formRef" :model="updatePasswordModalState.form" :rules="updatePasswordModalFormRules">
-        <NFormItem path="oldPassword" :label="$t('settingUserInfo.oldPassword')">
-          <NInput
-            v-model:value="updatePasswordModalState.form.oldPassword"
-            type="password"
-            show-password-on="click"
-            :input-props="{ autocomplete: 'current-password' }"
-            :placeholder="$t('settingUserInfo.oldPassword')"
-          />
-        </NFormItem>
-
-        <NFormItem path="password" :label="$t('settingUserInfo.newPassword')">
-          <NInput
-            v-model:value="updatePasswordModalState.form.password"
-            type="password"
-            show-password-on="click"
-            :input-props="{ autocomplete: 'new-password' }"
-            :placeholder="$t('settingUserInfo.newPassword')"
-          />
-        </NFormItem>
-
-        <NFormItem path="confirmPassword" :label="$t('settingUserInfo.confirmPassword')">
-          <NInput
-            v-model:value="updatePasswordModalState.form.confirmPassword"
-            type="password"
-            show-password-on="click"
-            :input-props="{ autocomplete: 'new-password' }"
-            :placeholder="$t('settingUserInfo.confirmPassword')"
-          />
-        </NFormItem>
-      </NForm>
-
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <NButton size="small" secondary @click="updatePasswordModalState.show = false">
-            {{ $t('common.cancel') }}
-          </NButton>
-          <NButton type="primary" size="small" :loading="updatePasswordModalState.loading" @click="handleUpdatePassword">
-            {{ $t('common.save') }}
-          </NButton>
-        </div>
-      </template>
-    </RoundCardModal>
   </div>
 </template>
 
@@ -347,17 +288,33 @@ function handleChangeTheme(value: Theme) {
   color: var(--sp-ink);
 }
 
-.sp-ui-hint {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--sp-ink-muted);
-  margin-top: 4px;
-}
-
 .sp-ui-value {
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--sp-ink-secondary);
+}
+
+.sp-ui-password-section {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.sp-ui-section-head {
+  margin-bottom: 12px;
+}
+
+.sp-ui-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sp-ink);
+}
+
+.sp-password-form {
+  max-width: 420px;
 }
 
 .sp-ui-actions {

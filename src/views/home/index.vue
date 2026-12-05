@@ -167,6 +167,9 @@ let resizeRafId: number | null = null
 
 const isLoggedIn = computed(() => authStore.visitMode === VisitMode.VISIT_MODE_LOGIN)
 const isCleanMode = computed(() => panelState.panelConfig.cleanCanvasMode === true)
+const showTopTitle = computed(() => panelState.panelConfig.topHeaderShow !== false)
+const showTopClock = computed(() => panelState.panelConfig.topClockShow !== false)
+const showHeroHeader = computed(() => showTopTitle.value || showTopClock.value)
 const effectiveBackgroundSrc = computed(() => resolveBackgroundImageSrc(panelState.panelConfig.backgroundImageSrc))
 const effectiveBackgroundCss = computed(() => toSafeCssUrl(effectiveBackgroundSrc.value))
 const isSearching = computed(() => currentSearchKeyword.value.trim() !== '' && Boolean(panelState.panelConfig.searchBoxSearchIcon))
@@ -205,6 +208,11 @@ const editingGroupId = ref<number | null>(null)
 const editingGroupTitle = ref('')
 const isSavingGroupTitle = ref(false)
 const groupTitleInputRef = ref<HTMLInputElement | null>(null)
+const isEditingBrandTitle = ref(false)
+const editingBrandTitle = ref('')
+const isSavingBrandTitle = ref(false)
+const brandTitleInputRef = ref<HTMLInputElement | null>(null)
+let suppressBrandBlurCommit = false
 const collapsedGroupMap = ref<Record<number, boolean>>(loadCollapsedGroupMap())
 const canDragGroups = computed(() =>
   isLoggedIn.value
@@ -234,6 +242,9 @@ let groupDragSnapshot: ItemGroup[] | null = null
 let groupSortSeq = 0
 let suppressGroupToggleUntil = 0
 let suppressBlurCommit = false
+const DBLCLICK_DELAY_MS = 220
+let groupTitleClickTimer: ReturnType<typeof setTimeout> | null = null
+let itemClickTimer: ReturnType<typeof setTimeout> | null = null
 const collapseCleanupMap = new WeakMap<HTMLElement, () => void>()
 const activeCollapseTimers = new Set<ReturnType<typeof setTimeout>>()
 let mainResizeObserver: ResizeObserver | null = null
@@ -257,6 +268,20 @@ function clearResetLongPressFlagTimer() {
   if (resetLongPressFlagTimer !== null) {
     clearTimeout(resetLongPressFlagTimer)
     resetLongPressFlagTimer = null
+  }
+}
+
+function clearPendingGroupTitleClick() {
+  if (groupTitleClickTimer !== null) {
+    clearTimeout(groupTitleClickTimer)
+    groupTitleClickTimer = null
+  }
+}
+
+function clearPendingItemClick() {
+  if (itemClickTimer !== null) {
+    clearTimeout(itemClickTimer)
+    itemClickTimer = null
   }
 }
 
@@ -381,6 +406,11 @@ const mainContainerStyle = computed(() => {
     maxWidth,
   }
 })
+
+const iconGridGapStyle = computed(() => ({
+  '--sp-icon-row-gap': `${panelState.panelConfig.iconRowGapPx ?? 15}px`,
+  '--sp-icon-col-gap': `${panelState.panelConfig.iconColGapPx ?? 15}px`,
+}))
 
 const currentThemeTitle = computed(() => {
   if (appStore.theme === 'light')
@@ -552,12 +582,67 @@ function getSafeItemHref(url?: string): string | undefined {
   return target
 }
 
+function openItemEditModal(item: Panel.ItemInfo) {
+  if (!isLoggedIn.value || !item)
+    return
+  dropdownShow.value = false
+  handleEditItem({
+    ...item,
+    icon: item.icon ? { ...item.icon } : null,
+    extraLinks: Array.isArray(item.extraLinks)
+      ? item.extraLinks.map(lk => ({ ...lk }))
+      : undefined,
+  })
+}
+
 function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
   // 允许 Ctrl/Cmd/Shift 组合点击走原生链接新标签页打开（仅当不是拖拽态且 URL 合法时）
-  if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(item.url))
+  if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(item.url)) {
+    clearPendingItemClick()
+    return
+  }
+  e.preventDefault()
+
+  if (dropdownShow.value) {
+    clearPendingItemClick()
+    dropdownShow.value = false
+    return
+  }
+  if (isDragging.value || Date.now() < suppressClickUntil || !item) {
+    clearPendingItemClick()
+    return
+  }
+
+  // 未登录、移动端或键盘触发（detail === 0）直接立即打开，不等待双击判定
+  if (!isLoggedIn.value || isMobile.value || e.detail === 0) {
+    clearPendingItemClick()
+    handleItemClick(itemGroupIndex, item)
+    return
+  }
+
+  // 第二次点击交由 dblclick 弹出编辑弹窗，取消挂起的单击跳转
+  if (e.detail >= 2) {
+    clearPendingItemClick()
+    return
+  }
+
+  clearPendingItemClick()
+  itemClickTimer = setTimeout(() => {
+    itemClickTimer = null
+    handleItemClick(itemGroupIndex, item)
+  }, DBLCLICK_DELAY_MS)
+}
+
+function handleItemAnchorDblClick(e: MouseEvent, item: Panel.ItemInfo) {
+  if (!isLoggedIn.value || isMobile.value)
     return
   e.preventDefault()
-  handleItemClick(itemGroupIndex, item)
+  e.stopPropagation()
+  clearPendingItemClick()
+  if (isDragging.value || Date.now() < suppressClickUntil || !item)
+    return
+  window.getSelection?.()?.removeAllRanges?.()
+  openItemEditModal(item)
 }
 
 function handleItemKeydown(e: KeyboardEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
@@ -755,13 +840,7 @@ function handleRightMenuSelect(key: string | number) {
 
   switch (keyStr) {
     case 'edit':
-      handleEditItem({
-        ...selected,
-        icon: selected.icon ? { ...selected.icon } : null,
-        extraLinks: Array.isArray(selected.extraLinks)
-          ? selected.extraLinks.map(lk => ({ ...lk }))
-          : undefined,
-      })
+      openItemEditModal(selected)
       break
     case 'delete':
       dialog.warning({
@@ -847,13 +926,7 @@ function quickTogglePinWebpage(item: Panel.ItemInfo) {
 }
 
 function quickEditWebpage(item: Panel.ItemInfo) {
-  if (!isLoggedIn.value)
-    return
-  handleEditItem({
-    ...item,
-    icon: item.icon ? { ...item.icon } : null,
-    extraLinks: Array.isArray(item.extraLinks) ? item.extraLinks.map(lk => ({ ...lk })) : undefined,
-  })
+  openItemEditModal(item)
 }
 
 function quickDeleteWebpage(item: Panel.ItemInfo) {
@@ -892,6 +965,7 @@ async function copyUrlToClipboard(url: string) {
 }
 
 function handleContextMenu(e: MouseEvent, _itemGroupIndex: number, item: Panel.ItemInfo) {
+  clearPendingItemClick()
   if (isDragging.value)
     return
   e.preventDefault()
@@ -1005,6 +1079,7 @@ function setSortingCursor(active: boolean) {
 }
 
 function handleDragChoose() {
+  clearPendingItemClick()
   dragChosenActive = true
   dragStartedDuringChoose = false
   setSortingCursor(true)
@@ -1021,6 +1096,7 @@ function handleDragUnchoose() {
 }
 
 function handleDragStart() {
+  clearPendingItemClick()
   dragStartedDuringChoose = true
   dragSnapshot = items.value.map(g => ({
     id: g.id,
@@ -1299,6 +1375,7 @@ function handleToggleAllGroupsCollapsed() {
 }
 
 function handleGroupHeaderClick(group: ItemGroup) {
+  clearPendingGroupTitleClick()
   if (!group.id)
     return
   if (isGroupDragging.value || Date.now() < suppressGroupToggleUntil)
@@ -1308,11 +1385,43 @@ function handleGroupHeaderClick(group: ItemGroup) {
   setGroupCollapsed(group.id as number, !isGroupCollapsed(group.id))
 }
 
+function handleGroupTitleTriggerClick(e: MouseEvent, group: ItemGroup) {
+  if (!group.id || editingGroupId.value === group.id)
+    return
+  if (isGroupDragging.value || Date.now() < suppressGroupToggleUntil) {
+    clearPendingGroupTitleClick()
+    return
+  }
+  if (!isLoggedIn.value || isMobile.value || e.detail === 0) {
+    handleGroupHeaderClick(group)
+    return
+  }
+  if (e.detail >= 2) {
+    clearPendingGroupTitleClick()
+    return
+  }
+  clearPendingGroupTitleClick()
+  groupTitleClickTimer = setTimeout(() => {
+    groupTitleClickTimer = null
+    handleGroupHeaderClick(group)
+  }, DBLCLICK_DELAY_MS)
+}
+
+function handleGroupTitleDblClick(e: MouseEvent, group: ItemGroup) {
+  clearPendingGroupTitleClick()
+  if (!isLoggedIn.value || isMobile.value || isGroupDragging.value || !group.id || editingGroupId.value === group.id)
+    return
+  e.preventDefault()
+  e.stopPropagation()
+  startEditGroupTitle(group)
+}
+
 function setGroupTitleInputRef(el: unknown) {
   groupTitleInputRef.value = (el as HTMLInputElement | null) ?? null
 }
 
 function startEditGroupTitle(group: ItemGroup) {
+  clearPendingGroupTitleClick()
   if (!isLoggedIn.value || !group.id || isSavingGroupTitle.value)
     return
   editingGroupId.value = group.id as number
@@ -1419,7 +1528,114 @@ function handleGroupTitleBlur(group: ItemGroup) {
   commitEditGroupTitle(group, true)
 }
 
+function setBrandTitleInputRef(el: unknown) {
+  brandTitleInputRef.value = (el as HTMLInputElement | null) ?? null
+}
+
+function startEditBrandTitle() {
+  if (!isLoggedIn.value || isSavingBrandTitle.value || isEditingBrandTitle.value)
+    return
+  isEditingBrandTitle.value = true
+  editingBrandTitle.value = panelState.panelConfig.logoText || 'AnGe-Panel'
+  suppressBrandBlurCommit = false
+  nextTick(() => {
+    const inputEl = brandTitleInputRef.value
+    if (inputEl) {
+      inputEl.focus()
+      const len = inputEl.value.length
+      inputEl.setSelectionRange(len, len)
+    }
+  })
+}
+
+function cancelEditBrandTitle() {
+  suppressBrandBlurCommit = true
+  isEditingBrandTitle.value = false
+  editingBrandTitle.value = ''
+}
+
+async function commitEditBrandTitle(fromBlur = false) {
+  if (!isEditingBrandTitle.value || isSavingBrandTitle.value)
+    return
+  if (fromBlur && suppressBrandBlurCommit) {
+    suppressBrandBlurCommit = false
+    return
+  }
+
+  const trimmed = editingBrandTitle.value.trim()
+  const originalTitle = (panelState.panelConfig.logoText || 'AnGe-Panel').trim()
+
+  if (!trimmed) {
+    if (fromBlur) {
+      cancelEditBrandTitle()
+      return
+    }
+    ms.warning(t('form.required'))
+    nextTick(() => brandTitleInputRef.value?.focus())
+    return
+  }
+
+  if (trimmed === originalTitle) {
+    cancelEditBrandTitle()
+    return
+  }
+
+  suppressBrandBlurCommit = true
+  isSavingBrandTitle.value = true
+  const prevTitle = panelState.panelConfig.logoText
+  panelState.panelConfig.logoText = trimmed
+  panelState.recordState()
+  setTitle(trimmed)
+
+  try {
+    const { ok, msg } = await panelState.savePanelConfigToCloud()
+    if (!ok) {
+      panelState.panelConfig.logoText = prevTitle
+      panelState.recordState()
+      setTitle(prevTitle || 'AnGe-Panel')
+      ms.error(msg || t('common.saveFail'))
+      suppressBrandBlurCommit = false
+      nextTick(() => brandTitleInputRef.value?.focus())
+      return
+    }
+    isEditingBrandTitle.value = false
+    editingBrandTitle.value = ''
+    ms.success(t('common.saveSuccess'))
+  }
+  catch {
+    panelState.panelConfig.logoText = prevTitle
+    panelState.recordState()
+    setTitle(prevTitle || 'AnGe-Panel')
+    ms.error(t('common.networkError'))
+    suppressBrandBlurCommit = false
+    nextTick(() => brandTitleInputRef.value?.focus())
+  }
+  finally {
+    isSavingBrandTitle.value = false
+  }
+}
+
+function handleBrandTitleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter') {
+    if (isImeComposing(e))
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    commitEditBrandTitle(false)
+  }
+  else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelEditBrandTitle()
+  }
+}
+
+function handleBrandTitleBlur() {
+  commitEditBrandTitle(true)
+}
+
 function handleGroupDragStart() {
+  clearPendingGroupTitleClick()
   dropdownShow.value = false
   groupDragSnapshot = items.value.slice()
   isGroupDragging.value = true
@@ -1627,6 +1843,8 @@ function handleAddItem(itemIconGroupId?: number) {
 function handleSwitchGroupType(groupType: 'website' | 'webpage') {
   if (currentGroupType.value === groupType)
     return
+  clearPendingGroupTitleClick()
+  clearPendingItemClick()
   if (editingGroupId.value !== null)
     cancelEditGroupTitle()
   currentGroupType.value = groupType
@@ -1738,9 +1956,12 @@ watch(
     panelState.panelConfig.tabsToFirstGroupGapPx,
     panelState.panelConfig.groupToGroupGapPx,
     panelState.panelConfig.webpageListGapPx,
+    panelState.panelConfig.iconRowGapPx,
+    panelState.panelConfig.iconColGapPx,
     panelState.panelConfig.maxWidth,
     panelState.panelConfig.maxWidthUnit,
     panelState.panelConfig.topHeaderShow,
+    panelState.panelConfig.topClockShow,
     panelState.panelConfig.searchBoxShow,
   ],
   () => {
@@ -1772,6 +1993,8 @@ onUnmounted(() => {
   setSortingCursor(false)
   clearTouchLongPress()
   clearResetLongPressFlagTimer()
+  clearPendingGroupTitleClick()
+  clearPendingItemClick()
   window.removeEventListener('resize', handleWindowResize)
   document.removeEventListener('touchstart', handleDocumentTouchStartCapture, { capture: true })
   document.removeEventListener('pointerdown', handleDocumentPointerDownCapture, { capture: true })
@@ -1820,18 +2043,51 @@ onUnmounted(() => {
         class="sp-main-container"
         :style="mainContainerStyle"
       >
-        <!-- 顶部：Logo + 时钟（按配置可选显示；隐藏时仍保留 sr-only 主标题维持唯一 h1 地标） -->
-        <header v-if="panelState.panelConfig.topHeaderShow" class="sp-hero">
+        <!-- 顶部：Logo + 时钟日期（可独立控制显示；隐藏标题时仍保留 sr-only 主标题维持唯一 h1 地标） -->
+        <header v-if="showHeroHeader" class="sp-hero">
           <div
             class="sp-hero-brand"
             :style="{ marginBottom: `${panelState.panelConfig.searchToBelowGapPx ?? 40}px` }"
           >
-            <h1 class="sp-brand-title">
+            <template v-if="showTopTitle">
+              <span
+                v-if="isEditingBrandTitle"
+                class="sp-brand-title-editor"
+                @click.stop
+                @dblclick.stop
+                @mousedown.stop
+                @pointerdown.stop
+              >
+                <span class="sp-brand-title-mirror" aria-hidden="true">{{ editingBrandTitle || '\u200B' }}</span>
+                <input
+                  :ref="setBrandTitleInputRef"
+                  v-model="editingBrandTitle"
+                  type="text"
+                  size="1"
+                  maxlength="20"
+                  enterkeyhint="done"
+                  class="sp-brand-title-input"
+                  :disabled="isSavingBrandTitle"
+                  :aria-label="$t('apps.baseSettings.brandTitleLabel')"
+                  @keydown="handleBrandTitleKeydown"
+                  @blur="handleBrandTitleBlur"
+                >
+              </span>
+              <h1
+                v-else
+                class="sp-brand-title"
+                :class="{ 'is-editable': isLoggedIn }"
+                @dblclick.stop.prevent="startEditBrandTitle"
+              >
+                {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
+              </h1>
+            </template>
+            <h1 v-else class="sr-only">
               {{ panelState.panelConfig.logoText || 'AnGe-Panel' }}
             </h1>
-            <span class="sp-brand-sep" aria-hidden="true" />
-            <div class="sp-brand-clock">
-              <Clock :hide-second="!panelState.panelConfig.clockShowSecond" />
+            <span v-if="showTopTitle && showTopClock" class="sp-brand-sep" aria-hidden="true" />
+            <div v-if="showTopClock" class="sp-brand-clock">
+              <Clock :hide-second="true" />
             </div>
           </div>
         </header>
@@ -2028,7 +2284,7 @@ onUnmounted(() => {
               <div
                 v-if="currentGroupType === 'webpage'"
                 class="sp-webpage-list"
-                :style="{ gap: `${panelState.panelConfig.webpageListGapPx ?? 10}px` }"
+                :style="{ gap: `${panelState.panelConfig.iconRowGapPx ?? panelState.panelConfig.webpageListGapPx ?? 15}px` }"
               >
                 <NSkeleton
                   v-for="n in group.count"
@@ -2043,6 +2299,7 @@ onUnmounted(() => {
               <div
                 v-else-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info"
                 class="sp-icon-info-grid"
+                :style="iconGridGapStyle"
               >
                 <NSkeleton
                   v-for="n in group.count"
@@ -2054,7 +2311,7 @@ onUnmounted(() => {
               </div>
 
               <!-- 网站导航 · 极简小图标宫格骨架 -->
-              <div v-else class="sp-icon-compact-grid">
+              <div v-else class="sp-icon-compact-grid" :style="iconGridGapStyle">
                 <div
                   v-for="n in group.count"
                   :key="n"
@@ -2138,6 +2395,8 @@ onUnmounted(() => {
                       'sp-group-drag-handle': isLoggedIn && !isSearching && editingGroupId !== itemGroup.id && canDragGroups,
                       'is-editing': editingGroupId === itemGroup.id,
                     }"
+                    @click.stop="(e) => handleGroupTitleTriggerClick(e, itemGroup)"
+                    @dblclick="(e) => handleGroupTitleDblClick(e, itemGroup)"
                   >
                     <span
                       v-if="isLoggedIn && !isSearching"
@@ -2154,6 +2413,7 @@ onUnmounted(() => {
                       v-if="editingGroupId === itemGroup.id"
                       class="sp-group-title-editor"
                       @click.stop
+                      @dblclick.stop
                       @mousedown.stop
                       @pointerdown.stop
                     >
@@ -2190,7 +2450,6 @@ onUnmounted(() => {
                       type="button"
                       class="sp-group-action-btn"
                       :disabled="editingGroupId === itemGroup.id"
-                      :title="editingGroupId === itemGroup.id ? undefined : t('panelHome.editGroupName')"
                       :aria-label="t('panelHome.editGroupName')"
                       @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
                       @click.stop="startEditGroupTitle(itemGroup)"
@@ -2201,7 +2460,6 @@ onUnmounted(() => {
                       type="button"
                       class="sp-group-action-btn"
                       :disabled="editingGroupId === itemGroup.id"
-                      :title="editingGroupId === itemGroup.id ? undefined : t('common.add')"
                       :aria-label="t('common.add')"
                       @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
                       @click.stop="handleAddItem(itemGroup.id)"
@@ -2216,7 +2474,6 @@ onUnmounted(() => {
                   class="sp-group-collapse-btn"
                   :class="{ 'is-collapsed': isGroupCollapsed(itemGroup.id) }"
                   :aria-expanded="!isGroupCollapsed(itemGroup.id)"
-                  :title="isGroupCollapsed(itemGroup.id) ? t('panelHome.expandGroup') : t('panelHome.collapseGroup')"
                   :aria-label="isGroupCollapsed(itemGroup.id) ? t('panelHome.expandGroup') : t('panelHome.collapseGroup')"
                   @click.stop="handleGroupHeaderClick(itemGroup)"
                 >
@@ -2272,7 +2529,7 @@ onUnmounted(() => {
                           itemGroup.items.length > 10 ? 'is-scrollable' : '',
                           itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : '',
                         ]"
-                        :style="{ gap: `${panelState.panelConfig.webpageListGapPx ?? 10}px` }"
+                        :style="{ gap: `${panelState.panelConfig.iconRowGapPx ?? panelState.panelConfig.webpageListGapPx ?? 15}px` }"
                         :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
                         @choose="handleDragChoose"
                         @unchoose="handleDragUnchoose"
@@ -2298,6 +2555,7 @@ onUnmounted(() => {
                             draggable="false"
                             class="sp-webpage-link"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
                           >
                             <span class="sp-webpage-indicator" aria-hidden="true" />
@@ -2384,6 +2642,7 @@ onUnmounted(() => {
                           :data-group-id="itemGroup.id"
                           class="sp-icon-info-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
+                          :style="iconGridGapStyle"
                           :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
@@ -2401,6 +2660,7 @@ onUnmounted(() => {
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
                             @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
                             @touchstart.passive="(e) => handleItemTouchStart(e, item)"
@@ -2454,6 +2714,7 @@ onUnmounted(() => {
                           :data-group-id="itemGroup.id"
                           class="sp-icon-compact-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
+                          :style="iconGridGapStyle"
                           :disabled="!isLoggedIn || isSearching || isMobile || isSavingSort"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
@@ -2471,6 +2732,7 @@ onUnmounted(() => {
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
+                            @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
                             @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
                             @touchstart.passive="(e) => handleItemTouchStart(e, item)"
@@ -2726,11 +2988,73 @@ onUnmounted(() => {
   line-height: 1.1;
 }
 
-.sp-home.is-clean-canvas .sp-brand-title {
+.sp-brand-title.is-editable {
+  user-select: none;
+  cursor: text;
+}
+
+.sp-brand-title-editor {
+  display: inline-grid;
+  align-items: center;
+  max-width: min(420px, 72vw);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.sp-brand-title-mirror,
+.sp-brand-title-input {
+  grid-area: 1 / 1;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.sp-brand-title-mirror {
+  visibility: hidden;
+  white-space: pre;
+  padding-right: 2px;
+  pointer-events: none;
+}
+
+.sp-brand-title-input {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  caret-color: currentColor;
+  outline: none;
+  user-select: text;
+}
+
+.sp-brand-title-input:focus,
+.sp-brand-title-input:focus-visible {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.sp-brand-title-input:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.sp-home.is-clean-canvas .sp-brand-title,
+.sp-home.is-clean-canvas .sp-brand-title-editor {
   color: var(--sp-ink);
 }
 
 .sp-home.is-wallpaper-canvas .sp-brand-title,
+.sp-home.is-wallpaper-canvas .sp-brand-title-editor,
 .sp-home.is-wallpaper-canvas .sp-brand-clock {
   color: var(--sp-bg-text);
   text-shadow: none;
@@ -3196,7 +3520,6 @@ onUnmounted(() => {
   flex-shrink: 0;
   transition: opacity var(--sp-dur-fast) var(--sp-ease),
               background-color var(--sp-dur-fast) var(--sp-ease),
-              box-shadow var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease);
 }
 
@@ -3204,7 +3527,8 @@ onUnmounted(() => {
 .sp-group-collapse-btn:hover {
   background-color: var(--sp-control-bg);
   color: var(--sp-hover-text-on-surface);
-  box-shadow: var(--sp-control-hover-glow);
+  border: none;
+  box-shadow: none;
 }
 
 .sp-group-action-btn:disabled {
@@ -3247,7 +3571,8 @@ onUnmounted(() => {
 .sp-home.is-wallpaper-canvas .sp-group-collapse-btn:hover {
   background-color: var(--sp-control-bg);
   color: var(--sp-hover-text-on-surface);
-  box-shadow: var(--sp-control-hover-glow);
+  border: none;
+  box-shadow: none;
 }
 
 .sp-group-body {
@@ -3304,7 +3629,8 @@ onUnmounted(() => {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(218px, 1fr));
-  gap: 12px;
+  row-gap: var(--sp-icon-row-gap, 15px);
+  column-gap: var(--sp-icon-col-gap, 15px);
 }
 
 .sp-icon-compact-grid {
@@ -3315,7 +3641,8 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--sp-compact-tile-w));
   justify-content: space-between;
-  gap: 15px 15px;
+  row-gap: var(--sp-icon-row-gap, 15px);
+  column-gap: var(--sp-icon-col-gap, 15px);
 }
 
 .sp-empty-add-card {
@@ -3785,13 +4112,15 @@ onUnmounted(() => {
     gap: 10px;
   }
 
-  .sp-brand-title {
+  .sp-brand-title,
+  .sp-brand-title-editor {
     font-size: 22px;
   }
 
   .sp-icon-info-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    row-gap: var(--sp-icon-row-gap, 8px);
+    column-gap: min(var(--sp-icon-col-gap, 8px), 24px);
   }
 
   .sp-icon-compact-grid {
@@ -3801,7 +4130,8 @@ onUnmounted(() => {
     margin-left: calc((var(--sp-compact-box-w) - var(--sp-compact-tile-w)) / 2);
     grid-template-columns: repeat(4, var(--sp-compact-tile-w));
     justify-content: space-between;
-    gap: 12px 0;
+    row-gap: var(--sp-icon-row-gap, 12px);
+    column-gap: 0;
   }
 
   .sp-empty-add-tile {

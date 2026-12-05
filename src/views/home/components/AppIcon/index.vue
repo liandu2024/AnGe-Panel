@@ -50,16 +50,6 @@ const smallTileCustomBg = computed<string | undefined>(() => {
 })
 
 const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-surface-bg)')
-
-const customTitleStyle = computed(() => {
-  if (props.cleanMode)
-    return undefined
-  const raw = (props.iconTextColor || '').trim().toLowerCase()
-  // 默认 #ffffff 交由背景明暗自适应变量 --sp-bg-text 控制（浅背景黑字 / 暗背景白字）；仅当用户显式定制非默认色时才覆盖
-  if (raw && raw !== '#ffffff' && raw !== '#fff')
-    return { color: props.iconTextColor }
-  return undefined
-})
 </script>
 
 <template>
@@ -114,7 +104,6 @@ const customTitleStyle = computed(() => {
         v-if="!iconTextIconHideTitle"
         class="sp-compact-title"
         :class="cleanMode ? 'is-clean' : 'is-wallpaper'"
-        :style="customTitleStyle"
       >
         <span>{{ itemInfo?.title }}</span>
       </div>

@@ -9,6 +9,7 @@ import RoundCardModal from './RoundCardModal/index.vue'
 import SvgIconOnline from './SvgIconOnline/index.vue'
 import JsonImportExport from './JsonImportExport/index.vue'
 import AppLoader from './AppLoader/index.vue'
+import AppPagination from './AppPagination/index.vue'
 import ItemCard from './ItemCard/index.vue'
 import GlobalTooltip from './GlobalTooltip/index.vue'
 
@@ -24,6 +25,7 @@ export {
   SvgIconOnline,
   JsonImportExport,
   AppLoader,
+  AppPagination,
   ItemCard,
   GlobalTooltip,
 }

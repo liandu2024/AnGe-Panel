@@ -52,6 +52,7 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     logoText: DEFAULT_LOGO_TEXT,
     logoImageSrc: '',
     topHeaderShow: true,
+    topClockShow: true,
     clockShowSecond: false,
     searchBoxShow: true,
     searchBoxSearchIcon: true,
@@ -75,6 +76,8 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     tabsToFirstGroupGapPx: 40,
     groupToGroupGapPx: 40,
     webpageListGapPx: 10,
+    iconRowGapPx: 15,
+    iconColGapPx: 15,
   }
 }
 
@@ -94,6 +97,15 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.globalRadiusPx = Number.isFinite(rawRadius) ? Math.max(0, Math.min(30, Math.round(rawRadius))) : 16
   if (typeof merged.cleanCanvasMode !== 'boolean')
     merged.cleanCanvasMode = false
+  if (typeof merged.topHeaderShow !== 'boolean')
+    merged.topHeaderShow = true
+  if (typeof config?.topClockShow !== 'boolean')
+    merged.topClockShow = merged.topHeaderShow
+  merged.clockShowSecond = false
+  merged.iconStyle = PanelPanelConfigStyleEnum.icon
+  merged.iconTextColor = '#ffffff'
+  merged.iconTextIconHideTitle = false
+  merged.iconTextInfoHideDescription = false
   merged.backgroundImageSrc = resolveBackgroundImageSrc(merged.backgroundImageSrc)
   const rawBlur = Number(merged.backgroundBlur)
   merged.backgroundBlur = Number.isFinite(rawBlur) ? Math.max(0, Math.min(40, Math.round(rawBlur))) : 20
@@ -143,6 +155,8 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.webpageListGapPx = (isLegacyV1 && (config?.webpageListGapPx === undefined || config?.webpageListGapPx === 8))
     ? 10
     : clampSpacing(merged.webpageListGapPx, 10, 0, 28)
+  merged.iconRowGapPx = clampSpacing(config?.iconRowGapPx, 15, 0, 60)
+  merged.iconColGapPx = clampSpacing(config?.iconColGapPx, 15, 0, 60)
   merged.spacingVersion = 3
   return merged
 }

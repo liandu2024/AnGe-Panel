@@ -57,7 +57,7 @@
       "viewUpdateLog": "点此查看更新说明"
     },
     "baseSettings": {
-      "appName": "外观与布局",
+      "appName": "详细设定",
       "bottomMargin": "下边距",
       "brandTitleLabel": "品牌标题（Logo 文案）",
       "canvasWallpaperDesc": "可在纯净极简画布与自定义壁纸间自由切换",
@@ -82,10 +82,12 @@
       "globalRadiusHint": "开启后全站按钮、卡片、输入框、弹窗与图标容器统一跟随此圆角",
       "globalRadiusPx": "圆角大小",
       "groupGap": "分组间距",
-      "headerToTopbarGap": "标题下间距",
+      "headerToTopbarGap": "标题下边距",
       "hideDescription": "隐藏描述信息",
       "hideTitle": "隐藏标题",
       "iconCardSectionTitle": "图标与卡片风格",
+      "iconColGap": "图标列间距",
+      "iconRowGap": "图标行间距",
       "iconStyleHint": "在详情卡片网格与极简宫格小图标之间切换",
       "leftCatalogShow": "左侧分组目录",
       "leftRightMargin": "左右边距",
@@ -119,19 +121,20 @@
       "show": "显示",
       "showSearchBox": "显示搜索栏",
       "showTitle": "显示标题",
-      "showTopHeader": "显示顶部标题与时钟",
+      "showTopClock": "显示顶部时钟和日期",
+      "showTopHeader": "显示顶部标题",
       "smallIcon": "小图标",
       "swatchDarkTag": "深",
       "swatchDarkTitle": "深色 #1E2530",
       "swatchLightTag": "浅",
       "swatchLightTitle": "浅色 #FFFFFF",
       "textContent": "文本内容",
-      "themeAndRadiusDesc": "控制全站色彩极性与组件圆角几何体系",
-      "themeAndRadiusTitle": "主题与全局圆角",
+      "themeAndRadiusDesc": "控制全站组件圆角几何体系与统一控件背景透明度",
+      "themeAndRadiusTitle": "全局圆角与透明度",
       "themeColorHint": "浅色控件统一纯白（#FFFFFF），深色控件统一深蓝（#1E2530）",
       "topMargin": "上边距",
       "topbarSectionTitle": "顶栏、时钟与搜索栏",
-      "topbarToFirstGroupGap": "顶栏下间距",
+      "topbarToFirstGroupGap": "顶栏下边距",
       "uploadOrDragText": "点击上传替换图片或拖拽到框内",
       "vague": "模糊",
       "wallpaper": "壁纸",
@@ -139,7 +142,7 @@
       "webpageListGap": "网页列表行间距"
     },
     "exportImport": {
-      "appName": "导出导入",
+      "appName": "导出与导入",
       "appendImport": "追加导入",
       "appendImportDesc": "保留现有分组与项目，合并写入备份文件",
       "appendModeBanner": "追加模式：保留现有数据并追加新分组与条目",
@@ -169,6 +172,13 @@
       "deleteWarnText": "你确定删除此分组[{name}]，删除后此分组应用图标将丢失？",
       "groupName": "分组名称"
     },
+    "themeLanguage": {
+      "appName": "主题与语言",
+      "languageDesc": "切换界面显示语言，选择后会刷新页面生效",
+      "languageTitle": "语言设置",
+      "themeDesc": "控制全站浅色、深色或跟随系统自动切换",
+      "themeTitle": "主题设置"
+    },
     "uploadsFileManager": {
       "alertText": "你可以在这里管理你上传过的壁纸和图标",
       "appName": "上传文件管理",
@@ -190,6 +200,7 @@
       "noMatchText": "没有找到匹配的素材",
       "nothingText": "你还没有上传过任何图片",
       "pageSummary": "第 {start}-{end} 项，共 {total} 项",
+      "pageSummaryEmpty": "共 0 项",
       "path": "文件路径",
       "protectionTip": "正被导航卡片或桌面背景引用的素材已开启防误删保护。",
       "resetFilters": "重置筛选",
@@ -450,9 +461,11 @@
     "confirmPassword": "确认新密码",
     "confirmPasswordInconsistentMsg": "两次密码不一致",
     "logout": "退出登录",
+    "logoutShort": "退出",
     "logoutSuccess": "您已经安全退出，期待与你再次相见！",
     "newPassword": "新密码",
     "oldPassword": "旧密码",
+    "roleSuffix": "（{role}）",
     "updatePassword": "修改密码"
   }
 }

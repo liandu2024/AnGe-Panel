@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { UploadFileInfo } from 'naive-ui'
-import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
+import { NButton, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { getList } from '@/api/system/file'
 import { RoundCardModal, SvgIcon } from '@/components/common'
-import { useAppStore, useAuthStore, usePanelState } from '@/store'
-import { PanelPanelConfigStyleEnum } from '@/enums/panel'
-import type { Theme } from '@/store/modules/app/helper'
+import { useAuthStore, usePanelState } from '@/store'
 import {
   DEFAULT_CONTROL_BG_OPACITY,
   clampControlBgOpacity,
@@ -19,7 +17,6 @@ import { toSafeCssUrl } from '@/utils/cmn'
 import { t } from '@/locales'
 
 const authStore = useAuthStore()
-const appStore = useAppStore()
 const panelState = usePanelState()
 const ms = useMessage()
 
@@ -80,12 +77,6 @@ watch(
 
 const wallpaperCountLabel = computed(() => wallpaperList.value.length)
 
-const themeModes = computed<{ label: string; value: Theme }[]>(() => [
-  { label: t('apps.userInfo.themeStyle.auto').trim(), value: 'auto' },
-  { label: t('apps.userInfo.themeStyle.light').trim(), value: 'light' },
-  { label: t('apps.userInfo.themeStyle.dark').trim(), value: 'dark' },
-])
-
 const radiusPresets = computed(() => [
   { label: t('apps.baseSettings.radiusPresetSquare'), value: 0 },
   { label: t('apps.baseSettings.radiusPresetSharp'), value: 8 },
@@ -93,11 +84,6 @@ const radiusPresets = computed(() => [
   { label: t('apps.baseSettings.radiusPresetSoft'), value: 16 },
   { label: t('apps.baseSettings.radiusPresetRound'), value: 24 },
   { label: t('apps.baseSettings.radiusPresetMax'), value: 30 },
-])
-
-const iconTypeOptions = computed(() => [
-  { label: t('apps.baseSettings.detailIcon'), value: PanelPanelConfigStyleEnum.info },
-  { label: t('apps.baseSettings.smallIcon'), value: PanelPanelConfigStyleEnum.icon },
 ])
 
 const maxWidthUnitOption = [
@@ -253,7 +239,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sp-settings-flow">
-    <!-- 1. 主题与全局圆角 -->
+    <!-- 1. 全局圆角与透明度 -->
     <section class="sp-section">
       <div class="sp-section-head">
         <h3 class="sp-section-title">
@@ -262,71 +248,7 @@ onBeforeUnmount(() => {
         <span class="sp-section-desc">{{ $t('apps.baseSettings.themeAndRadiusDesc') }}</span>
       </div>
 
-      <div class="sp-setting-row">
-        <div class="sp-row-meta">
-          <div class="sp-row-label">
-            {{ $t('apps.userInfo.theme') }}
-          </div>
-          <div class="sp-row-hint">
-            {{ $t('apps.baseSettings.themeColorHint') }}
-          </div>
-        </div>
-        <div class="sp-segment-group">
-          <button
-            v-for="mode in themeModes"
-            :key="mode.value"
-            type="button"
-            class="sp-segment-btn"
-            :class="{ 'is-active': appStore.theme === mode.value }"
-            @click="appStore.setTheme(mode.value)"
-          >
-            <svg
-              v-if="mode.value === 'auto'"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.85"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="sp-segment-icon"
-              aria-hidden="true"
-            >
-              <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
-              <path d="M8.5 20.5h7M12 16.5v4" />
-            </svg>
-            <svg
-              v-else-if="mode.value === 'light'"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.85"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="sp-segment-icon"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" />
-            </svg>
-            <svg
-              v-else
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.85"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="sp-segment-icon"
-              aria-hidden="true"
-            >
-              <path d="M20.4 13.4A8.5 8.5 0 1 1 10.6 3.6a6.6 6.6 0 0 0 9.8 9.8Z" />
-            </svg>
-            <span>{{ mode.label }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="sp-radius-panel">
+      <div class="sp-radius-panel !mt-0">
         <div class="sp-setting-row !border-0 !py-0">
           <div class="sp-row-meta">
             <div class="sp-row-label flex items-center gap-2">
@@ -521,8 +443,8 @@ onBeforeUnmount(() => {
           <NSwitch v-model:value="panelState.panelConfig.topHeaderShow" size="small" />
         </div>
         <div class="sp-compact-switch">
-          <span>{{ $t('apps.baseSettings.clockSecondShow') }}</span>
-          <NSwitch v-model:value="panelState.panelConfig.clockShowSecond" size="small" />
+          <span>{{ $t('apps.baseSettings.showTopClock') }}</span>
+          <NSwitch v-model:value="panelState.panelConfig.topClockShow" size="small" />
         </div>
         <div class="sp-compact-switch">
           <span>{{ $t('apps.baseSettings.showSearchBox') }}</span>
@@ -548,62 +470,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 4. 图标与卡片展示 -->
-    <section class="sp-section">
-      <div class="sp-section-head">
-        <h3 class="sp-section-title">
-          {{ $t('apps.baseSettings.iconCardSectionTitle') }}
-        </h3>
-      </div>
-
-      <div class="sp-setting-row">
-        <div class="sp-row-meta">
-          <div class="sp-row-label">
-            {{ $t('common.style') }}
-          </div>
-          <div class="sp-row-hint">
-            {{ $t('apps.baseSettings.iconStyleHint') }}
-          </div>
-        </div>
-        <div class="sp-segment-group">
-          <button
-            v-for="opt in iconTypeOptions"
-            :key="opt.value"
-            type="button"
-            class="sp-segment-btn"
-            :class="{ 'is-active': panelState.panelConfig.iconStyle === opt.value }"
-            @click="panelState.panelConfig.iconStyle = opt.value"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-      </div>
-
-      <div class="sp-two-col mt-3">
-        <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info" class="sp-compact-switch">
-          <span>{{ $t('apps.baseSettings.hideDescription') }}</span>
-          <NSwitch v-model:value="panelState.panelConfig.iconTextInfoHideDescription" size="small" />
-        </div>
-        <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.icon" class="sp-compact-switch">
-          <span>{{ $t('apps.baseSettings.hideTitle') }}</span>
-          <NSwitch v-model:value="panelState.panelConfig.iconTextIconHideTitle" size="small" />
-        </div>
-        <div v-if="wallpaperEnabled" class="sp-compact-switch">
-          <span>{{ $t('apps.baseSettings.wallpaperTextColor') }}</span>
-          <div class="w-[96px]">
-            <NColorPicker
-              v-model:value="panelState.panelConfig.iconTextColor"
-              :show-alpha="false"
-              size="small"
-              :modes="['hex']"
-              :swatches="['#FFFFFF', '#18181B', '#0F766E', '#2DD4BF', '#F59E0B']"
-            />
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. 版面与间距 -->
+    <!-- 4. 版面与间距 -->
     <section class="sp-section">
       <div class="sp-section-head">
         <h3 class="sp-section-title">
@@ -643,11 +510,6 @@ onBeforeUnmount(() => {
 
       <div class="sp-sliders-grid mt-3">
         <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.marginX" :step="2" :max="100" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 50 }}px</span>
-        </div>
-        <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.topMargin') }}</span>
           <NSlider v-model:value="panelState.panelConfig.marginTop" :step="2" :max="160" class="flex-1" />
           <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginTop ?? 40 }}px</span>
@@ -656,6 +518,16 @@ onBeforeUnmount(() => {
           <span class="sp-slider-label">{{ $t('apps.baseSettings.bottomMargin') }}</span>
           <NSlider v-model:value="panelState.panelConfig.marginBottom" :step="2" :max="160" class="flex-1" />
           <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginBottom ?? 40 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.leftRightMargin') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.marginX" :step="2" :max="100" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.marginX ?? 50 }}px</span>
+        </div>
+        <div class="sp-slider-row">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" :step="2" :max="120" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
           <span class="sp-slider-label">{{ $t('apps.baseSettings.headerToTopbarGap') }}</span>
@@ -668,14 +540,14 @@ onBeforeUnmount(() => {
           <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.tabsToFirstGroupGapPx ?? 40 }}px</span>
         </div>
         <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.groupGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.groupToGroupGapPx" :step="2" :max="120" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.groupToGroupGapPx ?? 40 }}px</span>
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.iconRowGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.iconRowGapPx" :step="1" :max="60" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.iconRowGapPx ?? 15 }}px</span>
         </div>
         <div class="sp-slider-row">
-          <span class="sp-slider-label">{{ $t('apps.baseSettings.webpageListGap') }}</span>
-          <NSlider v-model:value="panelState.panelConfig.webpageListGapPx" :step="1" :max="28" class="flex-1" />
-          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.webpageListGapPx ?? 10 }}px</span>
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.iconColGap') }}</span>
+          <NSlider v-model:value="panelState.panelConfig.iconColGapPx" :step="1" :max="60" class="flex-1" />
+          <span class="sp-slider-val font-mono-tabular">{{ panelState.panelConfig.iconColGapPx ?? 15 }}px</span>
         </div>
       </div>
     </section>
@@ -822,50 +694,6 @@ onBeforeUnmount(() => {
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
   font-weight: 600;
-}
-
-.sp-segment-group {
-  display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease);
-}
-
-.sp-segment-group:hover {
-  border-color: var(--sp-hover-border);
-}
-
-.sp-segment-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 30px;
-  border: none;
-  background: transparent;
-  padding: 0 14px;
-  border-radius: var(--sp-ui-radius-xs);
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--sp-ink-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--sp-dur-fast) var(--sp-ease), color var(--sp-dur-fast) var(--sp-ease);
-}
-
-.sp-segment-icon {
-  width: 13.5px;
-  height: 13.5px;
-  flex-shrink: 0;
-  opacity: 0.86;
-}
-
-.sp-segment-btn.is-active {
-  background-color: var(--sp-surface);
-  color: var(--sp-accent);
 }
 
 .sp-radius-panel {

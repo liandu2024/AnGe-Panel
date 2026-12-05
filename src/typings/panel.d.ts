@@ -141,6 +141,7 @@ declare namespace Panel {
         logoText?: string
         logoImageSrc?: string
         topHeaderShow?: boolean
+        topClockShow?: boolean
         clockShowSecond?: boolean
         clockColor?: string
         searchBoxShow?: boolean
@@ -165,6 +166,8 @@ declare namespace Panel {
         tabsToFirstGroupGapPx?: number
         groupToGroupGapPx?: number
         webpageListGapPx?: number
+        iconRowGapPx?: number
+        iconColGapPx?: number
     }
 
     interface userConfig {

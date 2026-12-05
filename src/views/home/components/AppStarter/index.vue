@@ -27,57 +27,70 @@ const appStore = useAppStore()
 const panelState = usePanelState()
 const ms = useMessage()
 const dialog = useDialog()
-const activeComponent = ref('Style')
+const activeComponent = ref('ThemeLanguage')
 const mobileMenuOpen = ref(false)
 const isCompact = ref(false)
 const loggingOut = ref(false)
 
-const allApps = computed<AppItem[]>(() => {
-  const list: AppItem[] = [
-    {
-      name: t('apps.baseSettings.appName'),
-      componentName: 'Style',
-      icon: 'lucide:palette',
-    },
-    {
-      name: t('apps.userInfo.appName'),
-      componentName: 'UserInfo',
-      icon: 'lucide:user-pen',
-    },
-    {
-      name: t('apps.itemGroupManage.appName'),
-      componentName: 'ItemGroupManage',
-      icon: 'lucide:folders',
-    },
-    {
-      name: t('apps.uploadsFileManager.appName'),
-      componentName: 'UploadFileManager',
-      icon: 'lucide:folder-up',
-    },
-    {
-      name: t('apps.exportImport.appName'),
-      componentName: 'ImportExport',
-      icon: 'lucide:arrow-left-right',
-    },
-  ]
+const regularApps = computed<AppItem[]>(() => [
+  {
+    name: t('apps.themeLanguage.appName'),
+    componentName: 'ThemeLanguage',
+    icon: 'lucide:palette',
+  },
+  {
+    name: t('apps.baseSettings.appName'),
+    componentName: 'Style',
+    icon: 'lucide:sliders-horizontal',
+  },
+  {
+    name: t('apps.itemGroupManage.appName'),
+    componentName: 'ItemGroupManage',
+    icon: 'lucide:folders',
+  },
+  {
+    name: t('apps.uploadsFileManager.appName'),
+    componentName: 'UploadFileManager',
+    icon: 'lucide:folder-up',
+  },
+  {
+    name: t('apps.exportImport.appName'),
+    componentName: 'ImportExport',
+    icon: 'lucide:arrow-left-right',
+  },
+  {
+    name: t('apps.userInfo.appName'),
+    componentName: 'UserInfo',
+    icon: 'lucide:user-pen',
+  },
+  {
+    name: t('apps.about.appName'),
+    componentName: 'About',
+    icon: 'lucide:info',
+  },
+])
 
-  if (authStore.userInfo?.role === 1) {
-    list.push({
+const adminApps = computed<AppItem[]>(() => {
+  if (authStore.userInfo?.role !== 1)
+    return []
+  return [
+    {
       name: t('adminSettingUsers.appName'),
       componentName: 'Users',
       icon: 'lucide:users',
       adminOnly: true,
-    })
-  }
-
-  list.push({
-    name: t('apps.about.appName'),
-    componentName: 'About',
-    icon: 'lucide:info',
-  })
-
-  return list
+    },
+  ]
 })
+
+const allApps = computed<AppItem[]>(() => [
+  ...regularApps.value,
+  ...adminApps.value,
+])
+
+const currentUserRoleText = computed(() =>
+  authStore.userInfo?.role === 1 ? t('common.role.admin') : t('common.role.regularUser'),
+)
 
 const currentAppTitle = computed(() => {
   const found = allApps.value.find(a => a.componentName === activeComponent.value)
@@ -179,7 +192,7 @@ onUnmounted(() => {
       <aside v-show="!isCompact || mobileMenuOpen" class="sp-starter-rail">
         <nav class="sp-starter-nav" :aria-label="$t('appLauncher.title')">
           <button
-            v-for="item in allApps"
+            v-for="item in regularApps"
             :key="item.componentName"
             type="button"
             class="sp-nav-item"
@@ -190,19 +203,28 @@ onUnmounted(() => {
             <SvgIcon :icon="item.icon" class="sp-nav-icon" />
             <span class="sp-nav-label">{{ item.name }}</span>
           </button>
+
+          <template v-if="adminApps.length > 0">
+            <div class="sp-nav-divider" role="separator" />
+            <button
+              v-for="item in adminApps"
+              :key="item.componentName"
+              type="button"
+              class="sp-nav-item"
+              :class="{ 'is-active': activeComponent === item.componentName }"
+              :aria-current="activeComponent === item.componentName ? 'page' : undefined"
+              @click="handleSelectApp(item)"
+            >
+              <SvgIcon :icon="item.icon" class="sp-nav-icon" />
+              <span class="sp-nav-label">{{ item.name }}</span>
+            </button>
+          </template>
         </nav>
 
         <div class="sp-starter-user">
-          <div class="sp-user-avatar">
-            {{ (authStore.userInfo?.name || authStore.userInfo?.username || 'A').slice(0, 1).toUpperCase() }}
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="sp-user-name truncate">
-              {{ authStore.userInfo?.name || authStore.userInfo?.username }}
-            </div>
-            <div class="sp-user-role">
-              {{ authStore.userInfo?.role === 1 ? $t('common.role.admin') : $t('common.role.regularUser') }}
-            </div>
+          <div class="sp-user-identity">
+            <span class="sp-user-name">{{ authStore.userInfo?.name || authStore.userInfo?.username }}</span>
+            <span class="sp-user-role">{{ $t('settingUserInfo.roleSuffix', { role: currentUserRoleText }) }}</span>
           </div>
           <button
             type="button"
@@ -211,7 +233,7 @@ onUnmounted(() => {
             :aria-label="$t('settingUserInfo.logout')"
             @click="handleLogout"
           >
-            <span>{{ $t('settingUserInfo.logout') }}</span>
+            <span>{{ $t('settingUserInfo.logoutShort') }}</span>
             <svg
               class="sp-user-logout-arrow"
               viewBox="0 0 12 12"
@@ -373,38 +395,44 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.sp-nav-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background-color: var(--sp-border);
+  flex-shrink: 0;
+}
+
 .sp-starter-user {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   padding: 10px 4px 2px 6px;
   margin-top: 10px;
   border-top: 1px solid var(--sp-border);
 }
 
-.sp-user-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--sp-ui-radius-sm);
-  background-color: var(--sp-accent-tint);
-  color: var(--sp-accent);
-  font-size: 13px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.sp-user-identity {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  flex: 1;
 }
 
 .sp-user-name {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--sp-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sp-user-role {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sp-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sp-user-logout-btn {

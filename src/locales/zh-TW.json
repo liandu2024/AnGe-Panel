@@ -57,7 +57,7 @@
       "viewUpdateLog": "點此檢視更新說明"
     },
     "baseSettings": {
-      "appName": "外觀與版面",
+      "appName": "詳細設定",
       "bottomMargin": "下邊距",
       "brandTitleLabel": "品牌標題（Logo 文案）",
       "canvasWallpaperDesc": "可在純淨極簡畫布與自訂桌布間自由切換",
@@ -82,10 +82,12 @@
       "globalRadiusHint": "開啟後全站按鈕、卡片、輸入框、彈窗與圖示容器統一跟隨此圓角",
       "globalRadiusPx": "圓角大小",
       "groupGap": "分組間距",
-      "headerToTopbarGap": "標題下間距",
+      "headerToTopbarGap": "標題下邊距",
       "hideDescription": "隱藏描述資訊",
       "hideTitle": "隱藏標題",
       "iconCardSectionTitle": "圖示與卡片風格",
+      "iconColGap": "圖示列間距",
+      "iconRowGap": "圖示行間距",
       "iconStyleHint": "在詳情卡片格線與極簡宮格小圖示之間切換",
       "leftCatalogShow": "左側分組目錄",
       "leftRightMargin": "左右邊距",
@@ -119,19 +121,20 @@
       "show": "顯示",
       "showSearchBox": "顯示搜尋欄",
       "showTitle": "顯示標題",
-      "showTopHeader": "顯示頂部標題與時鐘",
+      "showTopClock": "顯示頂部時鐘和日期",
+      "showTopHeader": "顯示頂部標題",
       "smallIcon": "小圖示",
       "swatchDarkTag": "深",
       "swatchDarkTitle": "深色 #1E2530",
       "swatchLightTag": "淺",
       "swatchLightTitle": "淺色 #FFFFFF",
       "textContent": "文字內容",
-      "themeAndRadiusDesc": "控制全站色彩極性與元件圓角幾何體系",
-      "themeAndRadiusTitle": "主題與全域圓角",
+      "themeAndRadiusDesc": "控制全站元件圓角幾何體系與統一控制項背景透明度",
+      "themeAndRadiusTitle": "全域圓角與透明度",
       "themeColorHint": "淺色控制項統一純白（#FFFFFF），深色控制項統一深藍（#1E2530）",
       "topMargin": "上邊距",
       "topbarSectionTitle": "頂欄、時鐘與搜尋欄",
-      "topbarToFirstGroupGap": "頂欄下間距",
+      "topbarToFirstGroupGap": "頂欄下邊距",
       "uploadOrDragText": "點擊上傳替換圖片或拖曳至框內",
       "vague": "模糊",
       "wallpaper": "桌布",
@@ -139,7 +142,7 @@
       "webpageListGap": "網頁列表行間距"
     },
     "exportImport": {
-      "appName": "匯出匯入",
+      "appName": "匯出與匯入",
       "appendImport": "附加匯入",
       "appendImportDesc": "保留現有分組與項目，合併寫入備份檔案",
       "appendModeBanner": "附加模式：保留現有資料並附加新分組與項目",
@@ -169,6 +172,13 @@
       "deleteWarnText": "確定要刪除此分組 [{name}] 嗎？刪除後此分組內的項目將會遺失。",
       "groupName": "分組名稱"
     },
+    "themeLanguage": {
+      "appName": "主題與語言",
+      "languageDesc": "切換介面顯示語言，選擇後會重新整理頁面生效",
+      "languageTitle": "語言設定",
+      "themeDesc": "控制全站淺色、深色或跟隨系統自動切換",
+      "themeTitle": "主題設定"
+    },
     "uploadsFileManager": {
       "alertText": "你可以在這裡管理已上傳的桌布與圖示",
       "appName": "上傳檔案管理",
@@ -190,6 +200,7 @@
       "noMatchText": "沒有找到符合條件的素材",
       "nothingText": "你尚未上傳過任何圖片",
       "pageSummary": "第 {start}-{end} 項，共 {total} 項",
+      "pageSummaryEmpty": "共 0 項",
       "path": "檔案路徑",
       "protectionTip": "正被導航卡片或桌面背景引用的素材已開啟防誤刪保護。",
       "resetFilters": "重設篩選",
@@ -450,9 +461,11 @@
     "confirmPassword": "確認新密碼",
     "confirmPasswordInconsistentMsg": "兩次輸入的密碼不一致",
     "logout": "登出",
+    "logoutShort": "登出",
     "logoutSuccess": "您已安全登出，期待與您再次相見！",
     "newPassword": "新密碼",
     "oldPassword": "舊密碼",
+    "roleSuffix": "（{role}）",
     "updatePassword": "修改密碼"
   }
 }

@@ -7,6 +7,7 @@ const props = defineProps<{
 }>()
 
 const asyncComponentMap: Record<string, Component> = {
+  ThemeLanguage: defineAsyncComponent(() => import('@/components/apps/ThemeLanguage/index.vue')),
   UserInfo: defineAsyncComponent(() => import('@/components/apps/UserInfo/index.vue')),
   Style: defineAsyncComponent(() => import('@/components/apps/Style/index.vue')),
   ItemGroupManage: defineAsyncComponent(() => import('@/components/apps/ItemGroupManage/index.vue')),
