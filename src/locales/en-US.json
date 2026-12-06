@@ -44,7 +44,7 @@
     "passwordTooManyAttempts": "Too many failed password attempts, please try again in 15 minutes"
   },
   "appLauncher": {
-    "title": "System Applications"
+    "title": "System Settings"
   },
   "apps": {
     "about": {
@@ -181,6 +181,42 @@
       "colorLabel": "Color",
       "colorAuto": "Auto",
       "boldLabel": "Bold"
+    },
+    "browserExtension": {
+      "appName": "Browser Extension",
+      "autoConnectBtn": "Auto Connect",
+      "checkBtn": "Detect Again",
+      "checkingStatus": "Detecting browser extension...",
+      "connectFailed": "Auto-connect failed. Please refresh the page or check your sign-in status.",
+      "connectSuccess": "Browser extension connected automatically",
+      "connectedHereDesc": "Connected to {origin} as {user}. Theme, language, and corner radius stay synced.",
+      "connectedHereTitle": "Extension Connected",
+      "connectedOtherDesc": "Currently connected to {origin}. Click the button to switch to this panel.",
+      "connectedOtherTitle": "Extension Detected (Other Panel)",
+      "connectingBtn": "Connecting...",
+      "copiedUrl": "Copied {url}. Paste it into your browser address bar.",
+      "copyBtn": "Copy",
+      "downloadBtn": "Download Package (.zip)",
+      "downloadCardDesc": "Quickly save active tabs to Website Nav or Webpages and sync browser bookmarks by folder.",
+      "downloadCardTitle": "AnGe-Panel Browser Extension (MV3)",
+      "downloadDesc": "Works with Edge, Chrome, and Chromium-based browsers",
+      "downloadGithubBtn": "GitHub Releases",
+      "downloadTitle": "Download Extension",
+      "guideStep1": "Click \"Download Package (.zip)\" above and extract it to a permanent local folder (keep the folder after installation).",
+      "guideStep2Prefix": "Open your browser extensions page:",
+      "guideStep3": "Enable \"Developer mode\", click \"Load unpacked\", and select the extracted folder.",
+      "guideStep4": "Return to this page, refresh once, and click \"Auto Connect\" above—no manual URL or password entry required.",
+      "guideTitle": "Installation & Connection Guide",
+      "installedUnconnectedDesc": "Extension is installed and ready. Click Auto Connect to pair with this panel.",
+      "installedUnconnectedTitle": "Extension Detected (Not Connected)",
+      "notInstalledDesc": "AnGe-Panel extension was not detected. If you just installed it, refresh this page and detect again.",
+      "notInstalledTitle": "Extension Not Detected",
+      "reloadPageBtn": "Refresh Page",
+      "resyncBtn": "Sync Again",
+      "statusDesc": "Detect the installed extension and pair it automatically with this panel",
+      "statusTitle": "Connection Status",
+      "switchConnectBtn": "Switch & Connect",
+      "versionBadge": "v{version}"
     },
     "exportImport": {
       "appName": "Export & Import",

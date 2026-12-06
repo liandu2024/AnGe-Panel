@@ -361,6 +361,10 @@ func (a *FileApi) UploadFiles(c *gin.Context) {
 		apiReturn.Error(c, fmt.Sprintf("单次最多上传 %d 个文件", maxUploadBatchFiles))
 		return
 	}
+	fileType := strings.ToLower(strings.TrimSpace(c.Query("fileType")))
+	if fileType != "icon" && fileType != "wallpaper" {
+		fileType = ""
+	}
 	errFiles := []string{}
 	succMap := map[string]string{}
 	for _, f := range files {
@@ -384,7 +388,7 @@ func (a *FileApi) UploadFiles(c *gin.Context) {
 			errFiles = append(errFiles, f.Filename)
 		} else {
 			mFile := models.File{}
-			if _, err := mFile.AddFile(userInfo.ID, f.Filename, fileExt, filePath, ""); err != nil {
+			if _, err := mFile.AddFile(userInfo.ID, f.Filename, fileExt, filePath, fileType); err != nil {
 				_ = os.Remove(filePath)
 				errFiles = append(errFiles, f.Filename)
 				continue

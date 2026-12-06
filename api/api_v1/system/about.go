@@ -186,6 +186,7 @@ func (a *About) Get(c *gin.Context) {
 	version := cmn.GetSysVersionInfo()
 	env := detectRuntimeEnv()
 	apiReturn.SuccessData(c, gin.H{
+		"appName":       "AnGe-Panel",
 		"versionName":   strings.TrimSpace(version.Version),
 		"versionCode":   version.Version_code,
 		"runtimeEnv":    env,

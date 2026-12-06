@@ -44,7 +44,7 @@
     "passwordTooManyAttempts": "密碼驗證失敗次數過多，請 15 分鐘後再試"
   },
   "appLauncher": {
-    "title": "系統應用"
+    "title": "系統設定"
   },
   "apps": {
     "about": {
@@ -181,6 +181,42 @@
       "colorLabel": "顏色",
       "colorAuto": "預設自動",
       "boldLabel": "粗體"
+    },
+    "browserExtension": {
+      "appName": "瀏覽器擴充功能",
+      "autoConnectBtn": "自動連線",
+      "checkBtn": "重新偵測",
+      "checkingStatus": "正在偵測瀏覽器擴充功能...",
+      "connectFailed": "自動連線失敗，請重新整理頁面或檢查登入狀態後重試",
+      "connectSuccess": "已自動連線瀏覽器擴充功能",
+      "connectedHereDesc": "目前站台 {origin} · 帳號 {user}，已自動同步主題、語言與全域圓角",
+      "connectedHereTitle": "已連線瀏覽器擴充功能",
+      "connectedOtherDesc": "擴充功能目前正連線至 {origin}，點擊右側按鈕可一鍵切換並綁定目前面板",
+      "connectedOtherTitle": "已偵測到擴充功能（已連線其他站台）",
+      "connectingBtn": "連線中...",
+      "copiedUrl": "已複製 {url}，請貼上至瀏覽器網址列開啟",
+      "copyBtn": "複製",
+      "downloadBtn": "下載安裝包 (.zip)",
+      "downloadCardDesc": "快捷新增目前網頁至網站導覽 / 網頁收藏，一鍵依目錄同步瀏覽器書籤",
+      "downloadCardTitle": "AnGe-Panel 瀏覽器擴充功能 (MV3)",
+      "downloadDesc": "支援 Edge、Chrome 與 Chromium 核心瀏覽器",
+      "downloadGithubBtn": "GitHub 發佈頁",
+      "downloadTitle": "下載擴充功能",
+      "guideStep1": "點擊上方「下載安裝包 (.zip)」下載壓縮包，並解壓縮至本機固定目錄（安裝後請勿刪除該資料夾）。",
+      "guideStep2Prefix": "在瀏覽器網址列開啟擴充功能管理頁：",
+      "guideStep3": "開啟頁面中的「開發人員模式」，點擊「載入未封裝項目」，選擇剛剛解壓縮出的資料夾完成安裝。",
+      "guideStep4": "安裝完成後回到本頁面重新整理，點擊上方「自動連線」即可完成配對，無需手動輸入網址或帳號密碼。",
+      "guideTitle": "安裝與連線步驟",
+      "installedUnconnectedDesc": "擴充功能已就緒但尚未綁定面板，點擊右側按鈕即可一鍵自動完成配對",
+      "installedUnconnectedTitle": "已偵測到擴充功能（未連線）",
+      "notInstalledDesc": "尚未安裝 AnGe-Panel 瀏覽器擴充功能；若剛剛完成安裝，請先重新整理本頁面再點擊重新偵測",
+      "notInstalledTitle": "未偵測到瀏覽器擴充功能",
+      "reloadPageBtn": "重新整理頁面",
+      "resyncBtn": "重新同步",
+      "statusDesc": "即時偵測擴充功能安裝狀態並自動完成目前面板配對",
+      "statusTitle": "連線狀態",
+      "switchConnectBtn": "切換並連線",
+      "versionBadge": "v{version}"
     },
     "exportImport": {
       "appName": "匯出與匯入",

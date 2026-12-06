@@ -90,7 +90,12 @@ jobs:
           ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_riscv64 --arch riscv64_riscv64         --out release-assets
           ./deploy/openwrt/build-ipk.sh --luci --version "$VERSION" --out release-assets
 
-          (cd release-assets && sha256sum *.tar.gz *.ipk > SHA256SUMS.txt)
+          # Include browser extension package if present
+          if [ -f "public/ange-panel-extension.zip" ]; then
+            cp "public/ange-panel-extension.zip" "release-assets/ange-panel-extension_${VERSION}.zip"
+          fi
+
+          (cd release-assets && shopt -s nullglob && sha256sum *.tar.gz *.ipk *.zip > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Prepare release notes
@@ -118,4 +123,5 @@ jobs:
           files: |
             release-assets/*.tar.gz
             release-assets/*.ipk
+            release-assets/*.zip
             release-assets/SHA256SUMS.txt

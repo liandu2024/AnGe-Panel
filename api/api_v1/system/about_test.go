@@ -103,6 +103,7 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	var resp struct {
 		Code int `json:"code"`
 		Data struct {
+			AppName     string `json:"appName"`
 			VersionName string `json:"versionName"`
 			VersionCode int    `json:"versionCode"`
 			RuntimeEnv  string `json:"runtimeEnv"`
@@ -114,7 +115,7 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
 		t.Fatalf("unexpected /about response: %s", w.Body.String())
 	}
-	if resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
+	if resp.Data.AppName != "AnGe-Panel" || resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
 		t.Fatalf("unexpected about data: %+v", resp.Data)
 	}
 }

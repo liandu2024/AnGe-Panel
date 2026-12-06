@@ -54,6 +54,11 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:folder-up',
   },
   {
+    name: t('apps.browserExtension.appName'),
+    componentName: 'BrowserExtension',
+    icon: 'lucide:puzzle',
+  },
+  {
     name: t('apps.exportImport.appName'),
     componentName: 'ImportExport',
     icon: 'lucide:arrow-left-right',

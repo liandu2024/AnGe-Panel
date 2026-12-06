@@ -226,6 +226,8 @@ func BuildEngine() (*gin.Engine, webAssetSource) {
 		for _, singleFile := range []string{
 			"sw.js",
 			"service-worker.js",
+			"extension-bridge.js",
+			"ange-panel-extension.zip",
 			"favicon.ico",
 			"favicon.svg",
 			"favicon-black.svg",
@@ -542,9 +544,14 @@ func staticCacheControl(uploadMountPrefix string) gin.HandlerFunc {
 			c.Header("Pragma", "no-cache")
 			c.Header("Expires", "0")
 			c.Header("Clear-Site-Data", `"cache"`)
-		// 入口文档与自定义脚本使用 no-cache + max-age=0：既保证升级后每次导航强制校验不读旧 UI，又不破坏浏览器 bfcache
+		// 浏览器插件离线安装包：每次下载强制校验最新版本并附带下载文件名
+		case p == "/ange-panel-extension.zip":
+			c.Header("Cache-Control", "no-cache, must-revalidate, max-age=0")
+			c.Header("Content-Disposition", `attachment; filename="ange-panel-extension.zip"`)
+		// 入口文档、扩展桥接脚本与自定义脚本使用 no-cache + max-age=0：既保证升级后每次导航强制校验不读旧 UI，又不破坏浏览器 bfcache
 		case p == "/" ||
 			p == "/index.html" ||
+			p == "/extension-bridge.js" ||
 			strings.HasPrefix(p, "/custom/"):
 			c.Header("Cache-Control", "no-cache, must-revalidate, max-age=0")
 		// Vite 构建产物带内容 Hash：仅对 2xx/304 响应启用长期不可变缓存

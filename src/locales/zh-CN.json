@@ -44,7 +44,7 @@
     "passwordTooManyAttempts": "密码校验失败次数过多，请 15 分钟后再试"
   },
   "appLauncher": {
-    "title": "系统应用"
+    "title": "系统设置"
   },
   "apps": {
     "about": {
@@ -181,6 +181,42 @@
       "colorLabel": "颜色",
       "colorAuto": "默认自动",
       "boldLabel": "加粗"
+    },
+    "browserExtension": {
+      "appName": "浏览器插件",
+      "autoConnectBtn": "自动连接",
+      "checkBtn": "重新检测",
+      "checkingStatus": "正在检测浏览器插件...",
+      "connectFailed": "自动连接失败，请刷新页面或检查登录状态后重试",
+      "connectSuccess": "已自动连接浏览器插件",
+      "connectedHereDesc": "当前站点 {origin} · 账号 {user}，已自动同步主题、语言与全局圆角",
+      "connectedHereTitle": "已连接浏览器插件",
+      "connectedOtherDesc": "插件当前正连接至 {origin}，点击右侧按钮可一键切换并绑定当前面板",
+      "connectedOtherTitle": "已检测到插件（已连接其他站点）",
+      "connectingBtn": "连接中...",
+      "copiedUrl": "已复制 {url}，请粘贴到浏览器地址栏打开",
+      "copyBtn": "复制",
+      "downloadBtn": "下载安装包 (.zip)",
+      "downloadCardDesc": "快捷添加当前网页至网站导航 / 网页收藏，一键按目录同步浏览器书签",
+      "downloadCardTitle": "AnGe-Panel 浏览器扩展 (MV3)",
+      "downloadDesc": "支持 Edge、Chrome 及 Chromium 内核浏览器",
+      "downloadGithubBtn": "GitHub 发布页",
+      "downloadTitle": "下载插件",
+      "guideStep1": "点击上方「下载安装包 (.zip)」下载扩展压缩包，并解压到本地固定目录（安装后请勿删除该文件夹）。",
+      "guideStep2Prefix": "在浏览器地址栏打开扩展管理页：",
+      "guideStep3": "开启页面中的「开发人员模式」，点击「加载解压缩的扩展」，选择刚刚解压出的文件夹完成安装。",
+      "guideStep4": "安装完成后回到本页面刷新一下，点击上方「自动连接」即可完成配对，无需手动填写地址或账号密码。",
+      "guideTitle": "安装与连接步骤",
+      "installedUnconnectedDesc": "插件已就绪但尚未绑定面板，点击右侧按钮即可一键自动完成配对",
+      "installedUnconnectedTitle": "已检测到插件（未连接）",
+      "notInstalledDesc": "尚未安装 AnGe-Panel 浏览器插件；若刚刚完成安装，请先刷新本页面再点击重新检测",
+      "notInstalledTitle": "未检测到浏览器插件",
+      "reloadPageBtn": "刷新页面",
+      "resyncBtn": "重新同步",
+      "statusDesc": "实时检测插件安装状态并自动完成当前面板配对",
+      "statusTitle": "连接状态",
+      "switchConnectBtn": "切换并连接",
+      "versionBadge": "v{version}"
     },
     "exportImport": {
       "appName": "导出与导入",

@@ -1,0 +1,488 @@
+:root {
+  color-scheme: light;
+
+  /* 字体与动效（100% 复用 AnGe-Panel src/styles/global.less） */
+  --sp-font-sans: 'Geist', 'Satoshi', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --sp-font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sp-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sp-dur-fast: 160ms;
+  --sp-dur-panel: 260ms;
+
+  /* 全局圆角动态令牌（与 AnGe-Panel 主站 useTheme.ts computeGlobalRadiusTokens 100% 同构，由运行时覆盖） */
+  --sp-ui-radius: 16px;
+  --sp-ui-radius-lg: 20px;
+  --sp-ui-radius-sm: 13px;
+  --sp-ui-radius-xs: 11px;
+  --sp-ui-radius-seg-inner: 11px;
+  --sp-ui-radius-check: 5px;
+  --sp-ui-radius-pill: 999px;
+
+  /* Light Mode 色板（100% 复用 AnGe-Panel global.less & useTheme.ts） */
+  --sp-canvas: #E2E8F0;
+  --sp-surface: #FFFFFF;
+  --sp-subtle: #E3E7EF;
+  --sp-border: #D5DCE6;
+  --sp-border-strong: #BCC6D4;
+  --sp-hover-border: rgba(15, 118, 110, 0.56);
+  --sp-hover-ring: rgba(15, 118, 110, 0.20);
+  --sp-focus-ring: rgba(15, 118, 110, 0.18);
+
+  --sp-ink: #111827;
+  --sp-ink-secondary: #4B5563;
+  --sp-ink-muted: #6B7280;
+
+  --sp-accent: #0F766E;
+  --sp-accent-hover: #115E59;
+  --sp-accent-pressed: #134E4A;
+  --sp-accent-tint: rgba(15, 118, 110, 0.10);
+  --sp-accent-ring: rgba(15, 118, 110, 0.24);
+
+  /* 实心主按钮（复用 useTheme.ts Button Primary + global.less 高光阴影） */
+  --sp-btn-primary-bg: #0F766E;
+  --sp-btn-primary-hover: #115E59;
+  --sp-btn-primary-pressed: #134E4A;
+  --sp-btn-primary-border: rgba(15, 118, 110, 0.24);
+  --sp-btn-primary-border-hover: rgba(15, 118, 110, 0.42);
+  --sp-btn-primary-text: #FFFFFF;
+  --sp-btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --sp-btn-primary-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(15, 118, 110, 0.26);
+
+  /* 语义色（复用 global.less） */
+  --sp-emerald: #15803D;
+  --sp-emerald-bg: rgba(21, 128, 61, 0.10);
+  --sp-amber: #B45309;
+  --sp-crimson: #B91C1C;
+  --sp-crimson-bg: rgba(185, 28, 28, 0.08);
+  --sp-field-warn: #EA6A15;
+  --sp-field-warn-bg: #FFF8F1;
+  --sp-field-warn-tint: rgba(234, 106, 21, 0.10);
+  --sp-field-warn-ring: rgba(234, 106, 21, 0.20);
+
+  /* 阴影（复用 global.less） */
+  --sp-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sp-shadow-md: 0 8px 20px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --sp-shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.14);
+
+  /* 滚动条（复用 global.less） */
+  --sp-scrollbar-thumb: rgba(71, 85, 105, 0.45);
+  --sp-scrollbar-thumb-hover: rgba(71, 85, 105, 0.72);
+  accent-color: var(--sp-accent);
+  scrollbar-color: var(--sp-scrollbar-thumb) transparent;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Dark Mode 色板（100% 复用 AnGe-Panel .dark） */
+  --sp-canvas: #0A0D12;
+  --sp-surface: #1E2530;
+  --sp-subtle: #283140;
+  --sp-border: rgba(255, 255, 255, 0.14);
+  --sp-border-strong: rgba(255, 255, 255, 0.24);
+  --sp-hover-border: rgba(45, 212, 191, 0.55);
+  --sp-hover-ring: rgba(45, 212, 191, 0.22);
+  --sp-focus-ring: rgba(45, 212, 191, 0.24);
+
+  --sp-ink: #F3F6FA;
+  --sp-ink-secondary: #A8B3C4;
+  --sp-ink-muted: #7B8798;
+
+  --sp-accent: #2DD4BF;
+  --sp-accent-hover: #5EEAD4;
+  --sp-accent-pressed: #14B8A6;
+  --sp-accent-tint: rgba(45, 212, 191, 0.15);
+  --sp-accent-ring: rgba(45, 212, 191, 0.30);
+
+  /* 暗色实心主按钮（复用 useTheme.ts 暗色低眩光沉稳青底） */
+  --sp-btn-primary-bg: #0F766E;
+  --sp-btn-primary-hover: #138A80;
+  --sp-btn-primary-pressed: #0D645D;
+  --sp-btn-primary-border: rgba(255, 255, 255, 0.08);
+  --sp-btn-primary-border-hover: rgba(45, 212, 191, 0.28);
+  --sp-btn-primary-text: #F4F4F5;
+  --sp-btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --sp-btn-primary-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(15, 118, 110, 0.30);
+
+  --sp-emerald: #4ADE80;
+  --sp-emerald-bg: rgba(74, 222, 128, 0.14);
+  --sp-amber: #FBBF24;
+  --sp-crimson: #F87171;
+  --sp-crimson-bg: rgba(248, 113, 113, 0.14);
+  --sp-field-warn: #FB923C;
+  --sp-field-warn-bg: #282018;
+  --sp-field-warn-tint: rgba(251, 146, 60, 0.14);
+  --sp-field-warn-ring: rgba(251, 146, 60, 0.26);
+
+  --sp-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --sp-shadow-md: 0 10px 26px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --sp-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.62);
+
+  --sp-scrollbar-thumb: rgba(148, 163, 184, 0.45);
+  --sp-scrollbar-thumb-hover: rgba(148, 163, 184, 0.72);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 380px;
+  min-height: 200px;
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+button, input, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+.tabular {
+  font-family: var(--sp-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.icon-svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* 键盘聚焦高对比度焦点环（复用 global.less） */
+button:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: 2px;
+}
+
+/* =========================================================================
+ * 分段控制器（100% 复用 AnGe-Panel .sp-mode-switcher / .sp-segment-group v2.20）
+ * 外高严格 42px（四边 5px 内边距 + 内高 32px），无占位内描边，内块无外框无投影，
+ * 外圆角跟随 --sp-ui-radius，内圆角严格 calc(var(--sp-ui-radius) - 5px)
+ * ========================================================================= */
+.segmented-track {
+  display: grid;
+  height: 42px;
+  padding: 5px;
+  gap: 2px;
+  border-radius: var(--sp-ui-radius);
+  border: none;
+  background-color: var(--sp-subtle);
+  box-shadow: inset 0 0 0 1px var(--sp-border);
+  box-sizing: border-box;
+}
+
+.segmented-track.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.segmented-track.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented-btn {
+  height: 100%;
+  min-height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: max(0px, calc(var(--sp-ui-radius) - 5px));
+  background: transparent;
+  color: var(--sp-ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: none;
+  transition:
+    color var(--sp-dur-fast) var(--sp-ease),
+    background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.segmented-btn:hover:not(.active) {
+  color: var(--sp-ink);
+}
+
+.segmented-btn:focus-visible {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: -2px;
+}
+
+.segmented-btn.active {
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-weight: 600;
+  border: none;
+  box-shadow: none;
+}
+
+/* =========================================================================
+ * 实心主按钮（100% 复用 AnGe-Panel NButton type="primary" size="medium"）
+ * ========================================================================= */
+.btn-primary {
+  width: 100%;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-btn-primary-border);
+  background-color: var(--sp-btn-primary-bg);
+  color: var(--sp-btn-primary-text);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: var(--sp-btn-primary-shadow);
+  transition:
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    box-shadow var(--sp-dur-fast) var(--sp-ease),
+    color var(--sp-dur-fast) var(--sp-ease),
+    transform var(--sp-dur-fast) var(--sp-ease),
+    opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--sp-btn-primary-hover);
+  border-color: var(--sp-btn-primary-border-hover);
+  color: #FFFFFF;
+  box-shadow: var(--sp-btn-primary-shadow-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: var(--sp-btn-primary-pressed);
+  transform: scale(0.98);
+}
+
+.btn-primary:disabled {
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-muted);
+  border: 1px solid var(--sp-border);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.btn-primary.is-success {
+  background-color: var(--sp-emerald);
+  border-color: transparent;
+  color: #FFFFFF;
+}
+
+/* 次级按钮（100% 复用 AnGe-Panel 默认 NButton size="medium"） */
+.btn-secondary {
+  width: 100%;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition:
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    box-shadow var(--sp-dur-fast) var(--sp-ease),
+    color var(--sp-dur-fast) var(--sp-ease),
+    transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--sp-hover-border);
+  color: var(--sp-accent);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+.btn-secondary:active:not(:disabled) {
+  border-color: var(--sp-accent-pressed);
+  color: var(--sp-accent-pressed);
+  transform: scale(0.98);
+}
+
+/* =========================================================================
+ * 顶部方形图标按钮（复用 AnGe-Panel NButton size="small" 纯图标样式）
+ * ========================================================================= */
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--sp-ui-radius-xs);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    box-shadow var(--sp-dur-fast) var(--sp-ease),
+    color var(--sp-dur-fast) var(--sp-ease),
+    transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.icon-btn:hover:not(:disabled) {
+  border-color: var(--sp-hover-border);
+  color: var(--sp-accent);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+.icon-btn:active:not(:disabled) {
+  border-color: var(--sp-accent-pressed);
+  color: var(--sp-accent-pressed);
+  transform: scale(0.98);
+}
+
+/* 无边框图标按钮（100% 复用 AnGe-Panel .n-card-header__close 28x28 规范） */
+.ghost-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: transparent;
+  color: var(--sp-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    color var(--sp-dur-fast) var(--sp-ease),
+    transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.ghost-icon-btn:hover:not(:disabled) {
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
+}
+
+.ghost-icon-btn:active:not(:disabled) {
+  background-color: var(--sp-accent-ring);
+  color: var(--sp-accent-pressed);
+  transform: scale(0.94);
+}
+
+.ghost-icon-btn:disabled {
+  opacity: 0.45;
+}
+
+/* =========================================================================
+ * 表单输入框（100% 复用 AnGe-Panel NInput size="medium"）
+ * ========================================================================= */
+.field-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-size: 14px;
+  transition:
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    box-shadow var(--sp-dur-fast) var(--sp-ease),
+    background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.field-input::placeholder {
+  color: var(--sp-ink-muted);
+}
+
+.field-input:hover:not(:disabled):not(.is-error) {
+  border-color: var(--sp-hover-border);
+  box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+.field-input:focus:not(.is-error) {
+  outline: none;
+  border-color: var(--sp-accent);
+  box-shadow: 0 0 0 2px var(--sp-focus-ring);
+}
+
+.field-input:disabled {
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-muted);
+  cursor: not-allowed;
+}
+
+/* 全站控件错误态暖橙高亮（复用 global.less lines 452-469） */
+.field-input.is-error:not(:disabled) {
+  background-color: var(--sp-field-warn-bg);
+  border: 1.5px solid var(--sp-field-warn);
+  caret-color: var(--sp-field-warn);
+  box-shadow: 0 0 0 2px var(--sp-field-warn-tint);
+}
+
+.field-input.is-error:not(:disabled):hover,
+.field-input.is-error:not(:disabled):focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--sp-field-warn-ring);
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: var(--sp-subtle);
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+/* 滚动条回退（复用 global.less） */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background-color: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--sp-scrollbar-thumb);
+    border-radius: var(--sp-ui-radius-pill, 999px);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--sp-scrollbar-thumb-hover);
+    background-clip: content-box;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
