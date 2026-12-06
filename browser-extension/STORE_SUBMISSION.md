@@ -146,3 +146,37 @@ Full source code: https://github.com/liandu2024/AnGe-Panel/tree/main/browser-ext
 1. 打开 https://partner.microsoft.com/dashboard/microsoftedge/public/login （免费注册，无 $5 注册费）。
 2. 新建扩展 → 上传**同一份** `ange-panel-extension-v1.0.0.zip`。
 3. 商店简介、权限说明、隐私政策 URL（`https://github.com/liandu2024/AnGe-Panel/blob/main/browser-extension/PRIVACY.md`）与 `store-assets/` 宣传图完全复用上述内容即可提交，一般 1–3 个工作日过审。
+
+---
+
+## 四、配置 Chrome Web Store 全自动发版（后续更新零人工操作）
+
+本扩展的官方 Chrome Web Store ID 已固定为：
+- **Extension ID**：`bkhlfjcacmhiiodgmjibkmfomnamlmff`
+- **商店链接**：https://chromewebstore.google.com/detail/bkhlfjcacmhiiodgmjibkmfomnamlmff
+
+仓库已内置自动发布脚本（`browser-extension/scripts/publish-cws.mjs`）并接入 `.github/workflows/extension-release.yml`。只需一次性配置好 OAuth 凭证后，**以后每次更新只需修改扩展版本号并推 `ext-v*` 标签（如 `ext-v1.0.1`），GitHub Actions 即自动测试、打包、发 GitHub Release 并自动上传提审到 Chrome 商店**。
+
+### 一次性配置步骤（约 3 分钟）
+
+1. **在 Google Cloud 开启 Chrome Web Store API**（使用同一开发者账号 `admin@geekhorizon.sbs`）：
+   - 打开 https://console.cloud.google.com/apis/library/chromewebstore.googleapis.com ，创建/选择一个项目并点击 **Enable**。
+2. **创建 OAuth 2.0 桌面端凭证**：
+   - 在 `APIs & Services → OAuth consent screen` 配置应用（External，把 `admin@geekhorizon.sbs` 加入 Test users；或发布为 Production 防止 7 天 refresh token 过期，**强烈建议点 Publish App 避免测试态 7 天失效**）。
+   - 在 `APIs & Services → Credentials → Create Credentials → OAuth client ID` 选择 **Desktop app**（或 Web app 并添加回调 `https://developers.google.com/oauthplayground`），记下 `Client ID` 和 `Client Secret`。
+3. **获取一次 `Refresh Token`**：
+   - 打开 https://developers.google.com/oauthplayground
+   - 点击右上角齿轮 → 勾选 **Use your own OAuth credentials** → 填入刚才的 `Client ID` 和 `Client Secret`；
+   - 左侧 Scope 输入：`https://www.googleapis.com/auth/chromewebstore` → 点击 **Authorize APIs** 登录 `admin@geekhorizon.sbs` 授权；
+   - 点击 **Exchange authorization code for tokens**，复制生成的 `Refresh token`。
+4. **写入 GitHub Secrets**（一次性）：
+   ```bash
+   gh secret set CWS_EXTENSION_ID  -b "bkhlfjcacmhiiodgmjibkmfomnamlmff"
+   gh secret set CWS_CLIENT_ID     -b "<你的 Client ID>"
+   gh secret set CWS_CLIENT_SECRET -b "<你的 Client Secret>"
+   gh secret set CWS_REFRESH_TOKEN -b "<你的 Refresh Token>"
+   ```
+5. **后续发版只需 1 条命令**：
+   - 更新 `browser-extension/package.json` 与 `browser-extension/public/manifest.json` 的 `version`（例如 `1.0.1`）；
+   - 提交后推送标签：`git tag ext-v1.0.1 && git push origin ext-v1.0.1` → 全自动构建、发布 GitHub Release 并提交 Chrome Web Store 审核更新。
+

@@ -56,3 +56,12 @@ jobs:
           files: |
             ext-release-assets/ange-panel-extension.zip
             ext-release-assets/SHA256SUMS.txt
+
+      - name: Auto-upload & publish to Chrome Web Store (if secrets configured)
+        env:
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID || 'bkhlfjcacmhiiodgmjibkmfomnamlmff' }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_ZIP_PATH: ext-release-assets/ange-panel-extension.zip
+        run: node browser-extension/scripts/publish-cws.mjs
