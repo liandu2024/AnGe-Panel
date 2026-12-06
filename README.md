@@ -8,13 +8,17 @@
 # AnGe-Panel
 
 [![GitHub Release](https://img.shields.io/github/v/release/liandu2024/AnGe-Panel?color=0F766E&label=Release)](https://github.com/liandu2024/AnGe-Panel/releases)
-[![GitHub](https://img.shields.io/badge/GitHub-AnGe--Panel-242424?logo=github)](https://github.com/liandu2024/AnGe-Panel)
-[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/liandu2024/AnGe-Panel/pkgs/container/ange-panel)
+[![Docker](https://img.shields.io/badge/Docker-GHCR-1c7aed?logo=docker&logoColor=fff)](#-1-docker-部署推荐)
+[![Linux](https://img.shields.io/badge/Linux-Native_Binary-E95420?logo=linux&logoColor=fff)](#-2-linux-原生部署支持自定义端口与热升级)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-procd_%2F_ipk_%2F_LuCI-00B5E2?logo=openwrt&logoColor=fff)](#-3-openwrt-路由器部署procd--uci--ipk--luci)
+[![Browser Extension](https://img.shields.io/badge/Extension-Chrome_%2F_Edge_MV3-0F766E?logo=googlechrome&logoColor=fff)](#-官方浏览器插件chrome--edge)
 [![Telegram](https://img.shields.io/badge/Telegram-安格视界群-229ED9?logo=telegram&logoColor=fff)](https://t.me/angeworld2024)
 
-**高颜值、轻量级、开箱即用的个人网站导航与网页收藏面板。**
+**高颜值、轻量级、开箱即用的自托管网站导航与网页收藏面板。**
 
-*A modern, lightweight website navigation & webpage bookmarks panel.*
+**原生支持 Docker · Linux · OpenWrt 三大平台，配套官方 Chrome / Edge 浏览器插件。**
+
+*A modern, lightweight, self-hosted website navigation & webpage bookmarks panel for Docker, Linux & OpenWrt, with an official Chrome / Edge MV3 extension.*
 
 <p align="center">
   <a href="https://blog.angeworld.cc/market"><b>安格超市（VPS/住宅IP/账号等）</b></a> &nbsp;·&nbsp;
@@ -87,7 +91,7 @@
   </tr>
 </table>
 
-- **一键全局切换线路**：适合同时维护外网、内网、备用镜像或 API 控制台的场景。顶栏网络切换按钮会自动识别全站多链接配置，一键在「默认链接 / 第 2 链接 / 第 3 链接…」间全局切换并记忆状态；处于非默认线路时显示清晰角标，未配置对应线路的站点自动沿用默认地址。
+- **一键全局切换线路 & 多链接管理**：适合同时维护外网、内网、Tailscale、备用镜像或 API 控制台的场景。顶栏网络切换按钮自动识别全站多链接配置，一键在多条线路间全局切换并记忆状态；在 **「系统设置 → 多链接管理」** 中自动汇总全部网站导航与网页收藏的链接数量，支持将「默认链接 / 第 2 链接 / 第 3 链接…」自由重命名（例如改为「内网链接」「Tailscale」），首页桌面端与移动端下拉菜单及悬停提示实时联动并同步云端。
 - **增强右键菜单**：右键即可直达主链接（可自定义简短说明）及任意多条附加链接，右侧一键复制网址；内置 **「移动到 >」级联分组菜单**，无需打开弹窗即可快速跨组归类。
 
 ---
@@ -127,9 +131,9 @@
   </tr>
 </table>
 
-- **所见即所得的外观掌控**：全局圆角（`0–30px`）、控件背景透明度（`0%–100%`）、壁纸模糊度（最高 `40px`）与亮暗遮罩全部支持滑块拖动及数值直改，自带宽屏已上传壁纸库随心切换。
+- **所见即所得的外观掌控**：全局圆角（`0–30px`）、控件背景透明度（`0%–100%`）、壁纸模糊度（最高 `40px`）与亮暗遮罩全部配备全局统一的 **一体化加减步进滑块**（`- | 数值 单位 | +`，严格跟随全局圆角，支持拖动、点击、长按连续步进与直输数值），自带宽屏已上传壁纸库随心切换。
 - **精细化顶栏与版面排版**：品牌标题、时间与日期可独立开关，并分别定制字号、颜色（含透明度）与粗细；画布最大宽度、各方向边距、分组间距以及图标行列间距等 8 项排版参数均可自由调节，兼顾极简留白与高密度看板需求。
-- **清爽有序的设置中心**：主题与语言、详细设定、分组拖拽管理、素材库、备份导入导出与账号管理一目了然，个人信息页支持内联改密，操作轻快零负担。
+- **清爽有序的系统设置**：主题与语言、详细设定、分组拖拽管理、上传文件管理、多链接管理、浏览器插件、导出与导入、我的信息、关于与账号管理一目了然，操作轻快零负担。
 
 ---
 
@@ -180,15 +184,61 @@
 
 ---
 
-### 8) 可靠备份、长效会话与全栈安全
+### 8) 可靠备份、公开空间、站内热升级与全栈安全
 
-- **原子级导入导出**：完整 JSON 备份支持「追加 / 覆盖」双模式，保留分组图标、描述与展示顺序；覆盖导入走服务端单事务全量校验，异常自动整批回滚，绝不损坏原有数据。
-- **轻量极速与长效在线**：前后端按需分包加载、与真实布局一致的骨架屏过渡、强 `ETag` 协商缓存与升级自动清缓存；登录会话持久有效，退出登录或修改密码即时失效。
-- **全栈安全防线**：采用 `bcrypt` 密码哈希、IP 与账号双维度防爆破限流、严格 SVG 净化、SSRF 内网防护、可配置反代信任白名单、同源 `iframe` 隔离及完备的安全响应头（`CSP` / `COOP` / `CORP` / `X-Frame-Options` / `Permissions-Policy`）。
+- **完整 ZIP 备份与多源迁移**：支持一键导出包含全部图标、壁纸、分组站点与外观样式的完整 ZIP 备份包，导入支持「追加 / 覆盖」双模式（服务端单事务全量校验，异常整批回滚）；同时支持直接导入浏览器收藏夹 HTML 与从原 Sun-Panel 无缝迁移。
+- **公开访客空间 & 私密分组隔离**：管理员可按分组灵活标记「公开 / 私密」，未登录访客可直接浏览公开导航与自定义多链接名称，私密内容严格隔离保护。
+- **Linux / OpenWrt 站内一键原地热升级**：无需手动登录终端，在 **「系统设置 → 关于」** 点击「检查新版本」即可自动校验下载并原地平滑重启升级，同时直观展示当前运行平台（Docker / Linux / OpenWrt）、架构与系统详情。
+- **轻量极速与全栈安全防线**：前后端按需分包、骨架屏过渡与升级自动清缓存；采用 `bcrypt` 密码哈希、IP 与账号双维度防爆破限流、严格 SVG 净化、SSRF 内网防护、可配置反代信任白名单、同源 `iframe` 隔离及完备的安全响应头（`CSP` / `COOP` / `CORP` / `X-Frame-Options` / `Permissions-Policy`）。
 
 ---
 
-## 🐳 Docker 部署（推荐）
+## 🧩 官方浏览器插件（Chrome / Edge）
+
+专为自托管 AnGe-Panel 打造的开源 **Manifest V3** 配套浏览器扩展，零统计、零中转服务器，浏览器与你的自建面板直连通信。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./browser-extension/store-assets/screenshot-1-quick-add-1280x800.png" width="100%" alt="AnGe-Panel 浏览器插件快捷添加" /><br />
+      <sub>一键快捷收藏（支持网站导航 / 网页收藏、图标自动提取与实时去重）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./browser-extension/store-assets/screenshot-2-sync-bookmarks-1280x800.png" width="100%" alt="AnGe-Panel 浏览器插件书签同步" /><br />
+      <sub>按目录同步浏览器收藏夹（嵌套目录智能合并、自动跳过重复站点）</sub>
+    </td>
+  </tr>
+</table>
+
+### 核心能力
+
+- **零配置无感配对 & 外观同步**：在浏览器打开并登录你的 AnGe-Panel 页面即可自动安全配对，无需手动填地址或账号密码；支持多面板一键扫描切换，并实时同步面板的浅色/深色主题、界面语言与全局圆角。
+- **快捷收藏当前网页（`Alt+S` / 页面右键）**：一键添加到「网站导航」（默认精简根域名，轻点地址可切换完整 URL）或「网页收藏」（保留完整地址）；内置 `提取标题 | 域名前缀 | 域名` 工具、自动提取图标并离线缓存至面板，同时在右上角实时提示重复链接所在分组。
+- **分目录同步浏览器书签**：支持 `书签栏 / 其他书签 / 移动设备` 切换，多级嵌套子目录自动合并为一级分组，支持全选、反选、逐项勾选并自动跳过面板中已存在的域名。
+- **独立发版与站内自动识别最新版**：浏览器插件拥有独立版本发布流（`ext-v*`），在面板 **「系统设置 → 浏览器插件」** 中可实时查看当前连接状态、自动识别 GitHub 最新扩展包版本并一键下载更新。
+
+### 安装与连接
+
+1. **推荐方式（面板内直接下载）**：登录你的 AnGe-Panel，进入 **「系统设置 → 浏览器插件」**，点击 **「下载安装包 (.zip)」**（自动解析 GitHub 最新独立扩展包）并解压到本地固定目录。
+2. **手动从 GitHub Releases 下载**：前往 [GitHub Releases](https://github.com/liandu2024/AnGe-Panel/releases) 下载最新 `ext-v*` 发布中的 `ange-panel-extension.zip` 并解压。
+3. **加载扩展**：打开 `chrome://extensions/` 或 `edge://extensions/`，开启右上角/左侧的 **「开发人员模式」**，点击 **「加载已解压的扩展程序」** 并选择解压后的文件夹。
+4. **自动配对**：回到已登录的 AnGe-Panel 网页刷新一次（或在「系统设置 → 浏览器插件」点击「自动连接」），即完成零配置绑定。
+
+> 扩展源码、本地构建打包与 Chrome / Edge 商店说明详见 [browser-extension/README.md](./browser-extension/README.md)（Chrome Web Store 扩展 ID：`bkhlfjcacmhiiodgmjibkmfomnamlmff`）。
+
+---
+
+## 🚀 三平台部署指南（Docker / Linux / OpenWrt）
+
+AnGe-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制** 与 **OpenWrt 路由器** 三种部署形态，全部支持自定义监听端口与无损升级：
+
+| 部署平台 | 适用环境 | 支持架构 | 部署方式 | 升级方式 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Docker**（推荐） | NAS / 云服务器 / 群晖 / 飞牛 / 极空间 | `amd64` / `arm64` | `docker run` / `docker-compose.yml` | 保留 `/data` 卷拉取新镜像无损升级 |
+| **Linux 原生** | Ubuntu / Debian / CentOS / Alpine / Armbian / PVE | `amd64` / `arm64` / `armv7` / `386` / `riscv64` | 一键安装脚本（systemd，纯 Go 零依赖单二进制） | **站内一键原地热升级** 或 `--upgrade` |
+| **OpenWrt 路由器** | OpenWrt 21.02–25.x / ImmortalWrt / iStoreOS | `x86_64` / `aarch64` / `armv7` / `i386` / `riscv64` | 一键脚本（兼容 `opkg`/`apk`）或 `.ipk` + LuCI 界面 | **站内一键原地热升级** 或 `--upgrade` |
+
+### 🐳 1. Docker 部署（推荐）
 
 在支持 Docker 的设备上执行以下命令即可一键启动：
 
@@ -201,7 +251,7 @@ docker run -d --name ange-panel --restart=unless-stopped \
 
 > 说明：`/root/ange-data` 会持久化 `conf`、`database`、`uploads`、`runtime` 全部数据，后续升级只需保留该目录即可**无损升级**。也可使用仓库根目录的 [docker-compose.yml](./docker-compose.yml) 启动。
 
-### 无损升级
+#### 无损升级
 
 ```bash
 docker pull ghcr.io/liandu2024/ange-panel:latest
@@ -216,11 +266,11 @@ docker run -d --name ange-panel --restart=unless-stopped \
 
 ---
 
-## 🐧 Linux 原生部署（支持自定义端口）
+### 🐧 2. Linux 原生部署（支持自定义端口与热升级）
 
-提供零依赖纯 Go 静态单二进制（内嵌前端资源，无需 Node/Docker），原生支持 **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** 等发行版，覆盖 `amd64`、`arm64`、`armv7`、`386`、`riscv64` 架构。
+提供零依赖纯 Go 静态单二进制（内嵌前端资源，无需 Node/Docker），原生支持 **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** 等发行版，覆盖 `amd64`、`arm64`、`armv7`、`386`、`riscv64` 架构；支持在 **「系统设置 → 关于」** 直接一键原地热升级。
 
-### 一键安装（交互或参数指定自定义端口）
+#### 一键安装（交互或参数指定自定义端口）
 
 ```bash
 # 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3005 与 /opt/ange-panel）
@@ -232,13 +282,13 @@ curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/
 
 > 国内网络可前置镜像加速变量：`GH_PROXY=https://gh-proxy.com/ curl -fsSL ...`
 
-### 常用维护（改端口 / 无损升级 / 卸载 / 日志）
+#### 常用维护（改端口 / 无损升级 / 卸载 / 日志）
 
 ```bash
 # 随时修改监听端口并自动重启
 curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
 
-# 保留数据目录与自定义端口无损升级
+# 保留数据目录与自定义端口无损升级（也可在「系统设置 → 关于」一键热升级）
 curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
 
 # 卸载服务与程序（默认保留数据目录；加 --purge 可一并清除数据）
@@ -252,14 +302,14 @@ sudo /usr/local/bin/ange-panel -data-dir /opt/ange-panel -password-reset
 
 ---
 
-## 📡 OpenWrt 路由器部署（procd + UCI + `.ipk` + LuCI）
+### 📡 3. OpenWrt 路由器部署（procd + UCI + `.ipk` + LuCI）
 
-专为 OpenWrt 21.02–24.10+ / Snapshot（同时兼容 `opkg` 与 `apk`）/ ImmortalWrt / iStoreOS 优化：
+专为 OpenWrt 21.02–25.x / Snapshot（同时兼容 `opkg` 与 `apk`）/ ImmortalWrt / iStoreOS 优化：
 - **零 CGO 全静态运行**，直接兼容 OpenWrt musl 环境；
 - **闪存友好**：默认不打包 25MB 静态壁纸种子且关闭本地日志文件（日志直进内存 `logread`），避免写满或磨损路由器 Flash；
-- **优雅停机**：收到 `SIGTERM` 自动排空请求并执行 SQLite `WAL checkpoint`，降低路由器重启丢数据风险。
+- **站内热升级 & 优雅停机**：支持在 **「系统设置 → 关于」** 一键原地热升级；收到 `SIGTERM` 自动排空请求并执行 SQLite `WAL checkpoint`，降低路由器重启丢数据风险。
 
-### 方式一：一键安装脚本（推荐，自动识别架构并同步配置 procd / UCI / LuCI）
+#### 方式一：一键安装脚本（推荐，自动识别架构并同步配置 procd / UCI / LuCI）
 
 ```sh
 # 默认端口 3005 安装
@@ -270,7 +320,7 @@ wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/liandu2024/An
 sh /tmp/install-openwrt.sh --port 8080 --data-dir /mnt/sda1/ange-panel
 ```
 
-### 方式二：安装 Release 中的 `.ipk` 软件包（OpenWrt 21.02–24.10 `opkg`）
+#### 方式二：安装 Release 中的 `.ipk` 软件包（OpenWrt 21.02–24.10 `opkg`）
 
 > OpenWrt 25.x 已切换为 `apk` 包管理器，推荐使用上方「方式一」一键脚本；OpenWrt 21.02–24.10（`opkg`）两种方式均可。
 
@@ -282,7 +332,7 @@ opkg install ange-panel_*_*.ipk luci-app-ange-panel_*_all.ipk
 
 安装完成后刷新 OpenWrt 管理后台，即可在 **「服务 → AnGe-Panel」** 中可视化开关服务、修改自定义端口/数据目录并一键打开面板。
 
-### OpenWrt 修改端口与日常管理
+#### OpenWrt 修改端口与日常管理
 
 ```sh
 # 通过 UCI 一行修改自定义端口并自动重载生效
@@ -293,7 +343,7 @@ uci commit ange-panel
 # 查看运行日志（内存循环日志，不写闪存）
 logread -e ange-panel
 
-# 无损升级（保留自定义端口与数据目录）
+# 无损升级（保留自定义端口与数据目录，亦可在「系统设置 → 关于」一键热升级）
 sh /tmp/install-openwrt.sh --upgrade
 ```
 
@@ -324,7 +374,7 @@ sh /tmp/install-openwrt.sh --upgrade
 
 首次启动会自动初始化示例分组、网站/网页链接及离线高清图标壁纸。
 
-> ⚠️ **安全提醒**：首次登录后请尽快在「系统应用 → 我的信息」中修改默认管理员密码！
+> ⚠️ **安全提醒**：首次登录后请尽快在「系统设置 → 我的信息」中修改默认管理员密码！
 
 ---
 
@@ -332,6 +382,7 @@ sh /tmp/install-openwrt.sh --upgrade
 
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
+- [浏览器扩展文档（browser-extension/README.md）](./browser-extension/README.md)
 - [完整更新日志（UPDATELOG.md）](./UPDATELOG.md)
 
 ---

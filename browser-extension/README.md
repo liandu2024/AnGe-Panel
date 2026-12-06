@@ -19,7 +19,7 @@ pnpm pack:zip
 
 构建完成后：
 - 可直接加载的解压目录：`browser-extension/dist/`
-- 可直接分发的压缩包：`browser-extension/ange-panel-extension-v1.0.0.zip`
+- 可直接分发的压缩包：`browser-extension/ange-panel-extension-v<版本>.zip`（同时自动同步至仓库 `public/ange-panel-extension.zip` 与 `dist/ange-panel-extension.zip`）
 
 ## 在 Chrome / Edge 中安装测试
 
