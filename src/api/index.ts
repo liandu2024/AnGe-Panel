@@ -17,6 +17,7 @@ export interface LoginAppearance {
 export interface LoginConfigResponse {
   loginCaptcha?: boolean
   register?: boolean
+  publicVisitEnabled?: boolean
   loginAppearance?: LoginAppearance
 }
 

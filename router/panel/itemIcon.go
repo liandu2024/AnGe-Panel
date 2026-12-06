@@ -20,7 +20,10 @@ func InitItemIcon(router *gin.RouterGroup) {
 		r.POST("/panel/itemIcon/saveSort", itemIcon.SaveSort)
 		r.POST("/panel/itemIcon/saveSortBatch", itemIcon.SaveSortBatch)
 		r.POST("/panel/itemIcon/addMultiple", itemIcon.AddMultiple)
+		r.POST("/panel/itemIcon/importAppend", itemIcon.ImportAppend)
 		r.POST("/panel/itemIcon/importOverwrite", itemIcon.ImportOverwrite)
+		r.POST("/panel/backup/export", itemIcon.ExportBackupZip)
+		r.POST("/panel/backup/import", itemIcon.ImportBackupZip)
 		r.POST("/panel/itemIcon/getSiteFavicon", itemIcon.GetSiteFavicon)
 
 		// 目标站点图标多源探测与离线落盘

@@ -1,0 +1,1 @@
+import{g as t,p as o}from"./index-64df6837.js";function r(){return t({url:"/openness/loginConfig"})}function u(n){return o({url:"/login",data:n})}function i(){return o({url:"/logout"})}export{i as a,r as g,u as l};

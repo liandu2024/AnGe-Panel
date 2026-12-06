@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sun-panel/global"
+	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
 	"testing"
 
@@ -26,17 +27,20 @@ func setupOpennessTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.UserConfig{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.UserConfig{}, &models.SystemSetting{}); err != nil {
 		t.Fatalf("automigrate failed: %v", err)
 	}
 
 	prevDB := global.Db
+	prevModelsDB := models.Db
 	prevSetting := global.SystemSetting
 	global.Db = db
+	models.Db = db
 	global.SystemSetting = nil
 
 	t.Cleanup(func() {
 		global.Db = prevDB
+		models.Db = prevModelsDB
 		global.SystemSetting = prevSetting
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -176,4 +180,65 @@ func containsAny(s string, subs ...string) bool {
 		}
 	}
 	return false
+}
+
+func TestLoginConfigPublicVisitEnabledFlag(t *testing.T) {
+	db := setupOpennessTestDB(t)
+	global.SystemSetting = &systemSetting.SystemSettingCache{}
+
+	api := Openness{}
+	r := gin.New()
+	r.GET("/loginConfig", api.LoginConfig)
+
+	fetchFlag := func() bool {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/loginConfig", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+		var resp struct {
+			Code int `json:"code"`
+			Data struct {
+				PublicVisitEnabled bool `json:"publicVisitEnabled"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
+			t.Fatalf("unexpected loginConfig response: %s", w.Body.String())
+		}
+		return resp.Data.PublicVisitEnabled
+	}
+
+	// 1. 未设置公开账号时必须为 false
+	if fetchFlag() {
+		t.Fatalf("expected publicVisitEnabled=false when unset")
+	}
+
+	// 2. 设置启用状态用户为公开账号时返回 true
+	activeUser := models.User{Username: "pub_active", Name: "PublicActive", Status: 1, Role: 1}
+	disabledUser := models.User{Username: "pub_disabled", Name: "PublicDisabled", Status: 2, Role: 2}
+	db.Create(&activeUser)
+	db.Create(&disabledUser)
+
+	if err := global.SystemSetting.Set(systemSetting.PANEL_PUBLIC_USER_ID, activeUser.ID); err != nil {
+		t.Fatalf("set active public user failed: %v", err)
+	}
+	if !fetchFlag() {
+		t.Fatalf("expected publicVisitEnabled=true for active public user")
+	}
+
+	// 3. 公开账号被停用时返回 false
+	if err := global.SystemSetting.Set(systemSetting.PANEL_PUBLIC_USER_ID, disabledUser.ID); err != nil {
+		t.Fatalf("set disabled public user failed: %v", err)
+	}
+	if fetchFlag() {
+		t.Fatalf("expected publicVisitEnabled=false for disabled public user")
+	}
+
+	// 4. 取消公开账号设置后返回 false
+	if err := global.SystemSetting.Set(systemSetting.PANEL_PUBLIC_USER_ID, nil); err != nil {
+		t.Fatalf("unset public user failed: %v", err)
+	}
+	if fetchFlag() {
+		t.Fatalf("expected publicVisitEnabled=false after unset")
+	}
 }

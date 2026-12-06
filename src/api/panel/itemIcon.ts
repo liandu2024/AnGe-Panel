@@ -1,5 +1,9 @@
 import type { GenericAbortSignal } from 'axios'
+import type { Response } from '@/utils/request'
 import { get, post } from '@/utils/request'
+import request from '@/utils/request/axios'
+import { useAppStore, useAuthStore } from '@/store'
+import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
 
 export function addMultiple<T>(req: Panel.ItemInfo[]) {
   return post<T>({
@@ -65,6 +69,71 @@ export function importOverwrite<T>(groups: ImportOverwriteGroupPayload[]) {
     url: '/panel/itemIcon/importOverwrite',
     data: { groups },
   })
+}
+
+export function importAppend<T>(groups: ImportOverwriteGroupPayload[]) {
+  return post<T>({
+    url: '/panel/itemIcon/importAppend',
+    data: { groups },
+  })
+}
+
+export interface BackupZipImportResult {
+  groups: number
+  items: number
+  files: number
+  styleRestored: boolean
+}
+
+function buildAuthHeaders(): Record<string, string> {
+  const authStore = useAuthStore()
+  const appStore = useAppStore()
+  return {
+    token: authStore.token || '',
+    lang: resolveEffectiveLanguage(appStore.language),
+  }
+}
+
+export async function exportBackupZip(appVersion?: string): Promise<{ blob: Blob; filename: string }> {
+  const res = await request.post('/panel/backup/export', null, {
+    params: appVersion ? { appVersion } : undefined,
+    responseType: 'blob',
+    headers: buildAuthHeaders(),
+  })
+  const contentType = String(res.headers['content-type'] || '').toLowerCase()
+  const blob = res.data as Blob
+  if (contentType.includes('application/json')) {
+    const text = await blob.text()
+    let msg = ''
+    try {
+      const parsed = JSON.parse(text) as { msg?: string }
+      msg = parsed.msg || ''
+    }
+    catch {
+      msg = text
+    }
+    throw new Error(msg || 'Export failed')
+  }
+  const disposition = String(res.headers['content-disposition'] || '')
+  const match = /filename="?([^";]+)"?/i.exec(disposition)
+  const filename = match?.[1] || 'AnGePanel-Backup.zip'
+  return { blob, filename }
+}
+
+export async function importBackupZip(
+  file: File,
+  options: { mode: 'append' | 'overwrite'; importIcons: boolean; importStyle: boolean },
+): Promise<Response<BackupZipImportResult>> {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('mode', options.mode)
+  formData.append('importIcons', String(options.importIcons))
+  formData.append('importStyle', String(options.importStyle))
+
+  const res = await request.post<Response<BackupZipImportResult>>('/panel/backup/import', formData, {
+    headers: buildAuthHeaders(),
+  })
+  return res.data
 }
 
 export function getSiteFavicon<T>(url: string) {

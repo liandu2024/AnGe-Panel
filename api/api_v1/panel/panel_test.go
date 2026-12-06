@@ -2450,3 +2450,158 @@ func TestIgoutuMonoPNGDetectionAndDownload(t *testing.T) {
 		t.Fatalf("expected search to match downloaded mono icon, got %s", ws2.Body.String())
 	}
 }
+
+func TestImportOriginalSunPanelFormatCompat(t *testing.T) {
+	db, _ := setupPanelTestEnv(t)
+
+	u := models.User{Username: "u_sunpanel_compat", Name: "SunPanelUser", Status: 1, Role: 2}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+
+	iconAPI := ItemIcon{}
+	r := newTestRouterWithUser(u)
+	r.POST("/importOverwrite", iconAPI.ImportOverwrite)
+	r.POST("/addMultiple", iconAPI.AddMultiple)
+	r.POST("/getListWithGroups", iconAPI.GetListWithGroups)
+
+	// 1. 模拟原版 Sun-Panel v1.5+ / v2.0 导出结构：无 groupType/icon，含 cardStyle、cardType、expandParam、lanUrl、itemType=3 残留脏 src、BuiltInApp 空 url
+	sunPanelOverwriteBody, _ := json.Marshal(map[string]any{
+		"groups": []map[string]any{
+			{
+				"title": "NAS 服务",
+				"sort":  1,
+				"cardStyle": map[string]any{
+					"style":                   1,
+					"textColor":               "#ffffff",
+					"textInfoHideDescription": false,
+					"textIconHideTitle":       false,
+				},
+				"children": []map[string]any{
+					{
+						"title":           "群晖 NAS",
+						"sort":            1,
+						"url":             "https://nas.example.com:5001",
+						"lanUrl":          "http://192.168.1.10:5000",
+						"description":     "原版 Sun-Panel 双链接",
+						"openMethod":      2,
+						"cardType":        1,
+						"backgroundColor": "#2a2a2a6b",
+						"icon": map[string]any{
+							"itemType":        2,
+							"src":             "/uploads/2024/5/1/nas.png",
+							"backgroundColor": "#2a2a2a6b",
+						},
+					},
+					{
+						"title":       "GitHub",
+						"sort":        2,
+						"url":         "https://github.com",
+						"lanUrl":      "",
+						"description": "在线图标含历史残留脏 src",
+						"openMethod":  1,
+						"cardType":    1,
+						"icon": map[string]any{
+							"itemType": 3,
+							"text":     "mdi:github",
+							"src":      "javascript:alert(1)",
+						},
+					},
+					{
+						"title":           "系统设置",
+						"sort":            3,
+						"url":             "",
+						"lanUrl":          "",
+						"description":     "原版内置应用卡片",
+						"openMethod":      1,
+						"cardType":        3,
+						"backgroundColor": "#2a2a2a6b",
+						"expandParam": map[string]any{
+							"systemAppName": "GlobalSetting",
+						},
+						"icon": map[string]any{
+							"itemType": 3,
+							"text":     "mdi:cog",
+						},
+					},
+				},
+			},
+		},
+	})
+
+	wOver := httptest.NewRecorder()
+	reqOver := httptest.NewRequest(http.MethodPost, "/importOverwrite", bytes.NewReader(sunPanelOverwriteBody))
+	reqOver.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wOver, reqOver)
+	var overResp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Groups int `json:"groups"`
+			Items  int `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wOver.Body.Bytes(), &overResp); err != nil || overResp.Code != 0 || overResp.Data.Groups != 1 || overResp.Data.Items != 3 {
+		t.Fatalf("sun-panel importOverwrite failed: %s", wOver.Body.String())
+	}
+
+	// 2. 读回校验：分组默认归入 website 且补齐默认图标；lanUrl 自动转为附加链接；itemType=3 脏 src 已清除
+	wList := httptest.NewRecorder()
+	reqList := httptest.NewRequest(http.MethodPost, "/getListWithGroups", strings.NewReader(`{"groupType":"website"}`))
+	reqList.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wList, reqList)
+	var listResp struct {
+		Code int `json:"code"`
+		Data struct {
+			List []struct {
+				models.ItemIconGroup
+				Items []models.ItemIcon `json:"items"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wList.Body.Bytes(), &listResp); err != nil || listResp.Code != 0 || len(listResp.Data.List) != 1 {
+		t.Fatalf("getListWithGroups failed: %s", wList.Body.String())
+	}
+	grp := listResp.Data.List[0]
+	if grp.Title != "NAS 服务" || grp.GroupType != "website" || grp.Icon != "lucide:folder" || len(grp.Items) != 3 {
+		t.Fatalf("unexpected imported group: %+v", grp)
+	}
+	if len(grp.Items[0].ExtraLinks) != 1 || grp.Items[0].ExtraLinks[0].Url != "http://192.168.1.10:5000" {
+		t.Fatalf("expected lanUrl converted to extraLinks, got %+v", grp.Items[0].ExtraLinks)
+	}
+	if grp.Items[1].Icon.ItemType != 3 || grp.Items[1].Icon.Text != "mdi:github" || grp.Items[1].Icon.Src != "" {
+		t.Fatalf("expected itemType=3 dirty src cleared, got %+v", grp.Items[1].Icon)
+	}
+	if grp.Items[2].Url != "" || grp.Items[2].Icon.ItemType != 3 || grp.Items[2].Icon.Text != "mdi:cog" {
+		t.Fatalf("expected empty-url builtin card imported cleanly, got %+v", grp.Items[2])
+	}
+
+	// 3. 追加导入接口 AddMultiple 同样应清理 itemType=3 残留脏 src 并保留 text
+	appendBatch, _ := json.Marshal([]map[string]any{
+		{
+			"title":           "OnlineIconAppend",
+			"url":             "https://iconify.design",
+			"openMethod":      2,
+			"itemIconGroupId": grp.ID,
+			"icon": map[string]any{
+				"itemType": 3,
+				"text":     "mdi:star",
+				"src":      "javascript:alert(1)",
+			},
+		},
+	})
+	wApp := httptest.NewRecorder()
+	reqApp := httptest.NewRequest(http.MethodPost, "/addMultiple", bytes.NewReader(appendBatch))
+	reqApp.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wApp, reqApp)
+	var appResp struct {
+		Code int               `json:"code"`
+		Data []models.ItemIcon `json:"data"`
+	}
+	if err := json.Unmarshal(wApp.Body.Bytes(), &appResp); err != nil || appResp.Code != 0 || len(appResp.Data) != 1 {
+		t.Fatalf("addMultiple online icon failed: %s", wApp.Body.String())
+	}
+	if appResp.Data[0].Icon.Src != "" || appResp.Data[0].Icon.Text != "mdi:star" {
+		t.Fatalf("unexpected append online icon: %+v", appResp.Data[0].Icon)
+	}
+}

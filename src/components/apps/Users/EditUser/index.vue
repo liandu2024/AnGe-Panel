@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { FormInst, FormRules } from 'naive-ui'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import type { FormInst, FormRules, InputInst } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, NSelect, useMessage } from 'naive-ui'
 import { edit as userManageEdit } from '@/api/panel/users'
 import { RoundCardModal } from '@/components/common'
+import { isImeComposing } from '@/utils/cmn'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 
 interface Props {
@@ -33,6 +35,12 @@ function createInitialForm(): User.Info {
 
 const model = ref<User.Info>(createInitialForm())
 const formRef = ref<FormInst | null>(null)
+const usernameInputRef = ref<InputInst | null>(null)
+const passwordInputRef = ref<InputInst | null>(null)
+const serverErrors = reactive({
+  username: '',
+  password: '',
+})
 const saving = ref(false)
 
 const roleOptions = computed(() => [
@@ -85,36 +93,85 @@ const show = computed({
 watch(show, (isOpen) => {
   if (!isOpen)
     return
+  serverErrors.username = ''
+  serverErrors.password = ''
   if (props.userInfo?.id)
     model.value = { ...props.userInfo, password: '' }
   else
     model.value = createInitialForm()
+  nextTick(() => {
+    formRef.value?.restoreValidation()
+  })
 })
+
+function focusFirstError(errors: Array<Array<{ field?: string; message?: string }>>) {
+  const firstErr = errors[0]?.[0]
+  const firstField = firstErr?.field
+  if (firstErr?.message)
+    message.warning(firstErr.message)
+  nextTick(() => {
+    if (firstField === 'username')
+      usernameInputRef.value?.focus()
+    else if (firstField === 'password')
+      passwordInputRef.value?.focus()
+  })
+}
 
 async function saveUser() {
   saving.value = true
+  serverErrors.username = ''
+  serverErrors.password = ''
   try {
     const res = await userManageEdit<User.Info>({
       ...model.value,
       username: (model.value.username || '').trim(),
       name: (model.value.name || '').trim(),
     })
-    if (res.code === 0)
+    if (res.code === 0) {
       emit('done', (res.data?.id ?? model.value.id ?? 0) as number)
-    else if (res.code !== -1)
-      message.warning(res.msg || t('common.failed'))
+    }
+    else {
+      const errText = res.msg || t('common.failed')
+      if (!isApiErrorNotified(res))
+        message.warning(errText)
+      if (/密码|密碼|password/i.test(errText)) {
+        serverErrors.password = errText
+        nextTick(() => passwordInputRef.value?.focus())
+      }
+      else if (/账号|帳號|用户名|使用者|exist|duplicate|username|account/i.test(errText)) {
+        serverErrors.username = errText
+        nextTick(() => usernameInputRef.value?.focus())
+      }
+    }
   }
   finally {
     saving.value = false
   }
 }
 
-function handleValidateButtonClick(e: MouseEvent) {
-  e.preventDefault()
+function submitForm() {
+  if (saving.value)
+    return
+  serverErrors.username = ''
+  serverErrors.password = ''
   formRef.value?.validate((errors) => {
     if (!errors)
       saveUser()
+    else
+      focusFirstError(errors)
   })
+}
+
+function handleValidateButtonClick(e: MouseEvent) {
+  e.preventDefault()
+  submitForm()
+}
+
+function handleFormEnter(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  e.preventDefault()
+  submitForm()
 }
 </script>
 
@@ -126,13 +183,20 @@ function handleValidateButtonClick(e: MouseEvent) {
     style="width: 420px; max-width: 92vw;"
     :title="`${userInfo?.id ? $t('common.edit') : $t('common.add')}`"
   >
-    <NForm ref="formRef" :model="model" :rules="rules">
-      <NFormItem path="username" :label="$t('common.username')">
+    <NForm ref="formRef" :model="model" :rules="rules" @keydown.enter="handleFormEnter">
+      <NFormItem
+        path="username"
+        :label="$t('common.username')"
+        :validation-status="serverErrors.username ? 'error' : undefined"
+        :feedback="serverErrors.username || undefined"
+      >
         <NInput
+          ref="usernameInputRef"
           v-model:value="model.username"
           type="text"
           :input-props="{ autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
           :placeholder="$t('common.inputPlaceholder')"
+          @update:value="serverErrors.username = ''"
         />
       </NFormItem>
 
@@ -149,13 +213,20 @@ function handleValidateButtonClick(e: MouseEvent) {
         <NSelect v-model:value="model.role" :options="roleOptions" />
       </NFormItem>
 
-      <NFormItem path="password" :label="$t('common.password')">
+      <NFormItem
+        path="password"
+        :label="$t('common.password')"
+        :validation-status="serverErrors.password ? 'error' : undefined"
+        :feedback="serverErrors.password || undefined"
+      >
         <NInput
+          ref="passwordInputRef"
           v-model:value="model.password"
           type="password"
           show-password-on="click"
           :input-props="{ autocomplete: 'new-password', enterkeyhint: 'done' }"
           :placeholder="userInfo?.id ? $t('adminSettingUsers.EditpasswordPlaceholder') : $t('adminSettingUsers.passwordPlaceholder')"
+          @update:value="serverErrors.password = ''"
         />
       </NFormItem>
     </NForm>

@@ -69,6 +69,9 @@ export function useTheme() {
     const textPrimary = dark ? '#F3F6FA' : '#111827'
     const textSecondary = dark ? '#A8B3C4' : '#4B5563'
     const textMuted = dark ? '#7B8798' : '#6B7280'
+    const fieldWarnColor = dark ? '#FB923C' : '#EA6A15'
+    const fieldWarnBg = dark ? '#282018' : '#FFF8F1'
+    const fieldWarnRing = dark ? 'rgba(251, 146, 60, 0.26)' : 'rgba(234, 106, 21, 0.20)'
 
     const radiusSm = `${r.sm}px`
     const radiusXs = `${r.xs}px`
@@ -253,6 +256,12 @@ export function useTheme() {
         borderHover: `1px solid ${dark ? 'rgba(45, 212, 191, 0.55)' : 'rgba(15, 118, 110, 0.56)'}`,
         borderFocus: `1px solid ${accent}`,
         boxShadowFocus: `0 0 0 2px ${dark ? 'rgba(45, 212, 191, 0.24)' : 'rgba(15, 118, 110, 0.18)'}`,
+        colorFocusError: fieldWarnBg,
+        borderError: `1.5px solid ${fieldWarnColor}`,
+        borderHoverError: `1.5px solid ${fieldWarnColor}`,
+        borderFocusError: `1.5px solid ${fieldWarnColor}`,
+        boxShadowFocusError: `0 0 0 3px ${fieldWarnRing}`,
+        caretColorError: fieldWarnColor,
       },
       Select: {
         peers: {
@@ -275,6 +284,13 @@ export function useTheme() {
             borderFocus: `1px solid ${accent}`,
             boxShadowActive: `0 0 0 2px ${dark ? 'rgba(45, 212, 191, 0.24)' : 'rgba(15, 118, 110, 0.18)'}`,
             boxShadowFocus: `0 0 0 2px ${dark ? 'rgba(45, 212, 191, 0.24)' : 'rgba(15, 118, 110, 0.18)'}`,
+            colorActiveError: fieldWarnBg,
+            borderError: `1.5px solid ${fieldWarnColor}`,
+            borderHoverError: `1.5px solid ${fieldWarnColor}`,
+            borderActiveError: `1.5px solid ${fieldWarnColor}`,
+            borderFocusError: `1.5px solid ${fieldWarnColor}`,
+            boxShadowActiveError: `0 0 0 3px ${fieldWarnRing}`,
+            boxShadowFocusError: `0 0 0 3px ${fieldWarnRing}`,
           },
           InternalSelectMenu: {
             borderRadius: radiusSm,

@@ -19,6 +19,10 @@
   --sp-emerald: #15803D;
   --sp-amber: #B45309;
   --sp-crimson: #B91C1C;
+  --sp-field-warn: #EA6A15;
+  --sp-field-warn-bg: #FFF8F1;
+  --sp-field-warn-tint: rgba(234, 106, 21, 0.10);
+  --sp-field-warn-ring: rgba(234, 106, 21, 0.20);
   --sp-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --sp-shadow-md: 0 8px 20px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
   --sp-shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.14);
@@ -105,6 +109,10 @@
   --sp-emerald: #4ADE80;
   --sp-amber: #FBBF24;
   --sp-crimson: #F87171;
+  --sp-field-warn: #FB923C;
+  --sp-field-warn-bg: #282018;
+  --sp-field-warn-tint: rgba(251, 146, 60, 0.14);
+  --sp-field-warn-ring: rgba(251, 146, 60, 0.26);
   --sp-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   --sp-shadow-md: 0 10px 26px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --sp-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.62);
@@ -215,6 +223,22 @@ body {
 }
 
 /* Global radius adaptation for Naive UI & custom surfaces */
+.n-modal {
+  transform-origin: center center !important;
+}
+
+.n-modal.fade-in-scale-up-transition-enter-active,
+.n-modal.fade-in-scale-up-transition-leave-active {
+  transform-origin: center center !important;
+  transition: opacity 150ms var(--sp-ease), transform 150ms var(--sp-ease) !important;
+}
+
+.n-modal.fade-in-scale-up-transition-enter-from,
+.n-modal.fade-in-scale-up-transition-leave-to {
+  opacity: 0 !important;
+  transform: scale(0.96) !important;
+}
+
 .n-modal.n-card,
 .n-dialog,
 .sp-modal-card {
@@ -417,11 +441,63 @@ body {
   box-shadow: 0 0 8px var(--sp-hover-ring);
 }
 
-.n-input:not(.n-input--disabled):hover,
-.n-base-selection:not(.n-base-selection--disabled):hover,
+.n-input:not(.n-input--disabled):not(.n-input--error-status):hover,
+.n-base-selection:not(.n-base-selection--disabled):not(.n-base-selection--error-status):hover,
 .n-color-picker-trigger:hover,
 .n-upload-dragger:hover {
   box-shadow: 0 0 8px var(--sp-hover-ring);
+}
+
+/* 全站控件错误态重点高亮：柔和醒目的暖橙 1.5px 边框 + 暖橙浅底 + 柔和外晕（不改变标签原色，不渲染下方文字行） */
+.n-input.n-input--error-status:not(.n-input--disabled) {
+  background-color: var(--sp-field-warn-bg);
+  --n-color: var(--sp-field-warn-bg);
+  --n-color-focus: var(--sp-field-warn-bg);
+  --n-border-error: 1.5px solid var(--sp-field-warn);
+  --n-border-hover-error: 1.5px solid var(--sp-field-warn);
+  --n-border-focus-error: 1.5px solid var(--sp-field-warn);
+  --n-box-shadow-focus-error: 0 0 0 3px var(--sp-field-warn-ring);
+  --n-caret-color-error: var(--sp-field-warn);
+}
+
+.n-input.n-input--error-status:not(.n-input--disabled):not(.n-input--focus) {
+  box-shadow: 0 0 0 2px var(--sp-field-warn-tint);
+}
+
+.n-input.n-input--error-status:not(.n-input--disabled):hover {
+  box-shadow: 0 0 0 3px var(--sp-field-warn-ring);
+}
+
+.n-base-selection.n-base-selection--error-status:not(.n-base-selection--disabled) {
+  --n-color: var(--sp-field-warn-bg);
+  --n-color-active: var(--sp-field-warn-bg);
+  --n-border-error: 1.5px solid var(--sp-field-warn);
+  --n-border-hover-error: 1.5px solid var(--sp-field-warn);
+  --n-border-active-error: 1.5px solid var(--sp-field-warn);
+  --n-border-focus-error: 1.5px solid var(--sp-field-warn);
+  --n-box-shadow-active-error: 0 0 0 3px var(--sp-field-warn-ring);
+  --n-box-shadow-focus-error: 0 0 0 3px var(--sp-field-warn-ring);
+}
+
+.n-base-selection.n-base-selection--error-status:not(.n-base-selection--disabled):hover {
+  box-shadow: 0 0 0 3px var(--sp-field-warn-ring);
+}
+
+/* 全站统一取消表单控件下方的校验提示文字，保持原有视觉范围不撑界面 */
+.n-form-item-feedback-wrapper .n-form-item-feedback--error {
+  display: none !important;
+}
+
+@keyframes sp-field-error-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  45% { transform: translateX(3px); }
+  70% { transform: translateX(-2px); }
+  88% { transform: translateX(1.5px); }
+}
+
+.sp-field-error-shake {
+  animation: sp-field-error-shake 260ms var(--sp-ease);
 }
 
 .n-color-picker-trigger:hover,

@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { UploadFileInfo, UploadInst } from 'naive-ui'
-import { NAlert, NButton, NCheckbox, NCheckboxGroup, NDivider, NSpace, NUpload, NUploadDragger, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCheckbox, NCheckboxGroup, NDivider, NRadioButton, NRadioGroup, NSpace, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import type { IconGroup, ImportJsonResult } from '@/utils/jsonImportExport'
-import { ConfigVersionLowError, FormatError, exportJson, importJsonString } from '@/utils/jsonImportExport'
-import { edit as addGroup, getList as getGroupList } from '@/api/panel/itemIconGroup'
-import type { ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
-import { addMultiple as addMultipleIcons, getListByGroupId, importOverwrite } from '@/api/panel/itemIcon'
+import { ConfigVersionLowError, FormatError, importJsonString, normalizeImportedExtraLinks, normalizeImportedUrl } from '@/utils/jsonImportExport'
+import type { BrowserBookmarkParseResult } from '@/utils/browserBookmarks'
+import { BrowserBookmarkFormatError, isChromiumBookmarksJson, parseBrowserBookmarksHtml, parseChromiumBookmarksJson } from '@/utils/browserBookmarks'
+import type { BackupZipImportResult, ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
+import { exportBackupZip, importAppend, importBackupZip, importOverwrite } from '@/api/panel/itemIcon'
 import { usePanelState } from '@/store'
-import { normalizeNavigationUrl } from '@/utils/cmn'
+import { bytesToSize } from '@/utils/cmn'
 import { t } from '@/locales'
-
-interface ItemGroup extends Panel.ItemIconGroup {
-  items?: Panel.ItemInfo[]
-}
+import safariIcon from '@/assets/browser_svg/safari.svg'
+import chromeIcon from '@/assets/browser_svg/chrome.svg'
+import edgeIcon from '@/assets/browser_svg/edge.svg'
 
 const ms = useMessage()
 const panelState = usePanelState()
@@ -24,15 +24,24 @@ const overwriteUploadRef = ref<UploadInst | null>(null)
 const jsonData = ref<string | null>(null)
 const importWarning = ref<string[]>([])
 const importRoundModalShow = ref(false)
-const exportRoundModalShow = ref(false)
 const loading = ref(false)
+const exportLoading = ref(false)
 const uploadLoading = ref(false)
-const version = ref(import.meta.env.VITE_APP_VERSION || '2.24')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.25')
 
 const importObj = ref<ImportJsonResult | null>(null)
+const pendingZipFile = ref<File | null>(null)
+const pendingBookmarkResult = ref<BrowserBookmarkParseResult | null>(null)
+const pendingBookmarkFileName = ref('')
+const bookmarkTargetType = ref<'website' | 'webpage'>('website')
+const importKind = ref<'json' | 'zip' | 'bookmarks'>('json')
 const importItems = ref<string[]>(['icons'])
 const checkedItems = ref<string[]>(['icons'])
 const importMode = ref<'append' | 'overwrite'>('append')
+
+const MAX_IMPORT_JSON_BYTES = 5 * 1024 * 1024
+const MAX_IMPORT_BOOKMARK_BYTES = 20 * 1024 * 1024
+const MAX_IMPORT_ZIP_BYTES = 256 * 1024 * 1024
 
 function handleFileChangeWithMode(options: { file: UploadFileInfo; fileList: Array<UploadFileInfo> }, mode: 'append' | 'overwrite') {
   importMode.value = mode
@@ -47,122 +56,55 @@ function handleOverwriteUpload(options: { file: UploadFileInfo; fileList: Array<
   handleFileChangeWithMode(options, 'overwrite')
 }
 
-const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
-
-function normalizeImportedUrl(raw?: string): string {
-  const s = (raw || '').trim()
-  if (!s)
-    return ''
-  return normalizeNavigationUrl(s)
-}
-
-function normalizeImportedExtraLinks(links?: Panel.ItemExtraLink[]): Panel.ItemExtraLink[] | undefined {
-  if (!Array.isArray(links))
-    return undefined
-  return links
-    .filter(lk => Boolean(lk && (lk.url || '').trim()))
-    .map(lk => ({
-      title: (lk.title || '').trim(),
-      url: normalizeImportedUrl(lk.url),
-    }))
-}
-
-async function importIcons(): Promise<string | null> {
-  const groups = importObj.value?.geticons()
-  const batchSize = 50
-
+function buildImportGroupsPayloadFromList(groups: IconGroup[] | undefined, overrideGroupType?: 'website' | 'webpage'): ImportOverwriteGroupPayload[] | null {
   if (!groups || groups.length === 0)
-    return t('apps.exportImport.errorConfigFileFormat')
+    return null
 
-  // 覆盖模式：通过后端单事务原子接口校验并替换全部数据，失败时整批回滚不丢失用户原有数据
-  if (importMode.value === 'overwrite') {
-    try {
-      const payload: ImportOverwriteGroupPayload[] = groups.map((element, gIdx) => ({
-        title: (element.title || '').trim(),
-        icon: (element.icon || '').trim(),
-        description: (element.description || '').trim(),
-        sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : gIdx + 1,
-        groupType: element.groupType || 'website',
-        isPrivate: Boolean(element.isPrivate),
-        items: Array.isArray(element.children)
-          ? element.children.map((iconElement, iIdx) => ({
-            title: iconElement.title,
-            sort: (typeof iconElement.sort === 'number' && iconElement.sort > 0) ? iconElement.sort : iIdx + 1,
-            icon: iconElement.icon,
-            url: normalizeImportedUrl(iconElement.url),
-            urlTitle: iconElement.urlTitle || '',
-            lanUrl: normalizeImportedUrl(iconElement.lanUrl),
-            extraLinks: normalizeImportedExtraLinks(iconElement.extraLinks),
-            description: iconElement.description || '',
-            note: iconElement.note || '',
-            openMethod: iconElement.openMethod || 2,
-            pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
-          }))
-          : [],
-      }))
-      const res = await importOverwrite(payload)
-      if (res.code !== 0)
-        return res.msg || t('common.failed')
+  for (let i = 0; i < groups.length; i++) {
+    if (!(groups[i]?.title || '').trim())
       return null
-    }
-    catch (error) {
-      if (error instanceof Error)
-        return `${t('common.failed')}: ${error.message}`
-      return t('common.unknownError')
-    }
   }
 
+  return groups.map((element, gIdx) => {
+    const resolvedGroupType = overrideGroupType || element.groupType || 'website'
+    const defaultIcon = 'lucide:folder'
+    return {
+      title: (element.title || '').trim(),
+      icon: overrideGroupType ? defaultIcon : ((element.icon || '').trim() || defaultIcon),
+      description: (element.description || '').trim(),
+      sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : gIdx + 1,
+      groupType: resolvedGroupType,
+      isPrivate: Boolean(element.isPrivate),
+      items: Array.isArray(element.children)
+        ? element.children.map((iconElement, iIdx) => ({
+          title: iconElement.title,
+          sort: (typeof iconElement.sort === 'number' && iconElement.sort > 0) ? iconElement.sort : iIdx + 1,
+          icon: iconElement.icon,
+          url: normalizeImportedUrl(iconElement.url),
+          urlTitle: iconElement.urlTitle || '',
+          lanUrl: normalizeImportedUrl(iconElement.lanUrl),
+          extraLinks: normalizeImportedExtraLinks(iconElement.extraLinks),
+          description: iconElement.description || '',
+          note: iconElement.note || '',
+          openMethod: iconElement.openMethod || 2,
+          pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
+        }))
+        : [],
+    }
+  })
+}
+
+async function submitGroupsImport(payload: ImportOverwriteGroupPayload[] | null): Promise<string | null> {
+  if (!payload)
+    return t('apps.exportImport.errorConfigFileFormat')
+
   try {
-    // 写入前预检全部分组标题，避免追加模式中途报错产生部分写入
-    for (let i = 0; i < groups.length; i++) {
-      if (!(groups[i]?.title || '').trim())
-        return t('apps.exportImport.errorConfigFileFormat')
-    }
-
-    for (let i = 0; i < groups.length; i++) {
-      const element = groups[i]
-      const createGroupResponse = await addGroup<Panel.ItemIconGroup>({
-        title: (element.title || '').trim(),
-        icon: (element.icon || '').trim() || undefined,
-        description: (element.description || '').trim() || undefined,
-        sort: (typeof element.sort === 'number' && element.sort > 0) ? element.sort : i + 1,
-        groupType: element.groupType || 'website',
-        isPrivate: Boolean(element.isPrivate),
-      })
-
-      if (createGroupResponse.code !== 0)
-        return createGroupResponse.msg || t('common.failed')
-
-      const groupId = createGroupResponse.data?.id
-      if (groupId && element.children?.length) {
-        let addIcons: Panel.ItemInfo[] = []
-        for (let iconI = 0; iconI < element.children.length; iconI++) {
-          const iconElement = element.children[iconI]
-          addIcons.push({
-            title: iconElement.title,
-            sort: (typeof iconElement.sort === 'number' && iconElement.sort > 0) ? iconElement.sort : iconI + 1,
-            icon: iconElement.icon,
-            url: normalizeImportedUrl(iconElement.url),
-            urlTitle: iconElement.urlTitle || '',
-            lanUrl: normalizeImportedUrl(iconElement.lanUrl),
-            extraLinks: normalizeImportedExtraLinks(iconElement.extraLinks),
-            description: iconElement.description,
-            note: iconElement.note || '',
-            openMethod: iconElement.openMethod || 2,
-            pinned: !!(iconElement as unknown as { pinned?: boolean }).pinned,
-            itemIconGroupId: groupId,
-          })
-
-          if (addIcons.length === batchSize || iconI === element.children.length - 1) {
-            const response = await addMultipleIcons(addIcons)
-            if (response.code !== 0)
-              return response.msg || t('common.failed')
-            addIcons = []
-          }
-        }
-      }
-    }
-
+    // 覆盖与追加均走后端单事务原子接口：覆盖完整替换，追加按原分组顺序顺延在现有各分类末尾，绝不穿插乱序
+    const res = importMode.value === 'overwrite'
+      ? await importOverwrite(payload)
+      : await importAppend(payload)
+    if (res.code !== 0)
+      return res.msg || t('common.failed')
     return null
   }
   catch (error) {
@@ -172,70 +114,35 @@ async function importIcons(): Promise<string | null> {
   }
 }
 
-async function exportIcons(): Promise<IconGroup[]> {
-  const [resWebsite, resWebpage] = await Promise.all([
-    getGroupList<Common.ListResponse<ItemGroup[]>>('website'),
-    getGroupList<Common.ListResponse<ItemGroup[]>>('webpage'),
-  ])
-  if (resWebsite.code !== 0)
-    throw new Error(resWebsite.msg || t('common.failed'))
-  if (resWebpage.code !== 0)
-    throw new Error(resWebpage.msg || t('common.failed'))
-
-  const allGroups: Array<ItemGroup & { groupType: 'website' | 'webpage'; exportSort: number }> = []
-  if (resWebsite.data?.list) {
-    allGroups.push(...resWebsite.data.list.map((g, idx) => ({
-      ...g,
-      groupType: 'website' as const,
-      exportSort: idx + 1,
-    })))
-  }
-  if (resWebpage.data?.list) {
-    allGroups.push(...resWebpage.data.list.map((g, idx) => ({
-      ...g,
-      groupType: 'webpage' as const,
-      exportSort: idx + 1,
-    })))
-  }
-
-  if (allGroups.length === 0)
-    return []
-
-  return Promise.all(allGroups.map(async (element): Promise<IconGroup> => {
-    const res = await getListByGroupId<Common.ListResponse<Panel.ItemInfo[]>>(element.id)
-    if (res.code !== 0)
-      throw new Error(res.msg || t('common.failed'))
-
-    // 后端已按 pinned DESC, sort ASC, created_at DESC 排好最终展示顺序，导出为连续正整数避免同为 9999 导入后乱序
-    const children = (res.data?.list || []).map((iconElement, iIdx) => ({
-      icon: iconElement.icon,
-      sort: iIdx + 1,
-      title: iconElement.title,
-      url: iconElement.url,
-      urlTitle: iconElement.urlTitle || '',
-      lanUrl: iconElement.lanUrl || '',
-      extraLinks: Array.isArray(iconElement.extraLinks) ? iconElement.extraLinks : [],
-      description: iconElement.description || '',
-      note: iconElement.note || '',
-      openMethod: iconElement.openMethod || 2,
-      pinned: !!iconElement.pinned,
-    }))
-
-    return {
-      title: element.title as string,
-      icon: element.icon || '',
-      description: element.description || '',
-      sort: element.exportSort,
-      groupType: element.groupType,
-      isPrivate: Boolean(element.isPrivate),
-      children,
-    }
-  }))
-}
-
 function clearUploadInputs() {
   appendUploadRef.value?.clear()
   overwriteUploadRef.value?.clear()
+}
+
+function isZipBackupFile(file: File): boolean {
+  const name = (file.name || '').toLowerCase()
+  const type = (file.type || '').toLowerCase()
+  return name.endsWith('.zip') || type === 'application/zip' || type === 'application/x-zip-compressed'
+}
+
+function isHtmlBookmarkFile(file: File): boolean {
+  const name = (file.name || '').toLowerCase()
+  const type = (file.type || '').toLowerCase()
+  return name.endsWith('.html') || name.endsWith('.htm') || type === 'text/html'
+}
+
+function openBookmarkConfirmModal(parsed: BrowserBookmarkParseResult, fileName: string) {
+  importKind.value = 'bookmarks'
+  pendingBookmarkResult.value = parsed
+  pendingBookmarkFileName.value = fileName
+  pendingZipFile.value = null
+  importObj.value = null
+  importItems.value = ['icons']
+  checkedItems.value = ['icons']
+  importWarning.value = []
+  if (parsed.skippedNonWebLinks > 0)
+    importWarning.value.push(t('apps.exportImport.bookmarkSkippedTip', { count: parsed.skippedNonWebLinks }))
+  importRoundModalShow.value = true
 }
 
 function handleFileChange(options: { file: UploadFileInfo; fileList: Array<UploadFileInfo> }) {
@@ -244,16 +151,81 @@ function handleFileChange(options: { file: UploadFileInfo; fileList: Array<Uploa
   clearUploadInputs()
   if (!rawFile)
     return
-  if (rawFile.size > MAX_IMPORT_FILE_BYTES) {
+
+  importWarning.value = []
+  if (isZipBackupFile(rawFile)) {
+    if (rawFile.size <= 0 || rawFile.size > MAX_IMPORT_ZIP_BYTES) {
+      ms.error(t('apps.exportImport.errorConfigFileFormat'))
+      return
+    }
+    importKind.value = 'zip'
+    pendingZipFile.value = rawFile
+    pendingBookmarkResult.value = null
+    importObj.value = null
+    jsonData.value = null
+    importItems.value = ['icons', 'style']
+    checkedItems.value = ['icons', 'style']
+    importRoundModalShow.value = true
+    return
+  }
+
+  const isHtml = isHtmlBookmarkFile(rawFile)
+  const sizeLimit = isHtml ? MAX_IMPORT_BOOKMARK_BYTES : MAX_IMPORT_JSON_BYTES
+  if (rawFile.size <= 0 || rawFile.size > sizeLimit) {
     ms.error(t('apps.exportImport.errorConfigFileFormat'))
     return
   }
+
   uploadLoading.value = true
   const reader = new FileReader()
   reader.onload = () => {
-    if (reader.result) {
-      jsonData.value = reader.result as string
-      importCheck()
+    if (typeof reader.result === 'string' && reader.result) {
+      const content = reader.result
+      if (isHtml || /^\s*<!doctype\s+netscape-bookmark-file/i.test(content)) {
+        try {
+          const parsed = parseBrowserBookmarksHtml(content, {
+            defaultGroupTitle: t('apps.exportImport.bookmarkDefaultGroup'),
+            readingListTitle: t('apps.exportImport.bookmarkReadingList'),
+            groupType: bookmarkTargetType.value,
+          })
+          openBookmarkConfirmModal(parsed, rawFile.name)
+        }
+        catch (err) {
+          if (err instanceof BrowserBookmarkFormatError)
+            ms.error(t('apps.exportImport.bookmarkParseError'))
+          else
+            ms.error(t('common.failed'))
+        }
+      }
+      else {
+        // 兼容直接拖入 Chrome / Edge 原生 Bookmarks JSON 文件
+        let handledChromiumJson = false
+        try {
+          const maybeObj = JSON.parse(content.charCodeAt(0) === 0xFEFF ? content.slice(1) : content)
+          if (isChromiumBookmarksJson(maybeObj)) {
+            const parsed = parseChromiumBookmarksJson(maybeObj, {
+              defaultGroupTitle: t('apps.exportImport.bookmarkDefaultGroup'),
+              readingListTitle: t('apps.exportImport.bookmarkReadingList'),
+              groupType: bookmarkTargetType.value,
+            })
+            openBookmarkConfirmModal(parsed, rawFile.name)
+            handledChromiumJson = true
+          }
+        }
+        catch {
+          // 非 Chromium 书签 JSON，继续交由标准 Sun-Panel / AnGe-Panel JSON 校验
+        }
+
+        if (!handledChromiumJson) {
+          importKind.value = 'json'
+          pendingZipFile.value = null
+          pendingBookmarkResult.value = null
+          importItems.value = ['icons']
+          checkedItems.value = ['icons']
+          jsonData.value = content
+          importCheck()
+        }
+      }
     }
     else {
       ms.error(`${t('common.failed')}: ${t('common.repeatLater')}`)
@@ -296,30 +268,95 @@ function importCheck() {
 }
 
 async function handleStartExport() {
-  loading.value = true
+  if (exportLoading.value)
+    return
+  exportLoading.value = true
   try {
-    const exportResult = exportJson(version.value)
-    if (checkedItems.value.includes('icons')) {
-      const iconGroups = await exportIcons()
-      exportResult.addIconsData(iconGroups)
-    }
-    jsonData.value = exportResult.exportFile()
-    exportRoundModalShow.value = false
+    const { blob, filename } = await exportBackupZip(version.value)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
     ms.success(t('common.exportSuccess'))
   }
-  catch {
-    ms.error(t('common.failed'))
+  catch (error) {
+    if (error instanceof Error && error.message)
+      ms.error(`${t('common.failed')}: ${error.message}`)
+    else
+      ms.error(t('common.failed'))
   }
   finally {
-    loading.value = false
+    exportLoading.value = false
   }
 }
 
 async function handleStartImport() {
   loading.value = true
   try {
+    if (importKind.value === 'zip') {
+      if (!pendingZipFile.value) {
+        ms.error(t('apps.exportImport.errorConfigFileFormat'))
+        return
+      }
+      const res = await importBackupZip(pendingZipFile.value, {
+        mode: importMode.value,
+        importIcons: checkedItems.value.includes('icons'),
+        importStyle: checkedItems.value.includes('style'),
+      })
+      if (res.code !== 0) {
+        ms.error(`${t('common.failed')}: ${res.msg || t('common.failed')}`)
+        return
+      }
+      const stats: BackupZipImportResult | undefined = res.data
+      importRoundModalShow.value = false
+      pendingZipFile.value = null
+      if (checkedItems.value.includes('icons'))
+        panelState.bumpGroupsVersion()
+      if (stats?.styleRestored)
+        await panelState.updatePanelConfigByCloud()
+      if (stats && (stats.groups > 0 || stats.files > 0 || stats.styleRestored)) {
+        const key = stats.styleRestored
+          ? 'apps.exportImport.zipImportSummaryWithStyle'
+          : 'apps.exportImport.zipImportSummary'
+        ms.success(t(key, {
+          groups: stats.groups,
+          items: stats.items,
+          files: stats.files,
+        }))
+      }
+      else {
+        ms.success(t('common.importSuccess'))
+      }
+      return
+    }
+
+    if (importKind.value === 'bookmarks') {
+      const parsed = pendingBookmarkResult.value
+      if (!parsed) {
+        ms.error(t('apps.exportImport.bookmarkParseError'))
+        return
+      }
+      const payload = buildImportGroupsPayloadFromList(parsed.groups, bookmarkTargetType.value)
+      const errMsg = await submitGroupsImport(payload)
+      if (errMsg !== null) {
+        ms.error(`${t('common.failed')}: ${errMsg}`)
+        return
+      }
+      importRoundModalShow.value = false
+      pendingBookmarkResult.value = null
+      panelState.bumpGroupsVersion()
+      ms.success(t('apps.exportImport.bookmarkImportSuccess', {
+        groups: parsed.groups.length,
+        items: parsed.totalItems,
+      }))
+      return
+    }
+
     if (checkedItems.value.includes('icons')) {
-      const errMsg = await importIcons()
+      const payload = buildImportGroupsPayloadFromList(importObj.value?.geticons())
+      const errMsg = await submitGroupsImport(payload)
       if (errMsg !== null) {
         ms.error(`${t('common.failed')}: ${errMsg}`)
         return
@@ -328,6 +365,12 @@ async function handleStartImport() {
     importRoundModalShow.value = false
     panelState.bumpGroupsVersion()
     ms.success(t('common.importSuccess'))
+  }
+  catch (error) {
+    if (error instanceof Error && error.message)
+      ms.error(`${t('common.failed')}: ${error.message}`)
+    else
+      ms.error(t('common.failed'))
   }
   finally {
     loading.value = false
@@ -338,13 +381,32 @@ async function handleStartImport() {
 <template>
   <div class="sp-io-wrap">
     <div class="sp-io-notice">
-      {{ $t('apps.exportImport.tip') }}
+      <div>{{ $t('apps.exportImport.tipLine1') }}</div>
+      <div>{{ $t('apps.exportImport.tipLine2') }}</div>
+      <div class="sp-io-notice-line">
+        <span>{{ $t('apps.exportImport.tipLine3Prefix') }}</span>
+        <span class="sp-io-inline-browser">
+          <img :src="safariIcon" class="sp-io-browser-icon" alt="">
+          <span>Safari</span>
+        </span>
+        <span class="sp-io-inline-sep">/</span>
+        <span class="sp-io-inline-browser">
+          <img :src="chromeIcon" class="sp-io-browser-icon" alt="">
+          <span>Chrome</span>
+        </span>
+        <span class="sp-io-inline-sep">/</span>
+        <span class="sp-io-inline-browser">
+          <img :src="edgeIcon" class="sp-io-browser-icon" alt="">
+          <span>Edge</span>
+        </span>
+        <span>{{ $t('apps.exportImport.tipLine3Suffix') }}</span>
+      </div>
     </div>
 
     <div class="sp-io-grid">
       <NUpload
         ref="appendUploadRef"
-        accept=".sun-panel.json,.sunpanel.json,.json,application/json"
+        accept=".zip,.html,.htm,.sun-panel.json,.sunpanel.json,.json,application/zip,text/html,application/json"
         directory-dnd
         :default-upload="false"
         :show-file-list="false"
@@ -353,23 +415,25 @@ async function handleStartImport() {
       >
         <NUploadDragger class="sp-io-dragger">
           <div class="sp-io-icon-box">
-            <SvgIcon icon="lucide:file-plus-2" class="text-[20px]" />
+            <SvgIcon icon="lucide:file-plus-2" class="text-[19px]" />
           </div>
-          <div class="sp-io-title">
-            {{ $t('apps.exportImport.appendImport') }}
+          <div class="sp-io-card-body">
+            <div class="sp-io-title">
+              {{ $t('apps.exportImport.appendImport') }}
+            </div>
+            <div class="sp-io-desc">
+              {{ $t('apps.exportImport.appendImportDesc') }}
+            </div>
+            <NButton type="primary" size="small" :loading="uploadLoading">
+              {{ $t('apps.exportImport.selectAppendFile') }}
+            </NButton>
           </div>
-          <div class="sp-io-desc">
-            {{ $t('apps.exportImport.appendImportDesc') }}
-          </div>
-          <NButton type="primary" size="small" :loading="uploadLoading">
-            {{ $t('apps.exportImport.selectAppendFile') }}
-          </NButton>
         </NUploadDragger>
       </NUpload>
 
       <NUpload
         ref="overwriteUploadRef"
-        accept=".sun-panel.json,.sunpanel.json,.json,application/json"
+        accept=".zip,.html,.htm,.sun-panel.json,.sunpanel.json,.json,application/zip,text/html,application/json"
         directory-dnd
         :default-upload="false"
         :show-file-list="false"
@@ -378,17 +442,19 @@ async function handleStartImport() {
       >
         <NUploadDragger class="sp-io-dragger">
           <div class="sp-io-icon-box is-warn">
-            <SvgIcon icon="lucide:file-warning" class="text-[20px]" />
+            <SvgIcon icon="lucide:file-warning" class="text-[19px]" />
           </div>
-          <div class="sp-io-title">
-            {{ $t('apps.exportImport.overwriteImport') }}
+          <div class="sp-io-card-body">
+            <div class="sp-io-title">
+              {{ $t('apps.exportImport.overwriteImport') }}
+            </div>
+            <div class="sp-io-desc">
+              {{ $t('apps.exportImport.overwriteImportDesc') }}
+            </div>
+            <NButton type="warning" size="small" secondary :loading="uploadLoading">
+              {{ $t('apps.exportImport.selectOverwriteFile') }}
+            </NButton>
           </div>
-          <div class="sp-io-desc">
-            {{ $t('apps.exportImport.overwriteImportDesc') }}
-          </div>
-          <NButton type="warning" size="small" secondary :loading="uploadLoading">
-            {{ $t('apps.exportImport.selectOverwriteFile') }}
-          </NButton>
         </NUploadDragger>
       </NUpload>
     </div>
@@ -402,7 +468,7 @@ async function handleStartImport() {
           {{ $t('apps.exportImport.backupExportDesc') }}
         </div>
       </div>
-      <NButton type="primary" size="small" secondary @click="exportRoundModalShow = true">
+      <NButton type="primary" size="small" secondary :loading="exportLoading" @click="handleStartExport">
         <template #icon>
           <SvgIcon icon="lucide:download" />
         </template>
@@ -410,7 +476,37 @@ async function handleStartImport() {
       </NButton>
     </div>
 
-    <RoundCardModal v-model:show="importRoundModalShow" style="max-width: 420px; width: 92vw;" :title="$t('apps.exportImport.import')">
+    <div class="sp-io-guide-box">
+      <div class="sp-io-guide-head">
+        <SvgIcon icon="lucide:info" class="text-[14px] shrink-0" />
+        <span>{{ $t('apps.exportImport.browserGuideTitle') }}</span>
+      </div>
+      <div class="sp-io-guide-list">
+        <div class="sp-io-guide-row">
+          <span class="sp-io-browser-tag">
+            <img :src="safariIcon" class="sp-io-browser-icon" alt="">
+            <span>Safari</span>
+          </span>
+          <span class="sp-io-guide-text">{{ $t('apps.exportImport.browserGuideSafari') }}</span>
+        </div>
+        <div class="sp-io-guide-row">
+          <span class="sp-io-browser-tag">
+            <img :src="chromeIcon" class="sp-io-browser-icon" alt="">
+            <span>Chrome</span>
+          </span>
+          <span class="sp-io-guide-text">{{ $t('apps.exportImport.browserGuideChrome') }}</span>
+        </div>
+        <div class="sp-io-guide-row">
+          <span class="sp-io-browser-tag">
+            <img :src="edgeIcon" class="sp-io-browser-icon" alt="">
+            <span>Edge</span>
+          </span>
+          <span class="sp-io-guide-text">{{ $t('apps.exportImport.browserGuideEdge') }}</span>
+        </div>
+      </div>
+    </div>
+
+    <RoundCardModal v-model:show="importRoundModalShow" style="max-width: 440px; width: 92vw;" :title="$t('apps.exportImport.import')">
       <div v-if="importWarning.length > 0" class="mb-3">
         <NAlert :title="$t('common.warning')" type="warning">
           <div v-for="(text, index) in importWarning" :key="index">
@@ -426,47 +522,62 @@ async function handleStartImport() {
         </span>
       </div>
 
-      <NDivider title-placement="left">
-        {{ $t('apps.exportImport.selectImportData') }}
-      </NDivider>
+      <div v-if="importKind === 'zip' && pendingZipFile" class="sp-zip-file-pill">
+        <SvgIcon icon="lucide:folder-up" class="text-[15px] shrink-0" />
+        <span class="truncate">{{ pendingZipFile.name }}</span>
+        <span class="shrink-0 opacity-75">{{ bytesToSize(pendingZipFile.size) }}</span>
+      </div>
 
-      <NSpace justify="center">
-        <NCheckboxGroup v-model:value="checkedItems">
-          <NCheckbox v-if="importItems.includes('icons')" value="icons" :label="$t('apps.exportImport.moduleIcon')" />
-          <NCheckbox v-if="importItems.includes('style')" value="style" :label="$t('apps.exportImport.moduleStyle')" />
-        </NCheckboxGroup>
-      </NSpace>
+      <div v-if="importKind === 'bookmarks' && pendingBookmarkResult" class="sp-zip-file-pill">
+        <SvgIcon icon="lucide:file-text" class="text-[15px] shrink-0" />
+        <span class="truncate">{{ pendingBookmarkFileName }}</span>
+        <span class="shrink-0 opacity-80">
+          {{ $t('apps.exportImport.bookmarkPreviewCount', { groups: pendingBookmarkResult.groups.length, items: pendingBookmarkResult.totalItems }) }}
+        </span>
+      </div>
+
+      <template v-if="importKind === 'bookmarks'">
+        <NDivider title-placement="left">
+          {{ $t('apps.exportImport.bookmarkTargetCategory') }}
+        </NDivider>
+
+        <NSpace justify="center">
+          <NRadioGroup v-model:value="bookmarkTargetType" size="small">
+            <NRadioButton value="website">
+              {{ $t('common.websiteNav') }}
+            </NRadioButton>
+            <NRadioButton value="webpage">
+              {{ $t('common.webpageFav') }}
+            </NRadioButton>
+          </NRadioGroup>
+        </NSpace>
+      </template>
+
+      <template v-else>
+        <NDivider title-placement="left">
+          {{ $t('apps.exportImport.selectImportData') }}
+        </NDivider>
+
+        <NSpace justify="center">
+          <NCheckboxGroup v-model:value="checkedItems">
+            <NCheckbox v-if="importItems.includes('icons')" value="icons" :label="importKind === 'zip' ? $t('apps.exportImport.moduleIconWithAssets') : $t('apps.exportImport.moduleIcon')" />
+            <NCheckbox v-if="importItems.includes('style')" value="style" :label="$t('apps.exportImport.moduleStyleWithBg')" />
+          </NCheckboxGroup>
+        </NSpace>
+      </template>
 
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" secondary @click="importRoundModalShow = false">
             {{ $t('common.cancel') }}
           </NButton>
-          <NButton type="primary" size="small" :disabled="checkedItems.length === 0" :loading="loading" @click="handleStartImport">
-            {{ $t('common.continue') }}
-          </NButton>
-        </div>
-      </template>
-    </RoundCardModal>
-
-    <RoundCardModal v-model:show="exportRoundModalShow" style="max-width: 420px; width: 92vw;" :title="$t('apps.exportImport.export')">
-      <NDivider title-placement="left">
-        {{ $t('apps.exportImport.selectExportData') }}
-      </NDivider>
-
-      <NSpace justify="center">
-        <NCheckboxGroup v-model:value="checkedItems">
-          <NCheckbox v-if="importItems.includes('icons')" value="icons" :label="$t('apps.exportImport.moduleIcon')" />
-          <NCheckbox v-if="importItems.includes('style')" value="style" :label="$t('apps.exportImport.moduleStyle')" />
-        </NCheckboxGroup>
-      </NSpace>
-
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <NButton size="small" secondary @click="exportRoundModalShow = false">
-            {{ $t('common.cancel') }}
-          </NButton>
-          <NButton type="primary" size="small" :disabled="checkedItems.length === 0" :loading="loading" @click="handleStartExport">
+          <NButton
+            type="primary"
+            size="small"
+            :disabled="importKind !== 'bookmarks' && checkedItems.length === 0"
+            :loading="loading"
+            @click="handleStartImport"
+          >
             {{ $t('common.continue') }}
           </NButton>
         </div>
@@ -479,33 +590,74 @@ async function handleStartImport() {
 .sp-io-wrap {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .sp-io-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--sp-ink-secondary);
+}
+
+.sp-io-notice-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.sp-io-inline-browser {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--sp-ink);
+}
+
+.sp-io-inline-sep {
+  color: var(--sp-ink-muted);
+  opacity: 0.7;
+}
+
+.sp-io-browser-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .sp-io-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 .sp-io-dragger {
   display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  text-align: left;
+  padding: 14px 16px !important;
+  gap: 12px;
+}
+
+.sp-io-card-body {
+  display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 22px 14px !important;
-  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
 }
 
 .sp-io-icon-box {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
+  margin-top: 1px;
+  flex-shrink: 0;
   border-radius: var(--sp-ui-radius);
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
@@ -522,13 +674,15 @@ async function handleStartImport() {
 .sp-io-title {
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--sp-ink);
 }
 
 .sp-io-desc {
   font-size: 12px;
+  line-height: 1.45;
   color: var(--sp-ink-muted);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .sp-io-export-bar {
@@ -536,10 +690,63 @@ async function handleStartImport() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-radius: var(--sp-ui-radius);
   border: 1px solid var(--sp-border);
   background-color: var(--sp-subtle);
+}
+
+.sp-io-guide-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 16px;
+  border-radius: var(--sp-ui-radius);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+}
+
+.sp-io-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sp-ink);
+}
+
+.sp-io-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sp-io-guide-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sp-io-browser-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  min-width: 82px;
+  padding: 2px 8px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.sp-io-guide-text {
+  color: var(--sp-ink-secondary);
 }
 
 .sp-mode-banner {
@@ -559,6 +766,19 @@ async function handleStartImport() {
 .sp-mode-banner.is-warn {
   background-color: rgba(180, 83, 9, 0.12);
   color: var(--sp-amber);
+}
+
+.sp-zip-file-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-secondary);
+  font-size: 12px;
 }
 
 @media (max-width: 640px) {

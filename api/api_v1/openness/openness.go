@@ -196,15 +196,32 @@ func loadLoginAppearance() LoginAppearance {
 	return appearance
 }
 
+// isPublicVisitEnabled 仅返回是否已开放公开访问空间（布尔标志），绝不暴露公开账号 ID、用户名或私密配置。
+func isPublicVisitEnabled() bool {
+	if global.SystemSetting == nil || global.Db == nil {
+		return false
+	}
+	var userId *uint
+	if err := global.SystemSetting.GetValueByInterface(systemSetting.PANEL_PUBLIC_USER_ID, &userId); err != nil || userId == nil || *userId == 0 {
+		return false
+	}
+	var count int64
+	if err := global.Db.Model(&models.User{}).Where("id = ? AND status = ?", *userId, 1).Count(&count).Error; err != nil || count == 0 {
+		return false
+	}
+	return true
+}
+
 func (a *Openness) LoginConfig(c *gin.Context) {
 	cfg := systemSetting.ApplicationSetting{}
 	if global.SystemSetting != nil {
 		_ = global.SystemSetting.GetValueByInterface(systemSetting.SYSTEM_APPLICATION, &cfg)
 	}
 	apiReturn.SuccessData(c, gin.H{
-		"loginCaptcha":    cfg.LoginCaptcha,
-		"register":        cfg.Register,
-		"loginAppearance": loadLoginAppearance(),
+		"loginCaptcha":       cfg.LoginCaptcha,
+		"register":           cfg.Register,
+		"publicVisitEnabled": isPublicVisitEnabled(),
+		"loginAppearance":    loadLoginAppearance(),
 	})
 }
 

@@ -7,6 +7,7 @@ import { getPublicVisitUser, setPublicVisitUser, deletes as usersDeletes, getLis
 import { AppPagination, SvgIcon } from '@/components/common'
 import { useAuthStore } from '@/store'
 import { isImeComposing } from '@/utils/cmn'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 import { AdminAuthRole } from '@/enums/admin'
 
@@ -114,6 +115,7 @@ const createColumns = ({
                   content: t('adminSettingUsers.deletePromptContent', { name: row.name, username: row.username }),
                   positiveText: t('common.confirm'),
                   negativeText: t('common.cancel'),
+                  transformOrigin: 'center',
                   onPositiveClick: () => {
                     deletes([row.id as number])
                   },
@@ -216,13 +218,13 @@ async function getList(page: number | null) {
 }
 
 async function deletes(ids: number[]) {
-  const { code, msg } = await usersDeletes(ids)
-  if (code === 0) {
+  const res = await usersDeletes(ids)
+  if (res.code === 0) {
     message.success(t('common.deleteSuccess'))
     getList(null)
   }
-  else {
-    message.error(msg || t('common.deleteFail'))
+  else if (!isApiErrorNotified(res)) {
+    message.error(res.msg || t('common.deleteFail'))
   }
 }
 

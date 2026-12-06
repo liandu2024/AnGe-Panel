@@ -202,6 +202,7 @@ function handleDelete(item: File.Info) {
     content: t('apps.uploadsFileManager.deleteWarningText'),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
+    transformOrigin: 'center',
     onPositiveClick: () => {
       if (item.id)
         deleteImage(item.id)
@@ -225,6 +226,7 @@ function handleBatchDeleteUnused() {
     ),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
+    transformOrigin: 'center',
     onPositiveClick: () => batchDeleteUnusedImages(ids, categoryLabel),
   })
 }

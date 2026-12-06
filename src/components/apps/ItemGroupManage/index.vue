@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import type { FormInst, FormRules } from 'naive-ui'
+import type { FormInst, FormRules, InputInst } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, useDialog, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
 import { deletes, edit, getList, saveSort } from '@/api/panel/itemIconGroup'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { usePanelState } from '@/store'
 import { isImeComposing } from '@/utils/cmn'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 
 interface EditModalArg {
@@ -16,6 +17,8 @@ interface EditModalArg {
 }
 
 const formRef = ref<FormInst | null>(null)
+const titleInputRef = ref<InputInst | null>(null)
+const titleServerError = ref('')
 const ms = useMessage()
 const dialog = useDialog()
 const panelState = usePanelState()
@@ -40,7 +43,11 @@ const editFormRules = computed<FormRules>(() => ({
     {
       required: true,
       trigger: 'blur',
-      message: t('form.required'),
+      validator: (_rule, value: string) => {
+        if (!(value || '').trim())
+          return new Error(t('apps.itemGroupManage.groupNameRequired'))
+        return true
+      },
     },
   ],
 }))
@@ -52,18 +59,28 @@ const editModalArg = ref<EditModalArg>({
 })
 
 function handleAddGroup() {
+  titleServerError.value = ''
   editModalArg.value.editStatus = 1
   editModalArg.value.model = createDefaultGroup(currentGroupType.value)
   editModalArg.value.show = true
+  nextTick(() => {
+    formRef.value?.restoreValidation()
+    titleInputRef.value?.focus()
+  })
 }
 
 function handleEditGroup(groupInfo: Panel.ItemIconGroup) {
+  titleServerError.value = ''
   editModalArg.value.editStatus = 2
   editModalArg.value.model = {
     ...groupInfo,
     isPrivate: Boolean(groupInfo.isPrivate),
   }
   editModalArg.value.show = true
+  nextTick(() => {
+    formRef.value?.restoreValidation()
+    titleInputRef.value?.focus()
+  })
 }
 
 function handleSwitchGroupType(groupType: 'website' | 'webpage') {
@@ -113,6 +130,7 @@ function handleDelete(groupInfo: Panel.ItemIconGroup) {
     content: t('apps.itemGroupManage.deleteWarnText', { name: groupInfo.title }),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
+    transformOrigin: 'center',
     onPositiveClick: () => {
       if (!groupInfo.id)
         return
@@ -138,18 +156,28 @@ function handleSaveGroupEnter(e: KeyboardEvent) {
 }
 
 function handleSaveGroup() {
+  if (saving.value)
+    return
+  titleServerError.value = ''
   formRef.value?.validate((errors) => {
-    if (errors)
+    if (errors) {
+      const firstMsg = errors[0]?.[0]?.message || t('apps.itemGroupManage.groupNameRequired')
+      ms.warning(firstMsg)
+      nextTick(() => titleInputRef.value?.focus())
       return
+    }
     saving.value = true
     edit({
       ...editModalArg.value.model,
       title: (editModalArg.value.model.title || '').trim(),
       groupType: editModalArg.value.model.groupType || currentGroupType.value,
       isPrivate: Boolean(editModalArg.value.model.isPrivate),
-    }).then(({ code, msg }) => {
-      if (code !== 0) {
-        ms.error(msg || t('common.saveFail'))
+    }).then((res) => {
+      if (res.code !== 0) {
+        titleServerError.value = res.msg || t('common.saveFail')
+        if (!isApiErrorNotified(res))
+          ms.error(titleServerError.value)
+        nextTick(() => titleInputRef.value?.focus())
         return
       }
       ms.success(t('common.saveSuccess'))
@@ -157,6 +185,8 @@ function handleSaveGroup() {
       panelState.bumpGroupsVersion()
       editModalArg.value.show = false
       editModalArg.value.model = createDefaultGroup(currentGroupType.value)
+    }).catch(() => {
+      ms.error(t('common.networkError'))
     }).finally(() => {
       saving.value = false
     })
@@ -304,13 +334,20 @@ onMounted(() => {
       style="width: 400px; max-width: 92vw;"
     >
       <NForm ref="formRef" :model="editModalArg.model" :rules="editFormRules" @keydown.enter="handleSaveGroupEnter">
-        <NFormItem path="title" :label="$t('apps.itemGroupManage.groupName')">
+        <NFormItem
+          path="title"
+          :label="$t('apps.itemGroupManage.groupName')"
+          :validation-status="titleServerError ? 'error' : undefined"
+          :feedback="titleServerError || undefined"
+        >
           <NInput
+            ref="titleInputRef"
             v-model:value="editModalArg.model.title"
             type="text"
             :maxlength="20"
             show-count
             :input-props="{ enterkeyhint: 'done' }"
+            @update:value="titleServerError = ''"
           />
         </NFormItem>
         <NFormItem path="isPrivate" :label="$t('apps.itemGroupManage.visibility')">

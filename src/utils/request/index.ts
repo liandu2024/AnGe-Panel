@@ -1,7 +1,7 @@
 import type { AxiosError, AxiosProgressEvent, AxiosResponse, GenericAbortSignal } from 'axios'
 import axios from 'axios'
 import request from './axios'
-import { apiRespErrMsg, message, syncDiscreteTheme } from './apiMessage'
+import { apiRespErrMsg, markApiErrorNotified, message, normalizeApiResponseMessage, syncDiscreteTheme } from './apiMessage'
 import { t } from '@/locales'
 import { useAppStore, useAuthStore, useUserStore } from '@/store'
 import { resolveEffectiveLanguage } from '@/store/modules/app/helper'
@@ -49,6 +49,9 @@ function http<T = any>(
     if (res.data.code === 0)
       return res.data
 
+    // 统一将已知错误码及固定后端错误消息转为当前界面语种，避免弹出英文原文或跨语种提示
+    normalizeApiResponseMessage(res.data)
+
     if (res.data.code === 1001) {
       if (loginMessageShow === false) {
         loginMessageShow = true
@@ -60,18 +63,21 @@ function http<T = any>(
         })
       }
 
+      markApiErrorNotified(res.data)
       redirectToLogin()
       return res.data
     }
 
     if (res.data.code === 1000) {
+      markApiErrorNotified(res.data)
       redirectToLogin()
       return res.data
     }
 
     if (res.data.code === 1005) {
       syncDiscreteTheme()
-      message.warning(res.data.msg)
+      message.warning(res.data.msg || t('apiErrorCode.1005'))
+      markApiErrorNotified(res.data)
       return res.data
     }
 

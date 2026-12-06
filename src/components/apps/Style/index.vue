@@ -131,6 +131,14 @@ const effectiveWallpaperPreviewCss = computed(() =>
 
 let suppressNextWatch = false
 const maxWidthDraft = ref(String(panelState.panelConfig.maxWidth ?? 1300))
+const maxWidthError = ref('')
+
+const wallpaperUrlError = computed(() => {
+  const raw = (panelState.panelConfig.backgroundImageSrc || '').trim()
+  if (!raw)
+    return ''
+  return toSafeCssUrl(raw) === 'none' ? t('apps.baseSettings.invalidImageUrl') : ''
+})
 
 watch(
   () => panelState.panelConfig.maxWidth,
@@ -303,11 +311,18 @@ function resetHeroStyles() {
 function handleUpdateMaxWidth(v: string) {
   maxWidthDraft.value = v
   const trimmed = v.trim()
-  if (trimmed === '')
+  if (trimmed === '') {
+    maxWidthError.value = t('apps.baseSettings.maxWidthInvalid')
     return
+  }
   const n = Number(trimmed)
-  if (Number.isFinite(n) && n > 0)
+  if (Number.isFinite(n) && n > 0) {
+    maxWidthError.value = ''
     panelState.panelConfig.maxWidth = n
+  }
+  else {
+    maxWidthError.value = t('apps.baseSettings.maxWidthInvalid')
+  }
 }
 
 function handleMaxWidthBlur() {
@@ -315,12 +330,15 @@ function handleMaxWidthBlur() {
   if (Number.isFinite(n) && n > 0) {
     panelState.panelConfig.maxWidth = n
     maxWidthDraft.value = String(n)
+    maxWidthError.value = ''
   }
   else {
+    ms.warning(t('apps.baseSettings.maxWidthInvalid'))
     const cur = panelState.panelConfig.maxWidth
     const fallback = (cur && cur > 0) ? cur : 1300
     panelState.panelConfig.maxWidth = fallback
     maxWidthDraft.value = String(fallback)
+    maxWidthError.value = ''
   }
 }
 
@@ -634,7 +652,15 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="showWallpaperInput" class="mt-2">
-          <NInput v-model:value="panelState.panelConfig.backgroundImageSrc" type="text" size="small" clearable />
+          <NInput
+            v-model:value="panelState.panelConfig.backgroundImageSrc"
+            type="text"
+            size="small"
+            clearable
+            :status="wallpaperUrlError ? 'error' : undefined"
+            :input-props="{ 'aria-invalid': wallpaperUrlError ? 'true' : undefined }"
+            @blur="() => { if (wallpaperUrlError) ms.warning(wallpaperUrlError) }"
+          />
         </div>
 
         <div class="sp-slider-row mt-3">
@@ -1075,6 +1101,8 @@ onBeforeUnmount(() => {
             :value="maxWidthDraft"
             size="small"
             placeholder="1300"
+            :status="maxWidthError ? 'error' : undefined"
+            :input-props="{ 'inputmode': 'decimal', 'aria-invalid': maxWidthError ? 'true' : undefined }"
             @update:value="handleUpdateMaxWidth"
             @blur="handleMaxWidthBlur"
           />

@@ -24,6 +24,7 @@ const showModal = computed({
   <NModal
     v-model:show="showModal"
     preset="card"
+    transform-origin="center"
     :size="size"
     class="sp-modal-card"
     :title="title"

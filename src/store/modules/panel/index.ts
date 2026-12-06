@@ -93,19 +93,26 @@ export const usePanelState = defineStore('panel', {
       }
     },
 
-    // 获取云端面板配置（原地 Object.assign 保持响应式引用不丢失）
-    updatePanelConfigByCloud() {
-      getUserConfig<Panel.userConfig>().then((res) => {
+    // 获取云端面板配置（原地 Object.assign 保持响应式引用不丢失；返回 Promise 供备份导入后等待即时生效）
+    updatePanelConfigByCloud(): Promise<boolean> {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer)
+        pendingSaveTimer = null
+      }
+      return getUserConfig<Panel.userConfig>().then((res) => {
         if (res.code === 0 && res.data?.panel) {
           const normalized = normalizePanelConfig(res.data.panel)
           Object.assign(this.panelConfig, normalized)
           this.recordState()
+          return true
         }
         else if (res.code !== 0) {
           console.warn('[panelStore] updatePanelConfigByCloud returned non-zero code:', res.code, res.msg)
         }
+        return false
       }).catch((err) => {
         console.warn('[panelStore] updatePanelConfigByCloud failed, using cached config:', err)
+        return false
       })
     },
 

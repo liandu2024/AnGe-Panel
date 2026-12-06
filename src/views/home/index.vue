@@ -243,10 +243,12 @@ const isGroupDragging = ref(false)
 const isSavingGroupSort = ref(false)
 const editingGroupId = ref<number | null>(null)
 const editingGroupTitle = ref('')
+const groupTitleError = ref('')
 const isSavingGroupTitle = ref(false)
 const groupTitleInputRef = ref<HTMLInputElement | null>(null)
 const isEditingBrandTitle = ref(false)
 const editingBrandTitle = ref('')
+const brandTitleError = ref('')
 const isSavingBrandTitle = ref(false)
 const brandTitleInputRef = ref<HTMLInputElement | null>(null)
 let suppressBrandBlurCommit = false
@@ -1416,6 +1418,7 @@ function handleRightMenuSelect(key: string | number) {
         content: t('common.deleteConfirmByName', { name: selected.title }),
         positiveText: t('common.confirm'),
         negativeText: t('common.cancel'),
+        transformOrigin: 'center',
         onPositiveClick: () => {
           const itemId = selected.id as number
           const groupId = selected.itemIconGroupId as number
@@ -1508,6 +1511,7 @@ function quickDeleteWebpage(item: Panel.ItemInfo) {
     content: t('common.deleteConfirmByName', { name: item.title }),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
+    transformOrigin: 'center',
     onPositiveClick: () => {
       deletes([itemId]).then(({ code, msg }) => {
         if (code === 0) {
@@ -2001,6 +2005,7 @@ function startEditGroupTitle(group: ItemGroup) {
     return
   editingGroupId.value = group.id as number
   editingGroupTitle.value = group.title || ''
+  groupTitleError.value = ''
   suppressBlurCommit = false
   nextTick(() => {
     const inputEl = groupTitleInputRef.value
@@ -2017,6 +2022,7 @@ function cancelEditGroupTitle() {
   suppressGroupToggleUntil = Math.max(suppressGroupToggleUntil, Date.now() + 220)
   editingGroupId.value = null
   editingGroupTitle.value = ''
+  groupTitleError.value = ''
 }
 
 async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
@@ -2036,7 +2042,8 @@ async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
       cancelEditGroupTitle()
       return
     }
-    ms.warning(t('panelHome.groupNameEmpty'))
+    groupTitleError.value = t('panelHome.groupNameEmpty')
+    ms.warning(groupTitleError.value)
     nextTick(() => groupTitleInputRef.value?.focus())
     return
   }
@@ -2046,6 +2053,7 @@ async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
     return
   }
 
+  groupTitleError.value = ''
   suppressBlurCommit = true
   isSavingGroupTitle.value = true
   try {
@@ -2059,7 +2067,8 @@ async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
       isPrivate: Boolean(group.isPrivate),
     })
     if (res.code !== 0) {
-      ms.error(res.msg || t('common.saveFail'))
+      groupTitleError.value = res.msg || t('common.saveFail')
+      ms.error(groupTitleError.value)
       suppressBlurCommit = false
       nextTick(() => groupTitleInputRef.value?.focus())
       return
@@ -2072,6 +2081,7 @@ async function commitEditGroupTitle(group: ItemGroup, fromBlur = false) {
       refreshFilteredView()
     editingGroupId.value = null
     editingGroupTitle.value = ''
+    groupTitleError.value = ''
     ms.success(t('common.saveSuccess'))
   }
   catch {
@@ -2119,6 +2129,7 @@ function startEditBrandTitle() {
   window.getSelection()?.removeAllRanges()
   isEditingBrandTitle.value = true
   editingBrandTitle.value = panelState.panelConfig.logoText || 'AnGe-Panel'
+  brandTitleError.value = ''
   suppressBrandBlurCommit = false
   nextTick(() => {
     const inputEl = brandTitleInputRef.value
@@ -2134,6 +2145,7 @@ function cancelEditBrandTitle() {
   suppressBrandBlurCommit = true
   isEditingBrandTitle.value = false
   editingBrandTitle.value = ''
+  brandTitleError.value = ''
 }
 
 async function commitEditBrandTitle(fromBlur = false) {
@@ -2152,7 +2164,8 @@ async function commitEditBrandTitle(fromBlur = false) {
       cancelEditBrandTitle()
       return
     }
-    ms.warning(t('form.required'))
+    brandTitleError.value = t('form.brandTitleRequired')
+    ms.warning(brandTitleError.value)
     nextTick(() => brandTitleInputRef.value?.focus())
     return
   }
@@ -2162,6 +2175,7 @@ async function commitEditBrandTitle(fromBlur = false) {
     return
   }
 
+  brandTitleError.value = ''
   suppressBrandBlurCommit = true
   isSavingBrandTitle.value = true
   const prevTitle = panelState.panelConfig.logoText
@@ -2175,13 +2189,15 @@ async function commitEditBrandTitle(fromBlur = false) {
       panelState.panelConfig.logoText = prevTitle
       panelState.recordState()
       setTitle(prevTitle || 'AnGe-Panel')
-      ms.error(msg || t('common.saveFail'))
+      brandTitleError.value = msg || t('common.saveFail')
+      ms.error(brandTitleError.value)
       suppressBrandBlurCommit = false
       nextTick(() => brandTitleInputRef.value?.focus())
       return
     }
     isEditingBrandTitle.value = false
     editingBrandTitle.value = ''
+    brandTitleError.value = ''
     ms.success(t('common.saveSuccess'))
   }
   catch {
@@ -2656,6 +2672,7 @@ onUnmounted(() => {
               <span
                 v-if="isEditingBrandTitle"
                 class="sp-brand-title-editor"
+                :class="{ 'is-error': Boolean(brandTitleError) }"
                 :style="heroTitleColorStyle"
                 @click.stop
                 @dblclick.stop
@@ -2673,6 +2690,8 @@ onUnmounted(() => {
                   class="sp-brand-title-input"
                   :disabled="isSavingBrandTitle"
                   :aria-label="$t('apps.baseSettings.brandTitleLabel')"
+                  :aria-invalid="brandTitleError ? 'true' : undefined"
+                  @input="brandTitleError = ''"
                   @keydown="handleBrandTitleKeydown"
                   @blur="handleBrandTitleBlur"
                 >
@@ -3394,6 +3413,7 @@ onUnmounted(() => {
                     <span
                       v-if="editingGroupId === itemGroup.id"
                       class="sp-group-title-editor"
+                      :class="{ 'is-error': Boolean(groupTitleError) }"
                       @click.stop
                       @dblclick.stop
                       @mousedown.stop
@@ -3410,6 +3430,8 @@ onUnmounted(() => {
                         class="sp-group-title-input"
                         :disabled="isSavingGroupTitle"
                         :aria-label="t('apps.itemGroupManage.groupName')"
+                        :aria-invalid="groupTitleError ? 'true' : undefined"
+                        @input="groupTitleError = ''"
                         @keydown="(e) => handleGroupTitleKeydown(e, itemGroup)"
                         @blur="handleGroupTitleBlur(itemGroup)"
                       >
@@ -3829,6 +3851,7 @@ onUnmounted(() => {
       v-model:show="windowShow"
       :mask-closable="false"
       preset="card"
+      transform-origin="center"
       class="sp-modal-card"
       style="max-width: 1020px; width: 92vw; height: 78vh; height: 78dvh;"
       :bordered="true"
@@ -3976,6 +3999,7 @@ onUnmounted(() => {
 }
 
 .sp-brand-title-editor {
+  position: relative;
   display: inline-grid;
   align-items: center;
   max-width: min(420px, 72vw);
@@ -3983,6 +4007,15 @@ onUnmounted(() => {
   font-weight: var(--sp-hero-title-weight, 600);
   letter-spacing: -0.025em;
   line-height: 1.1;
+}
+
+.sp-brand-title-editor.is-error,
+.sp-group-title-editor.is-error {
+  border-radius: var(--sp-ui-radius-xs);
+  outline: 1.5px solid var(--sp-field-warn);
+  outline-offset: 2px;
+  background-color: var(--sp-field-warn-bg);
+  box-shadow: 0 0 0 4px var(--sp-field-warn-ring);
 }
 
 .sp-brand-title-mirror,
@@ -4430,6 +4463,7 @@ onUnmounted(() => {
 }
 
 .sp-group-title-editor {
+  position: relative;
   display: inline-grid;
   align-items: center;
   max-width: min(280px, 56vw);

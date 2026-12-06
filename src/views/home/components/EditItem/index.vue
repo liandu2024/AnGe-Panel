@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import type { FormInst, FormRules } from 'naive-ui'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import type { FormInst, FormRules, InputInst } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, NInputGroup, NSelect, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
 import IconEditor from './IconEditor.vue'
@@ -8,6 +8,7 @@ import { RoundCardModal, SvgIcon } from '@/components/common'
 import { edit, getSiteFavicon } from '@/api/panel/itemIcon'
 import { getList as getGroupList } from '@/api/panel/itemIconGroup'
 import { capitalizeFirst, extractDomainParts, isSafeNavigationUrl, normalizeNavigationUrl } from '@/utils/cmn'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 
 type EditModalTab = 'link' | 'icon' | 'note'
@@ -88,24 +89,72 @@ function normalizeInitialExtraLinks(item?: Panel.Info | null): ExtraLinkDraft[] 
 
 const model = ref<Panel.Info>(createDefaultModel())
 const formRef = ref<FormInst | null>(null)
+const urlInputRef = ref<InputInst | null>(null)
+const titleInputRef = ref<InputInst | null>(null)
+const urlServerError = ref('')
+const extraLinkErrors = reactive<Record<number, string>>({})
+const extraLinkUrlRefs = new Map<number, InputInst>()
+
+function setExtraLinkUrlRef(uid: number | undefined, el: unknown) {
+  if (typeof uid !== 'number')
+    return
+  if (el)
+    extraLinkUrlRefs.set(uid, el as InputInst)
+  else
+    extraLinkUrlRefs.delete(uid)
+}
+
+function clearExtraLinkErrors() {
+  Object.keys(extraLinkErrors).forEach((k) => {
+    delete extraLinkErrors[Number(k)]
+  })
+}
+
+function getExtraLinkError(link: ExtraLinkDraft): string {
+  if (typeof link._uid !== 'number')
+    return ''
+  return extraLinkErrors[link._uid] || ''
+}
+
+function clearExtraLinkError(link: ExtraLinkDraft) {
+  if (typeof link._uid === 'number' && extraLinkErrors[link._uid])
+    delete extraLinkErrors[link._uid]
+}
+
+function focusInputWithScroll(inputInst: InputInst | null | undefined) {
+  if (!inputInst)
+    return
+  const rawEl = (inputInst as unknown as { $el?: HTMLElement }).$el
+  rawEl?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  inputInst.focus()
+}
 
 const rules = computed<FormRules>(() => ({
   title: {
     required: true,
     trigger: 'blur',
-    message: t('form.required'),
+    validator: (_rule, value: string) => {
+      if (!(value || '').trim())
+        return new Error(t('iconItem.titleRequired'))
+      return true
+    },
   },
   url: [
     {
       required: true,
       trigger: 'blur',
       type: 'string',
-      message: t('form.required'),
+      validator: (_rule, value: string) => {
+        if (!(value || '').trim())
+          return new Error(t('iconItem.urlRequired'))
+        return true
+      },
     },
     {
       trigger: ['blur', 'change'],
       validator: (_rule, value: string) => {
-        if (!value || isSafeNavigationUrl(normalizeNavigationUrl(value)))
+        const trimmed = (value || '').trim()
+        if (!trimmed || isSafeNavigationUrl(normalizeNavigationUrl(trimmed)))
           return true
         return new Error(t('iconItem.invalidUrlRule'))
       },
@@ -213,6 +262,11 @@ function handleAddExtraLink() {
 function handleRemoveExtraLink(index: number) {
   if (!Array.isArray(model.value.extraLinks))
     return
+  const removed = (model.value.extraLinks as ExtraLinkDraft[])[index]
+  if (removed && typeof removed._uid === 'number') {
+    delete extraLinkErrors[removed._uid]
+    extraLinkUrlRefs.delete(removed._uid)
+  }
   model.value.extraLinks.splice(index, 1)
 }
 
@@ -233,47 +287,89 @@ function handleMoveExtraLink(index: number, delta: -1 | 1, e?: KeyboardEvent) {
 }
 
 function handleExtraLinkUrlBlur(index: number) {
-  const link = model.value.extraLinks?.[index]
-  if (!link || !link.url)
+  const link = (model.value.extraLinks as ExtraLinkDraft[] | undefined)?.[index]
+  if (!link)
     return
-  link.url = normalizeNavigationUrl(link.url)
+  const trimmed = (link.url || '').trim()
+  if (!trimmed) {
+    if ((link.title || '').trim() && typeof link._uid === 'number')
+      extraLinkErrors[link._uid] = t('iconItem.extraLinkUrlRequired', { index: index + 1 })
+    return
+  }
+  const normalized = normalizeNavigationUrl(trimmed)
+  link.url = normalized
+  if (typeof link._uid === 'number') {
+    if (!isSafeNavigationUrl(normalized))
+      extraLinkErrors[link._uid] = t('iconItem.extraLinkUrlInvalid', { index: index + 1 })
+    else
+      delete extraLinkErrors[link._uid]
+  }
 }
 
 function handleClearNote() {
   model.value.note = ''
 }
 
-function validateAndCleanExtraLinks(): Panel.ItemExtraLink[] | null {
-  const raw = Array.isArray(model.value.extraLinks) ? model.value.extraLinks : []
+function validateAndCleanExtraLinks(silentToast = false): Panel.ItemExtraLink[] | null {
+  clearExtraLinkErrors()
+  const raw = Array.isArray(model.value.extraLinks) ? (model.value.extraLinks as ExtraLinkDraft[]) : []
   const cleaned: Panel.ItemExtraLink[] = []
+  let firstInvalidUid: number | null = null
+  let firstErrMsg = ''
+
   for (let i = 0; i < raw.length; i++) {
-    const title = (raw[i]?.title || '').trim()
-    const rawUrl = (raw[i]?.url || '').trim()
+    const item = raw[i]
+    const uid = typeof item._uid === 'number' ? item._uid : nextExtraLinkUid()
+    item._uid = uid
+    const title = (item?.title || '').trim()
+    const rawUrl = (item?.url || '').trim()
     if (!title && !rawUrl)
       continue
     if (!rawUrl) {
-      activeTab.value = 'link'
-      ms.warning(t('iconItem.extraLinkUrlRequired', { index: i + 1 }))
-      return null
+      const errMsg = t('iconItem.extraLinkUrlRequired', { index: i + 1 })
+      extraLinkErrors[uid] = errMsg
+      if (firstInvalidUid === null)
+        firstInvalidUid = uid
+      if (!firstErrMsg)
+        firstErrMsg = errMsg
+      continue
     }
     const url = normalizeNavigationUrl(rawUrl)
     if (!isSafeNavigationUrl(url)) {
-      activeTab.value = 'link'
-      ms.warning(t('iconItem.extraLinkUrlInvalid', { index: i + 1 }))
-      return null
+      const errMsg = t('iconItem.extraLinkUrlInvalid', { index: i + 1 })
+      extraLinkErrors[uid] = errMsg
+      if (firstInvalidUid === null)
+        firstInvalidUid = uid
+      if (!firstErrMsg)
+        firstErrMsg = errMsg
+      continue
     }
-    raw[i].url = url
+    item.url = url
     cleaned.push({ title, url })
+  }
+
+  if (firstInvalidUid !== null) {
+    activeTab.value = 'link'
+    if (!silentToast && firstErrMsg)
+      ms.warning(firstErrMsg)
+    nextTick(() => {
+      if (!silentToast)
+        focusInputWithScroll(extraLinkUrlRefs.get(firstInvalidUid!))
+    })
+    return null
   }
   return cleaned
 }
 
 async function editApi() {
+  urlServerError.value = ''
   const normalizedMainUrl = normalizeNavigationUrl(model.value.url)
   model.value.url = normalizedMainUrl
   if (!isSafeNavigationUrl(normalizedMainUrl)) {
     activeTab.value = 'link'
-    ms.warning(t('iconItem.invalidNavUrl'))
+    urlServerError.value = t('iconItem.invalidNavUrl')
+    ms.warning(urlServerError.value)
+    nextTick(() => focusInputWithScroll(urlInputRef.value))
     return
   }
 
@@ -295,6 +391,7 @@ async function editApi() {
     const persistedUrlTitle = (!cleanedUrlTitle || cleanedUrlTitle === t('panelHome.defaultLink')) ? '' : cleanedUrlTitle
     const payload: Panel.Info = {
       ...model.value,
+      title: (model.value.title || '').trim(),
       url: normalizedMainUrl,
       urlTitle: persistedUrlTitle,
       lanUrl: cleanedExtraLinks[0]?.url || '',
@@ -302,13 +399,21 @@ async function editApi() {
       note: (model.value.note || '').slice(0, MAX_NOTE_LENGTH),
       icon: sanitizedIcon,
     }
-    const { code, data, msg } = await edit<Panel.ItemInfo>(payload)
+    const res = await edit<Panel.ItemInfo>(payload)
+    const { code, data, msg } = res
     if (code === 0) {
       show.value = false
       model.value = createDefaultModel()
       emit('done', data)
     }
-    else {
+    else if (/链接|連結|地址|url|重复|重複|duplicate/i.test(msg || '')) {
+      activeTab.value = 'link'
+      urlServerError.value = msg || t('common.saveFail')
+      if (!isApiErrorNotified(res))
+        ms.error(`${t('common.saveFail')}: ${msg}`)
+      nextTick(() => focusInputWithScroll(urlInputRef.value))
+    }
+    else if (!isApiErrorNotified(res)) {
       ms.error(`${t('common.saveFail')}: ${msg}`)
     }
   }
@@ -320,14 +425,35 @@ async function editApi() {
   }
 }
 
+function focusFirstMainFormError(errors: Array<Array<{ field?: string; message?: string }>>) {
+  const flatErrors = errors.flat()
+  const fields = new Set(flatErrors.map(e => e.field))
+  const firstMsg = flatErrors.find(e => e.field === 'url')?.message
+    || flatErrors.find(e => e.field === 'title')?.message
+    || flatErrors[0]?.message
+  if (firstMsg)
+    ms.warning(firstMsg)
+  activeTab.value = 'link'
+  nextTick(() => {
+    if (fields.has('url'))
+      focusInputWithScroll(urlInputRef.value)
+    else if (fields.has('title'))
+      focusInputWithScroll(titleInputRef.value)
+  })
+}
+
 function handleValidateButtonClick(e: MouseEvent) {
   e.preventDefault()
+  urlServerError.value = ''
   formRef.value?.validate((errors) => {
-    if (!errors)
+    if (!errors) {
       editApi()
-
-    else
-      activeTab.value = 'link'
+    }
+    else {
+      // 同步标出附加链接中的填写错误，避免修完主字段后才二次暴露
+      validateAndCleanExtraLinks(true)
+      focusFirstMainFormError(errors)
+    }
   })
 }
 
@@ -337,8 +463,14 @@ async function getTitleByUrl(url: string, silent = false) {
     return
   if (model.value.url !== target)
     model.value.url = target
-  if (!isSafeNavigationUrl(target))
+  if (!isSafeNavigationUrl(target)) {
+    if (!silent) {
+      urlServerError.value = t('iconItem.invalidNavUrl')
+      ms.warning(urlServerError.value)
+      nextTick(() => focusInputWithScroll(urlInputRef.value))
+    }
     return
+  }
   const seq = ++titleFetchSeq
   const requestedUrl = target
   getTitleLoading.value = true
@@ -407,6 +539,9 @@ watch(() => props.visible, (newValue) => {
     getTitleLoading.value = false
     editorSessionKey.value += 1
     activeTab.value = 'link'
+    urlServerError.value = ''
+    clearExtraLinkErrors()
+    extraLinkUrlRefs.clear()
     if (props.itemInfo) {
       model.value = {
         ...createDefaultModel(),
@@ -487,21 +622,28 @@ watch(() => props.visible, (newValue) => {
           aria-labelledby="sp-edit-tab-link"
           class="sp-tab-pane"
         >
-          <NFormItem path="url" :label="$t('iconItem.url')">
+          <NFormItem
+            path="url"
+            :label="$t('iconItem.url')"
+            :validation-status="urlServerError ? 'error' : undefined"
+            :feedback="urlServerError || undefined"
+          >
             <NInput
+              ref="urlInputRef"
               v-model:value="model.url"
               type="text"
               clearable
               :maxlength="1000"
               :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
               placeholder="https://example.com"
+              @update:value="urlServerError = ''"
               @blur="handleUrlBlur"
             />
           </NFormItem>
 
           <NFormItem path="title" :label="$t('common.title')">
             <NInputGroup class="sp-title-input-group">
-              <NInput v-model:value="model.title" type="text" show-count clearable :maxlength="titleMaxLength" class="sp-title-input" />
+              <NInput ref="titleInputRef" v-model:value="model.title" type="text" show-count clearable :maxlength="titleMaxLength" class="sp-title-input" />
               <NButton
                 :disabled="!capitalizedDomainPrefix"
                 :title="capitalizedDomainPrefix ? $t('iconItem.getDomainPrefixTip', { value: capitalizedDomainPrefix }) : $t('iconItem.getDomainPrefixEmptyTip')"
@@ -600,15 +742,26 @@ watch(() => props.visible, (newValue) => {
                   :maxlength="30"
                   :placeholder="$t('iconItem.extraLinkLabelPlaceholder')"
                   class="sp-extra-link-label"
+                  @update:value="clearExtraLinkError(link)"
                 />
                 <NInput
+                  :ref="(el: unknown) => setExtraLinkUrlRef(link._uid, el)"
                   v-model:value="link.url"
                   size="small"
                   clearable
                   :maxlength="1000"
-                  :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false }"
+                  :status="getExtraLinkError(link) ? 'error' : undefined"
+                  :input-props="{
+                    'type': 'url',
+                    'inputmode': 'url',
+                    'autocorrect': 'off',
+                    'autocapitalize': 'none',
+                    'spellcheck': false,
+                    'aria-invalid': getExtraLinkError(link) ? 'true' : undefined,
+                  }"
                   placeholder="https://..."
                   class="flex-1 min-w-0"
+                  @update:value="clearExtraLinkError(link)"
                   @blur="handleExtraLinkUrlBlur(idx)"
                 />
                 <button

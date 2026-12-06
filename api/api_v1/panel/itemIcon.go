@@ -411,6 +411,9 @@ func (a *ItemIcon) AddMultiple(c *gin.Context) {
 		}
 		// 先清理切换图标类型残留的无效字段，再检查配置体积与 src 协议安全
 		req[i].Icon.NormalizeForSave()
+		if req[i].Icon.ItemType == 3 && !isSafeIconSrc(req[i].Icon.Src) {
+			req[i].Icon.Src = ""
+		}
 		j, err := json.Marshal(req[i].Icon)
 		if err != nil {
 			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: invalid icon configuration", i+1))
@@ -733,14 +736,15 @@ func (a *ItemIcon) SaveSortBatch(c *gin.Context) {
 }
 
 type importOverwriteGroup struct {
-	Title       string            `json:"title"`
-	Icon        string            `json:"icon"`
-	Description string            `json:"description"`
-	Sort        int               `json:"sort"`
-	GroupType   string            `json:"groupType"`
-	IsPrivate   bool              `json:"isPrivate"`
-	Items       []models.ItemIcon `json:"items"`
-	Children    []models.ItemIcon `json:"children"`
+	Title           string            `json:"title"`
+	Icon            string            `json:"icon"`
+	Description     string            `json:"description"`
+	Sort            int               `json:"sort"`
+	GroupType       string            `json:"groupType"`
+	IsPrivate       bool              `json:"isPrivate"`
+	PublicVisitHide bool              `json:"publicVisitHide"`
+	Items           []models.ItemIcon `json:"items"`
+	Children        []models.ItemIcon `json:"children"`
 }
 
 type importOverwriteReq struct {
@@ -749,135 +753,24 @@ type importOverwriteReq struct {
 
 // ImportOverwrite 在单一事务内原子执行覆盖导入：先全量校验所有分组与条目合法性，校验全通过后再清空旧数据并写入新数据，任意失败整批回滚。
 func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10*1024*1024)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32*1024*1024)
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	req := importOverwriteReq{}
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
 		return
 	}
-	if len(req.Groups) == 0 {
-		apiReturn.ErrorParamFomat(c, "Import groups cannot be empty")
+	prepared, totalItems, err := prepareImportGroups(userInfo.ID, req.Groups, nil)
+	if err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
 		return
-	}
-	if len(req.Groups) > maxOverwriteGroups {
-		apiReturn.ErrorParamFomat(c, fmt.Sprintf("Too many groups (max %d)", maxOverwriteGroups))
-		return
-	}
-
-	type preparedGroup struct {
-		group models.ItemIconGroup
-		items []models.ItemIcon
-	}
-
-	prepared := make([]preparedGroup, 0, len(req.Groups))
-	totalItems := 0
-	for gi, g := range req.Groups {
-		title := truncateRunes(strings.TrimSpace(g.Title), 200)
-		if title == "" {
-			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group #%d title is empty", gi+1))
-			return
-		}
-		sortVal := g.Sort
-		if sortVal == 0 {
-			sortVal = gi + 1
-		}
-		grp := models.ItemIconGroup{
-			Title:       title,
-			Icon:        truncateRunes(strings.TrimSpace(g.Icon), 200),
-			Description: truncateRunes(strings.TrimSpace(g.Description), 500),
-			Sort:        sortVal,
-			GroupType:   normalizeGroupType(g.GroupType),
-			IsPrivate:   g.IsPrivate,
-			UserId:      userInfo.ID,
-		}
-		if grp.Icon == "" {
-			grp.Icon = "lucide:folder"
-		}
-
-		rawChildren := g.Items
-		if len(rawChildren) == 0 {
-			rawChildren = g.Children
-		}
-		items := make([]models.ItemIcon, 0, len(rawChildren))
-		for ii, child := range rawChildren {
-			totalItems++
-			if totalItems > maxOverwriteTotalItems {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Too many total items (max %d)", maxOverwriteTotalItems))
-				return
-			}
-			cleanURL, okURL := sanitizeNavigationURL(child.Url)
-			cleanLanURL, okLan := sanitizeNavigationURL(child.LanUrl)
-			if !okURL || !okLan {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid URL scheme", title, ii+1))
-				return
-			}
-			child.Icon.NormalizeForSave()
-			item := models.ItemIcon{
-				Title:       truncateRunes(strings.TrimSpace(child.Title), 200),
-				Url:         cleanURL,
-				UrlTitle:    truncateRunes(strings.TrimSpace(child.UrlTitle), maxUrlTitleRunes),
-				LanUrl:      cleanLanURL,
-				ExtraLinks:  child.ExtraLinks,
-				Description: truncateRunes(strings.TrimSpace(child.Description), 1000),
-				Note:        truncateRunes(child.Note, maxItemNoteRunes),
-				OpenMethod:  child.OpenMethod,
-				Sort:        child.Sort,
-				Pinned:      child.Pinned,
-				Icon:        child.Icon,
-				UserId:      userInfo.ID,
-			}
-			if item.OpenMethod == 0 {
-				item.OpenMethod = 2
-			}
-			if item.Sort == 0 {
-				item.Sort = ii + 1
-			}
-			if err := normalizeAndSerializeExtraLinks(&item); err != nil {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d: %v", title, ii+1, err))
-				return
-			}
-			iconBytes, err := json.Marshal(item.Icon)
-			if err != nil || len(iconBytes) > maxIconConfigJSONBytes {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid icon config", title, ii+1))
-				return
-			}
-			if !isSafeIconSrc(item.Icon.Src) {
-				apiReturn.ErrorParamFomat(c, fmt.Sprintf("Group %q item #%d has invalid icon src", title, ii+1))
-				return
-			}
-			item.IconJson = string(iconBytes)
-			items = append(items, item)
-		}
-		prepared = append(prepared, preparedGroup{group: grp, items: items})
 	}
 
 	unlock := lockGroupInit(userInfo.ID)
 	defer unlock()
 
 	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&models.ItemIcon{}, "user_id = ?", userInfo.ID).Error; err != nil {
-			return err
-		}
-		if err := tx.Delete(&models.ItemIconGroup{}, "user_id = ?", userInfo.ID).Error; err != nil {
-			return err
-		}
-		for i := range prepared {
-			if err := tx.Create(&prepared[i].group).Error; err != nil {
-				return err
-			}
-			if len(prepared[i].items) == 0 {
-				continue
-			}
-			gid := int(prepared[i].group.ID)
-			for j := range prepared[i].items {
-				prepared[i].items[j].ItemIconGroupId = gid
-			}
-			if err := tx.CreateInBatches(&prepared[i].items, 100).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return savePreparedGroupsInTx(tx, userInfo.ID, "overwrite", prepared)
 	})
 	if txErr != nil {
 		apiReturn.ErrorDatabase(c, txErr.Error())

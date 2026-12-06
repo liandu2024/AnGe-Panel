@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { ButtonProps, InputProps } from 'naive-ui'
+import type { ButtonProps, InputInst, InputProps } from 'naive-ui'
 import { NButton, NDropdown, NForm, NInput, useMessage, useOsTheme } from 'naive-ui'
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { getLoginConfig, login } from '@/api'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { router } from '@/router'
 import i18n, { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
 import { isImeComposing, resetMobileViewportScale, toSafeCssUrl } from '@/utils/cmn'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import {
   renderCheckIcon,
   renderLanguageOptionIcon,
@@ -22,11 +23,52 @@ const panelState = usePanelState()
 const osTheme = useOsTheme()
 const ms = useMessage()
 const loading = ref(false)
+const publicVisitEnabled = ref(false)
 
 const form = ref<Login.LoginReqest>({
   username: '',
   password: '',
 })
+
+const usernameInputRef = ref<InputInst | null>(null)
+const passwordInputRef = ref<InputInst | null>(null)
+const fieldErrors = reactive({
+  username: '',
+  password: '',
+})
+const fieldShake = reactive({
+  username: false,
+  password: false,
+})
+const isServerAuthError = ref(false)
+
+function triggerFieldShake(field: 'username' | 'password') {
+  fieldShake[field] = false
+  requestAnimationFrame(() => {
+    fieldShake[field] = true
+    window.setTimeout(() => {
+      fieldShake[field] = false
+    }, 280)
+  })
+}
+
+function handleUsernameUpdate() {
+  if (fieldErrors.username)
+    fieldErrors.username = ''
+  if (isServerAuthError.value) {
+    fieldErrors.password = ''
+    isServerAuthError.value = false
+  }
+}
+
+function handlePasswordUpdate() {
+  if (fieldErrors.password)
+    fieldErrors.password = ''
+  if (isServerAuthError.value) {
+    fieldErrors.username = ''
+    isServerAuthError.value = false
+  }
+}
 
 const isDark = computed(() => {
   if (appStore.theme === 'auto')
@@ -48,6 +90,12 @@ const loginInputThemeOverrides = computed<NonNullable<InputProps['themeOverrides
       borderHover: '1px solid rgba(255, 255, 255, 0.17)',
       borderFocus: '1px solid rgba(20, 184, 166, 0.72)',
       boxShadowFocus: 'inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(15, 118, 110, 0.24)',
+      colorFocusError: '#282018',
+      borderError: '1.5px solid #fb923c',
+      borderHoverError: '1.5px solid #fb923c',
+      borderFocusError: '1.5px solid #fb923c',
+      boxShadowFocusError: 'inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(251, 146, 60, 0.26)',
+      caretColorError: '#fb923c',
       iconColor: '#71717a',
       suffixTextColor: '#71717a',
       paddingLarge: '0 13px',
@@ -65,6 +113,12 @@ const loginInputThemeOverrides = computed<NonNullable<InputProps['themeOverrides
     borderHover: '1px solid #bfc8d4',
     borderFocus: '1px solid #0f766e',
     boxShadowFocus: '0 0 0 3px rgba(15, 118, 110, 0.14)',
+    colorFocusError: '#fff8f1',
+    borderError: '1.5px solid #ea6a15',
+    borderHoverError: '1.5px solid #ea6a15',
+    borderFocusError: '1.5px solid #ea6a15',
+    boxShadowFocusError: '0 0 0 3px rgba(234, 106, 21, 0.20)',
+    caretColorError: '#ea6a15',
     iconColor: '#71717a',
     suffixTextColor: '#71717a',
     paddingLarge: '0 13px',
@@ -194,8 +248,28 @@ function handleFormEnter(e: KeyboardEvent) {
 async function handleSubmit() {
   const username = form.value.username.trim()
   const password = form.value.password
-  if (!username || !password) {
-    ms.warning(`${t('login.usernamePlaceholder')} / ${t('login.passwordPlaceholder')}`)
+  isServerAuthError.value = false
+  fieldErrors.username = username ? '' : t('login.usernameRequired')
+  fieldErrors.password = password ? '' : t('login.passwordRequired')
+
+  if (fieldErrors.username || fieldErrors.password) {
+    if (fieldErrors.username && fieldErrors.password)
+      ms.warning(t('login.usernameAndPasswordRequired'))
+    else if (fieldErrors.username)
+      ms.warning(fieldErrors.username)
+    else
+      ms.warning(fieldErrors.password)
+
+    if (fieldErrors.username)
+      triggerFieldShake('username')
+    if (fieldErrors.password)
+      triggerFieldShake('password')
+    nextTick(() => {
+      if (fieldErrors.username)
+        usernameInputRef.value?.focus()
+      else if (fieldErrors.password)
+        passwordInputRef.value?.focus()
+    })
     return
   }
   if (loading.value)
@@ -213,7 +287,28 @@ async function handleSubmit() {
       router.push({ path: '/' })
     }
     else if (res.msg) {
-      ms.error(res.msg)
+      isServerAuthError.value = true
+      if (!isApiErrorNotified(res))
+        ms.error(res.msg)
+      const isAccountFieldErr = res.code === 1006 || res.code === 1004
+      const isCredentialPairErr = res.code === 1003
+      if (isAccountFieldErr) {
+        fieldErrors.username = res.msg
+        triggerFieldShake('username')
+        nextTick(() => usernameInputRef.value?.focus())
+      }
+      else if (isCredentialPairErr) {
+        fieldErrors.username = res.msg
+        fieldErrors.password = res.msg
+        triggerFieldShake('username')
+        triggerFieldShake('password')
+        nextTick(() => passwordInputRef.value?.focus())
+      }
+      else {
+        fieldErrors.password = res.msg
+        triggerFieldShake('password')
+        nextTick(() => passwordInputRef.value?.focus())
+      }
     }
   }
   catch {
@@ -224,10 +319,18 @@ async function handleSubmit() {
   }
 }
 
+function handleVisitPublic() {
+  resetMobileViewportScale(true)
+  router.push({ path: '/' })
+}
+
 onMounted(() => {
   getLoginConfig().then((res) => {
-    if (res.code === 0 && res.data?.loginAppearance)
-      panelState.applyLoginAppearance(res.data.loginAppearance)
+    if (res.code === 0 && res.data) {
+      publicVisitEnabled.value = Boolean(res.data.publicVisitEnabled)
+      if (res.data.loginAppearance)
+        panelState.applyLoginAppearance(res.data.loginAppearance)
+    }
   }).catch(() => {
     // 保持默认或本地外观配置
   })
@@ -345,7 +448,49 @@ onMounted(() => {
         </p>
       </div>
 
-      <div class="sp-login-divider" aria-hidden="true" />
+      <template v-if="publicVisitEnabled">
+        <div class="sp-login-public-wrap">
+          <button
+            type="button"
+            class="sp-login-public-btn"
+            @click="handleVisitPublic"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-login-public-icon"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3.6 9h16.8M3.6 15h16.8" />
+              <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+            </svg>
+            <span>{{ $t('login.visitPublicSpace') }}</span>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="sp-login-public-arrow"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="sp-login-or-divider" role="separator" :aria-label="$t('login.orDivider')">
+          <span>{{ $t('login.orDivider') }}</span>
+        </div>
+      </template>
+
+      <div v-else class="sp-login-divider" aria-hidden="true" />
 
       <NForm
         :model="form"
@@ -359,20 +504,25 @@ onMounted(() => {
             {{ $t('common.username') }}
           </label>
           <NInput
+            ref="usernameInputRef"
             v-model:value="form.username"
             size="large"
             class="sp-login-input"
+            :class="{ 'sp-field-error-shake': fieldShake.username }"
+            :status="fieldErrors.username ? 'error' : undefined"
             :theme-overrides="loginInputThemeOverrides"
             :input-props="{
-              id: 'sp-login-username',
-              name: 'username',
-              autocomplete: 'username',
-              autocorrect: 'off',
-              autocapitalize: 'none',
-              spellcheck: false,
-              enterkeyhint: 'next',
+              'id': 'sp-login-username',
+              'name': 'username',
+              'autocomplete': 'username',
+              'autocorrect': 'off',
+              'autocapitalize': 'none',
+              'spellcheck': false,
+              'enterkeyhint': 'next',
+              'aria-invalid': fieldErrors.username ? 'true' : undefined,
             }"
             :placeholder="$t('login.usernamePlaceholder')"
+            @update:value="handleUsernameUpdate"
           >
             <template #prefix>
               <svg
@@ -397,19 +547,24 @@ onMounted(() => {
             {{ $t('common.password') }}
           </label>
           <NInput
+            ref="passwordInputRef"
             v-model:value="form.password"
             size="large"
             type="password"
             show-password-on="click"
             class="sp-login-input"
+            :class="{ 'sp-field-error-shake': fieldShake.password }"
+            :status="fieldErrors.password ? 'error' : undefined"
             :theme-overrides="loginInputThemeOverrides"
             :input-props="{
-              id: 'sp-login-password',
-              name: 'password',
-              autocomplete: 'current-password',
-              enterkeyhint: 'done',
+              'id': 'sp-login-password',
+              'name': 'password',
+              'autocomplete': 'current-password',
+              'enterkeyhint': 'done',
+              'aria-invalid': fieldErrors.password ? 'true' : undefined,
             }"
             :placeholder="$t('login.passwordPlaceholder')"
+            @update:value="handlePasswordUpdate"
           >
             <template #prefix>
               <svg
@@ -472,6 +627,8 @@ onMounted(() => {
   --sp-login-input-border-hover: #bfc8d4;
   --sp-login-input-border-focus: #0f766e;
   --sp-login-input-ring: 0 0 0 3px rgba(15, 118, 110, 0.14);
+  --sp-login-input-error-bg: #fff8f1;
+  --sp-login-input-error-ring: 0 0 0 3px rgba(234, 106, 21, 0.20);
   --sp-login-input-text: #18181b;
   --sp-login-input-placeholder: #94a3b8;
   --sp-login-input-icon: #71717a;
@@ -518,6 +675,8 @@ onMounted(() => {
   --sp-login-input-border-hover: rgba(255, 255, 255, 0.15);
   --sp-login-input-border-focus: rgba(20, 184, 166, 0.68);
   --sp-login-input-ring: inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(15, 118, 110, 0.22);
+  --sp-login-input-error-bg: #282018;
+  --sp-login-input-error-ring: inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(251, 146, 60, 0.26);
   --sp-login-input-text: #f4f4f5;
   --sp-login-input-placeholder: #5c6270;
   --sp-login-input-icon: #71717a;
@@ -684,6 +843,97 @@ onMounted(() => {
   background-color: var(--sp-login-divider);
 }
 
+.sp-login-public-wrap {
+  margin-top: 18px;
+}
+
+.sp-login-public-btn {
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--sp-login-control-radius);
+  border: 1px solid rgba(15, 118, 110, 0.24);
+  background-color: rgba(15, 118, 110, 0.08);
+  color: #0f766e;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    color var(--sp-dur-fast) var(--sp-ease),
+    transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-login-public-btn:hover {
+  background-color: rgba(15, 118, 110, 0.14);
+  border-color: rgba(15, 118, 110, 0.42);
+}
+
+.sp-login-public-btn:active {
+  transform: scale(0.99);
+}
+
+.sp-login-public-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--sp-login-input-ring);
+}
+
+.sp-login-page.is-dark .sp-login-public-btn {
+  border-color: rgba(20, 184, 166, 0.28);
+  background-color: rgba(20, 184, 166, 0.11);
+  color: #2dd4bf;
+}
+
+.sp-login-page.is-dark .sp-login-public-btn:hover {
+  border-color: rgba(20, 184, 166, 0.48);
+  background-color: rgba(20, 184, 166, 0.18);
+}
+
+.sp-login-public-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.sp-login-public-arrow {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-login-public-btn:hover .sp-login-public-arrow {
+  transform: translateX(2px);
+}
+
+.sp-login-or-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--sp-login-footer);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.sp-login-or-divider::before,
+.sp-login-or-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background-color: var(--sp-login-divider);
+}
+
 /* 表单与上置标签（统一 16px 字段块距 / 8px 标签与输入框间距） */
 .sp-login-form {
   display: flex;
@@ -739,6 +989,33 @@ onMounted(() => {
 
 .sp-login-page :deep(.sp-login-input.n-input.n-input--focus) {
   background-color: var(--sp-login-input-bg-focus) !important;
+}
+
+.sp-login-page :deep(.sp-login-input.n-input.n-input--error-status) {
+  background-color: var(--sp-login-input-error-bg) !important;
+  --n-color: var(--sp-login-input-error-bg);
+  --n-color-focus: var(--sp-login-input-error-bg);
+  --n-border-error: 1.5px solid var(--sp-field-warn);
+  --n-border-hover-error: 1.5px solid var(--sp-field-warn);
+  --n-border-focus-error: 1.5px solid var(--sp-field-warn);
+  --n-box-shadow-focus-error: var(--sp-login-input-error-ring);
+  --n-caret-color-error: var(--sp-field-warn);
+  box-shadow: 0 0 0 2px var(--sp-field-warn-tint);
+}
+
+.sp-login-page :deep(.sp-login-input.n-input.n-input--error-status:hover),
+.sp-login-page :deep(.sp-login-input.n-input.n-input--error-status.n-input--focus) {
+  background-color: var(--sp-login-input-error-bg) !important;
+  box-shadow: var(--sp-login-input-error-ring);
+}
+
+.sp-login-page.is-dark :deep(.sp-login-input.n-input.n-input--error-status) {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), 0 0 0 2px var(--sp-field-warn-tint);
+}
+
+.sp-login-page.is-dark :deep(.sp-login-input.n-input.n-input--error-status:hover),
+.sp-login-page.is-dark :deep(.sp-login-input.n-input.n-input--error-status.n-input--focus) {
+  box-shadow: var(--sp-login-input-error-ring);
 }
 
 .sp-login-page :deep(.sp-login-input .n-input-wrapper) {

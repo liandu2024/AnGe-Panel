@@ -138,6 +138,7 @@ function handleLogout() {
     content: t('settingUserInfo.confirmLogoutText'),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
+    transformOrigin: 'center',
     onPositiveClick: () => {
       logoutApi()
     },

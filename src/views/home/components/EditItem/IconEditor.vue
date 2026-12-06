@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NColorPicker, NInput, NSpin, NUpload, NUploadDragger, useMessage, useOsTheme } from 'naive-ui'
-import type { UploadFileInfo } from 'naive-ui'
+import type { InputInst, UploadFileInfo } from 'naive-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import IconScaleInput from '@/components/common/IconScaleInput/index.vue'
 import ItemIcon from '@/components/common/ItemIcon/index.vue'
@@ -15,7 +15,7 @@ import {
   searchIgoutuIcons,
 } from '@/api/panel/itemIcon'
 import { apiRespErrMsg } from '@/utils/request/apiMessage'
-import { extractDomainParts, isImeComposing, normalizeNavigationUrl } from '@/utils/cmn'
+import { extractDomainParts, isImeComposing, isSafeNavigationUrl, normalizeNavigationUrl } from '@/utils/cmn'
 import { clampIconScale } from '@/utils/iconScale'
 import { t } from '@/locales'
 
@@ -85,6 +85,8 @@ const iconifySearchedQuery = ref('')
 const iconifySearchError = ref('')
 
 const siteUrlInput = ref((props.itemUrl || '').trim())
+const siteUrlInputRef = ref<InputInst | null>(null)
+const siteInputError = ref('')
 const siteCandidates = ref<Panel.SiteIconCandidate[]>([])
 const siteFetching = ref(false)
 const siteFetchedUrl = ref('')
@@ -92,6 +94,28 @@ const siteError = ref('')
 let siteAbort: AbortController | null = null
 let siteUrlTouched = false
 let isUnmounted = false
+
+function isValidCustomIconSrc(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed)
+    return true
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7F)
+      return false
+  }
+  if (/^data:image\/[a-z0-9.+-]+(?:;[a-z0-9=+-]+)*,/i.test(trimmed))
+    return true
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\'))
+    return true
+  try {
+    const parsed = new URL(trimmed)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.host)
+  }
+  catch {
+    return false
+  }
+}
 
 function resolveTabFromIcon(icon?: Panel.ItemIcon | null): EditorTab {
   if (icon?.itemType === 1)
@@ -108,6 +132,12 @@ function resolveTabFromIcon(icon?: Panel.ItemIcon | null): EditorTab {
 
 const localIcon = ref<Panel.ItemIcon>(normalizeIcon(props.itemIcon))
 const activeTab = ref<EditorTab>(resolveTabFromIcon(props.itemIcon))
+const customImageUrlError = computed(() => {
+  const src = (localIcon.value.src || '').trim()
+  if (!src)
+    return ''
+  return isValidCustomIconSrc(src) ? '' : t('iconItem.invalidImageUrl')
+})
 
 watch(
   () => props.itemUrl,
@@ -178,13 +208,30 @@ function cancelSiteFetch() {
   siteFetching.value = false
 }
 
-async function runSiteFetch(rawUrl: string) {
-  const u = normalizeNavigationUrl(rawUrl)
+async function runSiteFetch(rawUrl: string, fromUserAction = false) {
+  const trimmed = rawUrl.trim()
+  const u = normalizeNavigationUrl(trimmed)
   cancelSiteFetch()
   siteError.value = ''
-  if (!u) {
+  siteInputError.value = ''
+  if (!trimmed) {
     siteCandidates.value = []
     siteFetchedUrl.value = ''
+    if (fromUserAction) {
+      siteInputError.value = t('iconItem.siteIconUrlRequired')
+      ms.warning(siteInputError.value)
+      nextTick(() => siteUrlInputRef.value?.focus())
+    }
+    return
+  }
+  if (!isSafeNavigationUrl(u) || u.startsWith('/')) {
+    siteCandidates.value = []
+    siteFetchedUrl.value = ''
+    siteInputError.value = t('iconItem.invalidHttpUrl')
+    if (fromUserAction) {
+      ms.warning(siteInputError.value)
+      nextTick(() => siteUrlInputRef.value?.focus())
+    }
     return
   }
   if (siteUrlInput.value !== u)
@@ -289,7 +336,7 @@ function handleSiteFetchEnter(e: KeyboardEvent) {
   if (isImeComposing(e))
     return
   e.preventDefault()
-  runSiteFetch(siteUrlInput.value)
+  runSiteFetch(siteUrlInput.value, true)
 }
 
 function handleIconSearchEnter(e: KeyboardEvent) {
@@ -923,12 +970,14 @@ onBeforeUnmount(() => {
     <div v-if="activeTab === 'site'" class="sp-igoutu-box">
       <div class="sp-igoutu-search-bar">
         <NInput
+          ref="siteUrlInputRef"
           v-model:value="siteUrlInput"
           size="small"
           clearable
-          :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'go' }"
+          :status="(siteInputError || siteError) ? 'error' : undefined"
+          :input-props="{ 'type': 'url', 'inputmode': 'url', 'autocorrect': 'off', 'autocapitalize': 'none', 'spellcheck': false, 'enterkeyhint': 'go', 'aria-invalid': (siteInputError || siteError) ? 'true' : undefined }"
           :placeholder="$t('iconItem.siteIconPlaceholder')"
-          @update:value="() => { siteUrlTouched = true }"
+          @update:value="() => { siteUrlTouched = true; siteInputError = ''; siteError = '' }"
           @keydown.enter="handleSiteFetchEnter"
         >
           <template #prefix>
@@ -952,7 +1001,7 @@ onBeforeUnmount(() => {
           type="primary"
           :disabled="!siteUrlInput.trim()"
           :loading="siteFetching"
-          @click="runSiteFetch(siteUrlInput)"
+          @click="runSiteFetch(siteUrlInput, true)"
         >
           {{ $t('iconItem.siteIconFetch') }}
         </NButton>
@@ -1306,8 +1355,11 @@ onBeforeUnmount(() => {
         :value="localIcon.src"
         size="small"
         clearable
+        :status="customImageUrlError ? 'error' : undefined"
+        :input-props="{ 'aria-invalid': customImageUrlError ? 'true' : undefined }"
         :placeholder="$t('iconItem.inputIconUrlOrUpload')"
         @update:value="(v: string) => emitIcon({ itemType: 2, src: v })"
+        @blur="() => { if (customImageUrlError) ms.warning(customImageUrlError) }"
       />
 
       <NUpload
