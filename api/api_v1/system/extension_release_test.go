@@ -145,3 +145,68 @@ func TestResolveLatestExtensionRelease_HTTPAndFallback(t *testing.T) {
 		t.Fatalf("unexpected fallback info: %+v", fb)
 	}
 }
+
+func TestPickLatestExtensionRelease_DedicatedExtWinsEvenWhenListedAfterPanelReleases(t *testing.T) {
+	// 复现 GitHub Releases API 实际排序：make_latest=false 的 ext-v1.0.1 被排在 v2.33 / v2.32 之后
+	releases := []githubReleasePayload{
+		{
+			TagName:     "v2.33",
+			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.33",
+			PublishedAt: "2026-12-06T10:36:03Z",
+			Assets: []githubReleaseAsset{
+				{
+					Name:               "ange-panel-extension.zip",
+					Size:               85163,
+					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.33/ange-panel-extension.zip",
+				},
+			},
+		},
+		{
+			TagName:     "v2.32",
+			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.32",
+			PublishedAt: "2026-12-06T10:13:32Z",
+			Assets: []githubReleaseAsset{
+				{
+					Name:               "ange-panel-extension.zip",
+					Size:               85163,
+					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.32/ange-panel-extension.zip",
+				},
+			},
+		},
+		{
+			TagName:     "ext-v1.0.1",
+			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/ext-v1.0.1",
+			PublishedAt: "2026-12-06T12:19:37Z",
+			Assets: []githubReleaseAsset{
+				{
+					Name:               "ange-panel-extension.zip",
+					Size:               85197,
+					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.1/ange-panel-extension.zip",
+				},
+			},
+		},
+		{
+			TagName:     "ext-v1.0.2",
+			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/ext-v1.0.2",
+			PublishedAt: "2026-12-06T13:00:00Z",
+			Assets: []githubReleaseAsset{
+				{
+					Name:               "ange-panel-extension.zip",
+					Size:               85250,
+					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.2/ange-panel-extension.zip",
+				},
+			},
+		},
+	}
+
+	info, ok := pickLatestExtensionRelease(releases)
+	if !ok {
+		t.Fatalf("expected dedicated extension release to be resolved")
+	}
+	if info.TagName != "ext-v1.0.2" || info.Version != "1.0.2" {
+		t.Fatalf("expected ext-v1.0.2, got tag=%q version=%q", info.TagName, info.Version)
+	}
+	if info.AssetSize != 85250 {
+		t.Fatalf("expected size 85250, got %d", info.AssetSize)
+	}
+}

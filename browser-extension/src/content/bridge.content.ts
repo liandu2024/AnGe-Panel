@@ -113,20 +113,81 @@ function postToPage(payload: Record<string, unknown>): void {
   }
 }
 
+function isExtensionContextValid(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id)
+  }
+  catch {
+    return false
+  }
+}
+
 function initBridge(): void {
-  if (!isCandidateAnGePanelPage())
+  if (!isCandidateAnGePanelPage() || !isExtensionContextValid())
     return
+
+  let tornDown = false
 
   function getExtensionVersion(): string {
     try {
-      return chrome.runtime.getManifest?.().version || '1.0.1'
+      return chrome.runtime.getManifest?.().version || '1.0.2'
     }
     catch {
-      return '1.0.1'
+      return '1.0.2'
     }
   }
 
-  window.addEventListener('message', (event) => {
+  function teardownBridge(): void {
+    if (tornDown)
+      return
+    tornDown = true
+    window.removeEventListener('message', handleWindowMessage)
+  }
+
+  function safeSendRuntimeMessage<T = unknown>(
+    payload: Record<string, unknown>,
+    onResponse?: (resp?: T, runtimeError?: string) => void,
+    onInvalidated?: () => void,
+  ): void {
+    if (tornDown || !isExtensionContextValid()) {
+      teardownBridge()
+      onInvalidated?.()
+      return
+    }
+    try {
+      chrome.runtime.sendMessage(payload, (resp?: T) => {
+        let errMsg = ''
+        try {
+          if (!isExtensionContextValid()) {
+            teardownBridge()
+            onInvalidated?.()
+            return
+          }
+          errMsg = chrome.runtime.lastError?.message || ''
+        }
+        catch {
+          teardownBridge()
+          onInvalidated?.()
+          return
+        }
+        if (errMsg && /Extension context invalidated/i.test(errMsg)) {
+          teardownBridge()
+          onInvalidated?.()
+          return
+        }
+        onResponse?.(resp, errMsg)
+      })
+    }
+    catch {
+      // 扩展在已打开页面期间被刷新或更新时，旧内容脚本上下文失效，静默卸载监听器避免控制台报错
+      teardownBridge()
+      onInvalidated?.()
+    }
+  }
+
+  function handleWindowMessage(event: MessageEvent): void {
+    if (tornDown)
+      return
     if (event.source !== window || event.origin !== window.location.origin)
       return
     const data = event.data as Record<string, unknown> | null
@@ -135,10 +196,10 @@ function initBridge(): void {
 
     if (data.type === 'ANGE_PANEL_STATUS_PING') {
       const requestId = typeof data.requestId === 'string' ? data.requestId : ''
-      chrome.runtime.sendMessage(
+      safeSendRuntimeMessage<{ ok?: boolean; session?: { origin?: string; username?: string } | null }>(
         { type: 'GET_STATE' },
-        (resp?: { ok?: boolean; session?: { origin?: string; username?: string } | null }) => {
-          if (chrome.runtime.lastError)
+        (resp, runtimeError) => {
+          if (runtimeError)
             return
           const session = resp?.session || null
           const connectedOrigin = session?.origin || ''
@@ -176,7 +237,13 @@ function initBridge(): void {
         return
       }
 
-      chrome.runtime.sendMessage(
+      safeSendRuntimeMessage<{
+        connected?: boolean
+        isNewConnection?: boolean
+        switched?: boolean
+        session?: { origin?: string; username?: string }
+        reason?: string
+      }>(
         {
           type: 'PAIR_CANDIDATE',
           origin: window.location.origin,
@@ -187,20 +254,14 @@ function initBridge(): void {
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
         },
-        (resp?: {
-          connected?: boolean
-          isNewConnection?: boolean
-          switched?: boolean
-          session?: { origin?: string; username?: string }
-          reason?: string
-        }) => {
-          if (chrome.runtime.lastError) {
+        (resp, runtimeError) => {
+          if (runtimeError) {
             postToPage({
               type: 'ANGE_EXT_CONNECT_RESULT',
               requestId,
               ok: false,
               version: getExtensionVersion(),
-              reason: chrome.runtime.lastError.message || 'runtime_error',
+              reason: runtimeError || 'runtime_error',
             })
             return
           }
@@ -224,7 +285,7 @@ function initBridge(): void {
     if (data.type === 'ANGE_PANEL_SESSION' && typeof data.token === 'string' && data.token.trim()) {
       const appSetting = readLocalAppSetting()
       const radiusSetting = readLocalPanelRadius()
-      chrome.runtime.sendMessage(
+      safeSendRuntimeMessage<{ connected?: boolean; isNewConnection?: boolean; switched?: boolean }>(
         {
           type: 'PAIR_CANDIDATE',
           origin: window.location.origin,
@@ -235,8 +296,8 @@ function initBridge(): void {
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
         },
-        (resp?: { connected?: boolean; isNewConnection?: boolean; switched?: boolean }) => {
-          if (chrome.runtime.lastError)
+        (resp, runtimeError) => {
+          if (runtimeError)
             return
           if (resp?.connected) {
             postToPage({
@@ -251,75 +312,88 @@ function initBridge(): void {
     }
 
     if (data.type === 'ANGE_PANEL_SETTINGS') {
-      chrome.runtime.sendMessage({
+      safeSendRuntimeMessage({
         type: 'PANEL_SETTINGS_SYNC',
         origin: window.location.origin,
         theme: typeof data.theme === 'string' ? data.theme : undefined,
         language: typeof data.language === 'string' ? data.language : undefined,
         globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : undefined,
         globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : undefined,
-      }, () => {
-        void chrome.runtime.lastError
       })
       return
     }
 
     if (data.type === 'ANGE_PANEL_LOGOUT') {
-      chrome.runtime.sendMessage({
+      safeSendRuntimeMessage({
         type: 'SESSION_LOGOUT',
         origin: window.location.origin,
-      }, () => {
-        void chrome.runtime.lastError
       })
     }
-  })
+  }
 
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!msg || typeof msg !== 'object')
-      return false
+  window.addEventListener('message', handleWindowMessage)
 
-    if (msg.type === 'ANGE_SW_PROBE') {
-      const auth = readLegacyLocalAuth()
-      const app = readLocalAppSetting()
-      const radius = readLocalPanelRadius()
-      if (auth) {
-        sendResponse({
-          found: true,
-          origin: window.location.origin,
-          token: auth.token,
-          username: auth.username,
-          theme: app.theme,
-          language: app.language,
-          globalRadiusEnabled: radius.globalRadiusEnabled,
-          globalRadiusPx: radius.globalRadiusPx,
+  try {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (tornDown || !isExtensionContextValid()) {
+        teardownBridge()
+        return false
+      }
+      if (!msg || typeof msg !== 'object')
+        return false
+
+      if (msg.type === 'ANGE_SW_PROBE') {
+        const auth = readLegacyLocalAuth()
+        const app = readLocalAppSetting()
+        const radius = readLocalPanelRadius()
+        try {
+          if (auth) {
+            sendResponse({
+              found: true,
+              origin: window.location.origin,
+              token: auth.token,
+              username: auth.username,
+              theme: app.theme,
+              language: app.language,
+              globalRadiusEnabled: radius.globalRadiusEnabled,
+              globalRadiusPx: radius.globalRadiusPx,
+            })
+          }
+          else {
+            sendResponse({ found: false })
+          }
+        }
+        catch {
+          // ignore
+        }
+        return false
+      }
+
+      if (msg.type === 'ANGE_SW_PAIRED_ACK') {
+        postToPage({
+          type: 'ANGE_EXT_CONNECTED',
+          isNewConnection: Boolean(msg.isNewConnection),
+          switched: Boolean(msg.switched),
         })
+        return false
       }
-      else {
-        sendResponse({ found: false })
+
+      if (msg.type === 'ANGE_SW_DATA_UPDATED') {
+        postToPage({
+          type: 'ANGE_EXT_DATA_UPDATED',
+          action: msg.action,
+          count: msg.count,
+        })
+        return false
       }
-      return false
-    }
 
-    if (msg.type === 'ANGE_SW_PAIRED_ACK') {
-      postToPage({
-        type: 'ANGE_EXT_CONNECTED',
-        isNewConnection: Boolean(msg.isNewConnection),
-        switched: Boolean(msg.switched),
-      })
       return false
-    }
-
-    if (msg.type === 'ANGE_SW_DATA_UPDATED') {
-      postToPage({
-        type: 'ANGE_EXT_DATA_UPDATED',
-        action: msg.action,
-        count: msg.count,
-      })
-      return false
-    }
-
-    return false
-  })
+    })
+  }
+  catch {
+    teardownBridge()
+    return
+  }
 
   postToPage({ type: 'ANGE_EXT_READY', version: getExtensionVersion() })
   postToPage({ type: 'ANGE_EXT_PROBE' })
@@ -329,7 +403,7 @@ function initBridge(): void {
   if (legacyAuth && !document.querySelector('script[src*="extension-bridge.js"]')) {
     const appSetting = readLocalAppSetting()
     const radiusSetting = readLocalPanelRadius()
-    chrome.runtime.sendMessage({
+    safeSendRuntimeMessage({
       type: 'PAIR_CANDIDATE',
       origin: window.location.origin,
       token: legacyAuth.token,
@@ -338,8 +412,6 @@ function initBridge(): void {
       language: appSetting.language,
       globalRadiusEnabled: radiusSetting.globalRadiusEnabled,
       globalRadiusPx: radiusSetting.globalRadiusPx,
-    }, () => {
-      void chrome.runtime.lastError
     })
   }
 }

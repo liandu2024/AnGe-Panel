@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	defaultExtensionReleasesAPIURL = "https://api.github.com/repos/" + defaultUpdateRepo + "/releases?per_page=20"
+	defaultExtensionReleasesAPIURL = "https://api.github.com/repos/" + defaultUpdateRepo + "/releases?per_page=50"
 	defaultExtensionDownloadURL    = "https://github.com/" + defaultUpdateRepo + "/releases/latest/download/ange-panel-extension.zip"
 	defaultExtensionReleasesPage   = "https://github.com/" + defaultUpdateRepo + "/releases"
 	extensionReleaseCacheTTL       = 3 * time.Minute
@@ -88,7 +88,40 @@ func extractExtensionVersionLabel(tagName, assetName string) string {
 	return normalizeVersionString(tag)
 }
 
+func isDedicatedExtensionTag(tagName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(tagName))
+	for _, prefix := range []string{"ext-v", "extension-v", "ext-", "extension-"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseReleaseTimestamp(publishedAt, createdAt string) time.Time {
+	for _, raw := range []string{publishedAt, createdAt} {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if ts, err := time.Parse(time.RFC3339, s); err == nil {
+			return ts
+		}
+	}
+	return time.Time{}
+}
+
 func pickLatestExtensionRelease(releases []githubReleasePayload) (ExtensionReleaseInfo, bool) {
+	var (
+		hasExt      bool
+		bestExt     ExtensionReleaseInfo
+		bestExtTime time.Time
+
+		hasPanel      bool
+		bestPanel     ExtensionReleaseInfo
+		bestPanelTime time.Time
+	)
+
 	for _, rel := range releases {
 		if rel.Draft {
 			continue
@@ -118,7 +151,7 @@ func pickLatestExtensionRelease(releases []githubReleasePayload) (ExtensionRelea
 		if !isTrustedGitHubExtensionURL(releaseURL) {
 			releaseURL = defaultExtensionReleasesPage
 		}
-		return ExtensionReleaseInfo{
+		cand := ExtensionReleaseInfo{
 			TagName:     strings.TrimSpace(rel.TagName),
 			Version:     extractExtensionVersionLabel(rel.TagName, chosen.Name),
 			AssetName:   strings.TrimSpace(chosen.Name),
@@ -127,7 +160,48 @@ func pickLatestExtensionRelease(releases []githubReleasePayload) (ExtensionRelea
 			ReleaseUrl:  releaseURL,
 			PublishedAt: strings.TrimSpace(rel.PublishedAt),
 			Source:      "github_api",
-		}, true
+		}
+		candTime := parseReleaseTimestamp(rel.PublishedAt, rel.CreatedAt)
+
+		// GitHub Releases API 会将 make_latest=false 的独立扩展发布（ext-v*）排在主程序发布之后，
+		// 因此不能直接取列表首项：存在独立扩展发布时始终优先在 ext-v* 中按版本号/发布时间取最新，
+		// 仅在无独立扩展发布时回退到最新的主程序附带扩展发布。
+		if isDedicatedExtensionTag(cand.TagName) {
+			if !hasExt {
+				hasExt = true
+				bestExt = cand
+				bestExtTime = candTime
+				continue
+			}
+			cmp := compareVersions(cand.Version, bestExt.Version)
+			if cmp > 0 || (cmp == 0 && candTime.After(bestExtTime)) {
+				bestExt = cand
+				bestExtTime = candTime
+			}
+			continue
+		}
+
+		if !hasPanel {
+			hasPanel = true
+			bestPanel = cand
+			bestPanelTime = candTime
+			continue
+		}
+		if !candTime.IsZero() || !bestPanelTime.IsZero() {
+			if candTime.After(bestPanelTime) {
+				bestPanel = cand
+				bestPanelTime = candTime
+			}
+		} else if compareVersions(cand.Version, bestPanel.Version) > 0 {
+			bestPanel = cand
+		}
+	}
+
+	if hasExt {
+		return bestExt, true
+	}
+	if hasPanel {
+		return bestPanel, true
 	}
 	return ExtensionReleaseInfo{}, false
 }

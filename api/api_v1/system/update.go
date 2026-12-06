@@ -57,6 +57,7 @@ type githubReleasePayload struct {
 	Name        string               `json:"name"`
 	Body        string               `json:"body"`
 	HTMLURL     string               `json:"html_url"`
+	CreatedAt   string               `json:"created_at"`
 	PublishedAt string               `json:"published_at"`
 	Draft       bool                 `json:"draft"`
 	Prerelease  bool                 `json:"prerelease"`
