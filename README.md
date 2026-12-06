@@ -212,6 +212,107 @@ docker run -d --name ange-panel --restart=unless-stopped \
   ghcr.io/liandu2024/ange-panel:latest
 ```
 
+> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3005`；使用 `--network host` 模式时可通过 `-e ANGE_PORT=8080` 直接指定容器监听端口。
+
+---
+
+## 🐧 Linux 原生部署（支持自定义端口）
+
+提供零依赖纯 Go 静态单二进制（内嵌前端资源，无需 Node/Docker），原生支持 **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** 等发行版，覆盖 `amd64`、`arm64`、`armv7`、`386`、`riscv64` 架构。
+
+### 一键安装（交互或参数指定自定义端口）
+
+```bash
+# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3005 与 /opt/ange-panel）
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh
+
+# 或非交互直接指定自定义端口与数据目录（示例：8080 端口）
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/ange-panel
+```
+
+> 国内网络可前置镜像加速变量：`GH_PROXY=https://gh-proxy.com/ curl -fsSL ...`
+
+### 常用维护（改端口 / 无损升级 / 卸载 / 日志）
+
+```bash
+# 随时修改监听端口并自动重启
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
+
+# 保留数据目录与自定义端口无损升级
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
+
+# 卸载服务与程序（默认保留数据目录；加 --purge 可一并清除数据）
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
+
+# 查看服务状态与实时日志 / 重置管理员密码
+sudo systemctl status ange-panel
+sudo journalctl -u ange-panel -f
+sudo /usr/local/bin/ange-panel -data-dir /opt/ange-panel -password-reset
+```
+
+---
+
+## 📡 OpenWrt 路由器部署（procd + UCI + `.ipk` + LuCI）
+
+专为 OpenWrt 21.02–24.10+ / Snapshot（同时兼容 `opkg` 与 `apk`）/ ImmortalWrt / iStoreOS 优化：
+- **零 CGO 全静态运行**，直接兼容 OpenWrt musl 环境；
+- **闪存友好**：默认不打包 25MB 静态壁纸种子且关闭本地日志文件（日志直进内存 `logread`），避免写满或磨损路由器 Flash；
+- **优雅停机**：收到 `SIGTERM` 自动排空请求并执行 SQLite `WAL checkpoint`，降低路由器重启丢数据风险。
+
+### 方式一：一键安装脚本（推荐，自动识别架构并同步配置 procd / UCI / LuCI）
+
+```sh
+# 默认端口 3005 安装
+sh -c "$(wget -qO- https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-openwrt.sh)"
+
+# 指定自定义端口（如 8080）与外挂存储数据目录（适合内置 Flash 较小的路由器）
+wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-openwrt.sh
+sh /tmp/install-openwrt.sh --port 8080 --data-dir /mnt/sda1/ange-panel
+```
+
+### 方式二：安装 Release 中的 `.ipk` 软件包（OpenWrt 21.02–24.10 `opkg`）
+
+> OpenWrt 25.x 已切换为 `apk` 包管理器，推荐使用上方「方式一」一键脚本；OpenWrt 21.02–24.10（`opkg`）两种方式均可。
+
+从 [GitHub Releases](https://github.com/liandu2024/AnGe-Panel/releases) 下载对应架构的 `ange-panel_<版本>_<架构>.ipk` 及架构无关的 `luci-app-ange-panel_<版本>_all.ipk`：
+
+```sh
+opkg install ange-panel_*_*.ipk luci-app-ange-panel_*_all.ipk
+```
+
+安装完成后刷新 OpenWrt 管理后台，即可在 **「服务 → AnGe-Panel」** 中可视化开关服务、修改自定义端口/数据目录并一键打开面板。
+
+### OpenWrt 修改端口与日常管理
+
+```sh
+# 通过 UCI 一行修改自定义端口并自动重载生效
+uci set ange-panel.main.port='8080'
+uci commit ange-panel
+/etc/init.d/ange-panel restart
+
+# 查看运行日志（内存循环日志，不写闪存）
+logread -e ange-panel
+
+# 无损升级（保留自定义端口与数据目录）
+sh /tmp/install-openwrt.sh --upgrade
+```
+
+---
+
+## ⚙️ 命令行参数与环境变量参考
+
+自定义监听端口优先级（由高到低）：**`-port` 参数 > `ANGE_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3005`**。
+
+| 参数 | 环境变量 | 说明 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `-port` | `ANGE_PORT` | 自定义 HTTP 监听端口（1–65535） | `3005`（或 `conf.ini`） |
+| `-host` | `ANGE_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
+| `-data-dir` | `ANGE_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
+| `-web-dir` | `ANGE_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
+| `-log-file` | `ANGE_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
+| `-version` | — | 查看版本号与编译架构后退出 | — |
+| `-password-reset` | — | 重置首位管理员密码（可搭配 `-data-dir` 使用） | — |
+
 ---
 
 ## 🔐 首次登录

@@ -2,6 +2,7 @@ package runlog
 
 import (
 	"os"
+	"path/filepath"
 	"sun-panel/global"
 	"sun-panel/lib/cmn"
 
@@ -9,11 +10,6 @@ import (
 )
 
 func InitRunlog(runmode string, filePath string) (*zap.SugaredLogger, error) {
-
-	runtimePath := "./runtime/runlog"
-	if err := os.MkdirAll(runtimePath, 0777); err != nil {
-		return nil, err
-	}
 	var level zap.AtomicLevel
 	if runmode == "debug" {
 		level = zap.NewAtomicLevelAt(zap.DebugLevel)
@@ -21,6 +17,15 @@ func InitRunlog(runmode string, filePath string) (*zap.SugaredLogger, error) {
 		level = global.LoggerLevel
 	}
 
-	logger := cmn.InitLogger(runtimePath+"/"+filePath, level)
+	if !global.LogToFile {
+		return cmn.InitLoggerWithOptions("", level, false), nil
+	}
+
+	runtimePath := "./runtime/runlog"
+	if err := os.MkdirAll(runtimePath, 0755); err != nil {
+		return nil, err
+	}
+
+	logger := cmn.InitLoggerWithOptions(filepath.Join(runtimePath, filePath), level, true)
 	return logger, nil
 }

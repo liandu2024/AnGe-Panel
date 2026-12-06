@@ -4,16 +4,16 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"path"
+	"path/filepath"
+	"strings"
 	"sun-panel/lib/cmn"
 	"sun-panel/models"
 	"sun-panel/models/datatype"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
 	_ "gorm.io/driver/mysql"
-	"gorm.io/driver/sqlite"
-	_ "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
@@ -39,6 +39,7 @@ type MySQLConfig struct {
 
 type SQLiteConfig struct {
 	Filename string
+	SeedDir  string
 }
 
 func DbInit(dbClient DbClient) (db *gorm.DB, dbErr error) {
@@ -81,13 +82,17 @@ func (d *MySQLConfig) Connect() (db *gorm.DB, err error) {
 func (d *SQLiteConfig) Connect() (db *gorm.DB, err error) {
 	filePath := d.Filename
 
-	// If database file does not exist, try to seed it from ./seed/database/database.db
+	// If database file does not exist, try to seed it from seed/database/database.db
 	// This provides a safe, deterministic “base template” without overwriting existing user data.
 	if ok, _ := cmn.PathExists(filePath); !ok {
-		seedDb := path.Join("seed", "database", "database.db")
+		seedBase := strings.TrimSpace(d.SeedDir)
+		if seedBase == "" {
+			seedBase = "seed"
+		}
+		seedDb := filepath.Join(seedBase, "database", "database.db")
 		if seedOk, _ := cmn.PathExists(seedDb); seedOk {
 			// ensure parent dir exists
-			_ = os.MkdirAll(path.Dir(filePath), 0700)
+			_ = os.MkdirAll(filepath.Dir(filePath), 0700)
 			if errCopy := copyFile(seedDb, filePath); errCopy != nil {
 				// do not hard fail; fallback to empty db creation
 				log.Println("seed db copy failed:", errCopy)
@@ -96,12 +101,13 @@ func (d *SQLiteConfig) Connect() (db *gorm.DB, err error) {
 	}
 
 	exists := false
-	if exists, err = cmn.PathExists(path.Dir(filePath)); err != nil {
+	parentDir := filepath.Dir(filePath)
+	if exists, err = cmn.PathExists(parentDir); err != nil {
 		return
 	} else {
 		// 创建文件夹
 		if !exists {
-			if err = os.MkdirAll(path.Dir(filePath), 0700); err != nil {
+			if err = os.MkdirAll(parentDir, 0700); err != nil {
 				return
 			}
 		}
@@ -132,6 +138,23 @@ func (d *SQLiteConfig) Connect() (db *gorm.DB, err error) {
 	}
 
 	return
+}
+
+// CloseDatabase 优雅关闭数据库连接；针对 SQLite 先执行 WAL checkpoint(TRUNCATE) 确保路由器/主机停机不丢数据。
+func CloseDatabase(db *gorm.DB) error {
+	if db == nil {
+		return nil
+	}
+	if db.Dialector != nil && strings.EqualFold(db.Dialector.Name(), "sqlite") {
+		if err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error; err != nil {
+			log.Printf("sqlite wal_checkpoint warning: %v", err)
+		}
+	}
+	sqlDb, err := db.DB()
+	if err != nil || sqlDb == nil {
+		return err
+	}
+	return sqlDb.Close()
 }
 
 // 日志

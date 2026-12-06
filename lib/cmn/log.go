@@ -6,6 +6,9 @@ import (
 	"log"
 	"os"
 	"path"
+	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -216,11 +219,100 @@ func (t *LogStruct) Error(content ...string) {
 // 	return str
 // }
 
-// TODO(GgoCoder) 日志轮转
+const defaultMaxLogFileBytes int64 = 5 * 1024 * 1024 // 单日志文件上限 5MB（最多保留 1 份 .1 备份，封顶 ~10MB）
+
+// rotatingFileWriter 零外依赖的轻量滚动日志写入器，避免长期运行撑爆磁盘或路由器 Flash。
+type rotatingFileWriter struct {
+	mu       sync.Mutex
+	fileName string
+	maxBytes int64
+	file     *os.File
+	size     int64
+}
+
+func newRotatingFileWriter(fileName string, maxBytes int64) (*rotatingFileWriter, error) {
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxLogFileBytes
+	}
+	w := &rotatingFileWriter{
+		fileName: fileName,
+		maxBytes: maxBytes,
+	}
+	if err := w.openLocked(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (w *rotatingFileWriter) openLocked() error {
+	if err := os.MkdirAll(filepath.Dir(w.fileName), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(w.fileName, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
+	if err != nil {
+		return err
+	}
+	var sz int64
+	if st, err := f.Stat(); err == nil {
+		sz = st.Size()
+	}
+	w.file = f
+	w.size = sz
+	return nil
+}
+
+func (w *rotatingFileWriter) rotateLocked() error {
+	if w.file != nil {
+		_ = w.file.Close()
+		w.file = nil
+	}
+	backup := w.fileName + ".1"
+	_ = os.Remove(backup)
+	_ = os.Rename(w.fileName, backup)
+	return w.openLocked()
+}
+
+func (w *rotatingFileWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		if err := w.openLocked(); err != nil {
+			return 0, err
+		}
+	}
+	if w.size+int64(len(p)) > w.maxBytes && w.size > 0 {
+		if err := w.rotateLocked(); err != nil {
+			return 0, err
+		}
+	}
+	n, err := w.file.Write(p)
+	w.size += int64(n)
+	return n, err
+}
+
+func (w *rotatingFileWriter) Sync() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file != nil {
+		return w.file.Sync()
+	}
+	return nil
+}
+
 func InitLogger(fileName string, level zapcore.LevelEnabler) *zap.SugaredLogger {
-	fileWriteSyncer := getLogWriter(fileName)
+	return InitLoggerWithOptions(fileName, level, true)
+}
+
+func InitLoggerWithOptions(fileName string, level zapcore.LevelEnabler, writeFile bool) *zap.SugaredLogger {
 	encoder := getEncoder()
-	core := zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(fileWriteSyncer, zapcore.AddSync(os.Stdout)), level)
+	var syncer zapcore.WriteSyncer
+	if writeFile && strings.TrimSpace(fileName) != "" {
+		fileWriteSyncer := getLogWriter(fileName)
+		syncer = zapcore.NewMultiWriteSyncer(fileWriteSyncer, zapcore.AddSync(os.Stdout))
+	} else {
+		syncer = zapcore.AddSync(os.Stdout)
+	}
+	core := zapcore.NewCore(encoder, syncer, level)
 	logger := zap.New(core, zap.AddCaller())
 	return logger.Sugar()
 }
@@ -233,9 +325,9 @@ func getEncoder() zapcore.Encoder {
 }
 
 func getLogWriter(fileName string) zapcore.WriteSyncer {
-	file, err := os.OpenFile(fileName, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
+	w, err := newRotatingFileWriter(fileName, defaultMaxLogFileBytes)
 	if err != nil {
-		log.Panic("failed to create log file", fileName)
+		log.Panic("failed to create log file", fileName, err)
 	}
-	return zapcore.AddSync(file)
+	return w
 }

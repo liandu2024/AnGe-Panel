@@ -1,0 +1,14 @@
+{
+	"admin/services/ange-panel": {
+		"title": "AnGe-Panel",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "ange-panel"
+		},
+		"depends": {
+			"acl": [ "luci-app-ange-panel" ],
+			"uci": { "ange-panel": true }
+		}
+	}
+}

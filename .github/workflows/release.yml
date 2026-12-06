@@ -4,31 +4,118 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag (e.g. v2.26)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  create-release:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Verify frontend bundle and run Go tests
+        run: |
+          test -f dist/index.html
+          CGO_ENABLED=0 go test ./...
+
+      - name: Build multi-arch static binaries & Linux / OpenWrt packages
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG_NAME#v}"
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+
+          mkdir -p release-bin release-assets
+
+          build_one() {
+            local goarch="$1"
+            local goarm="$2"
+            local label="$3"
+            local out_bin="release-bin/ange-panel_${label}"
+            echo "Building linux/${label} (GOARCH=${goarch} GOARM=${goarm})..."
+            if [ -n "$goarm" ]; then
+              CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM="$goarm" \
+                go build -trimpath \
+                -ldflags="-s -w -X sun-panel/global.RUNCODE=release -X sun-panel/global.BUILDCOMMIT=${SHORT_SHA}" \
+                -o "$out_bin" ./main.go
+            else
+              CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+                go build -trimpath \
+                -ldflags="-s -w -X sun-panel/global.RUNCODE=release -X sun-panel/global.BUILDCOMMIT=${SHORT_SHA}" \
+                -o "$out_bin" ./main.go
+            fi
+
+            local stage="release-bin/stage_${label}"
+            mkdir -p "$stage"
+            cp "$out_bin" "${stage}/ange-panel"
+            chmod 0755 "${stage}/ange-panel"
+            cp deploy/linux/ange-panel.service "${stage}/ange-panel.service"
+            tar -czf "release-assets/ange-panel_${VERSION}_linux_${label}.tar.gz" \
+              -C "$stage" ange-panel ange-panel.service
+          }
+
+          build_one amd64   ""  amd64
+          build_one arm64   ""  arm64
+          build_one arm     "7" armv7
+          build_one 386     ""  386
+          build_one riscv64 ""  riscv64
+
+          # Build OpenWrt .ipk packages (no SDK required)
+          chmod +x deploy/openwrt/build-ipk.sh
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_amd64   --arch x86_64                  --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_generic         --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_cortex-a53      --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_cortex-a72      --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_armv7   --arch arm_cortex-a7_neon-vfpv4 --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_armv7   --arch arm_cortex-a9_vfpv3-d16  --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_386     --arch i386_pentium4           --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_riscv64 --arch riscv64_riscv64         --out release-assets
+          ./deploy/openwrt/build-ipk.sh --luci --version "$VERSION" --out release-assets
+
+          (cd release-assets && sha256sum *.tar.gz *.ipk > SHA256SUMS.txt)
+          ls -lh release-assets
+
       - name: Prepare release notes
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG_NAME#v}"
           awk -v heading="## v${VERSION}" '
             $0 == heading { found = 1; print; next }
             found && /^## v/ { exit }
             found { print }
           ' UPDATELOG.md > release-notes.md
           if ! test -s release-notes.md; then
-            printf '%s\n' "$GITHUB_REF_NAME" > release-notes.md
+            printf '%s\n' "$TAG_NAME" > release-notes.md
           fi
 
-      - name: Create GitHub Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ github.ref_name }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           body_path: release-notes.md
+          files: |
+            release-assets/*.tar.gz
+            release-assets/*.ipk
+            release-assets/SHA256SUMS.txt

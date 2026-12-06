@@ -64,14 +64,20 @@ export interface ImportOverwriteGroupPayload {
   items: Panel.ItemInfo[]
 }
 
-export function importOverwrite<T>(groups: ImportOverwriteGroupPayload[]) {
+export interface ImportGroupResult {
+  groups: number
+  items: number
+  skippedItems?: number
+}
+
+export function importOverwrite<T = ImportGroupResult>(groups: ImportOverwriteGroupPayload[]) {
   return post<T>({
     url: '/panel/itemIcon/importOverwrite',
     data: { groups },
   })
 }
 
-export function importAppend<T>(groups: ImportOverwriteGroupPayload[]) {
+export function importAppend<T = ImportGroupResult>(groups: ImportOverwriteGroupPayload[]) {
   return post<T>({
     url: '/panel/itemIcon/importAppend',
     data: { groups },
@@ -81,6 +87,7 @@ export function importAppend<T>(groups: ImportOverwriteGroupPayload[]) {
 export interface BackupZipImportResult {
   groups: number
   items: number
+  skippedItems?: number
   files: number
   styleRestored: boolean
 }

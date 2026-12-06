@@ -1,24 +1,75 @@
 package router
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"strings"
 	"sun-panel/global"
+	"sun-panel/initialize/database"
 	"sun-panel/router/openness"
 	"sun-panel/router/panel"
 	"sun-panel/router/system"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 const svgSandboxCSPHeader = "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+
+type webAssetSource struct {
+	diskDir    string
+	embedFS    fs.FS
+	customDirs []string
+}
+
+func resolveWebAssetSource() webAssetSource {
+	hasIndex := func(dir string) bool {
+		if strings.TrimSpace(dir) == "" {
+			return false
+		}
+		st, err := os.Stat(filepath.Join(dir, "index.html"))
+		return err == nil && !st.IsDir()
+	}
+
+	if hasIndex(global.WebDir) {
+		return webAssetSource{
+			diskDir:    global.WebDir,
+			embedFS:    global.EmbeddedWebFS,
+			customDirs: []string{filepath.Join(global.WebDir, "custom"), "./custom"},
+		}
+	}
+	if hasIndex("./web") {
+		return webAssetSource{
+			diskDir:    "./web",
+			embedFS:    global.EmbeddedWebFS,
+			customDirs: []string{filepath.Join("./web", "custom"), "./custom"},
+		}
+	}
+	if global.EmbeddedWebFS != nil {
+		return webAssetSource{
+			embedFS:    global.EmbeddedWebFS,
+			customDirs: []string{filepath.Join("./web", "custom"), "./custom"},
+		}
+	}
+	return webAssetSource{
+		diskDir:    "./web",
+		customDirs: []string{filepath.Join("./web", "custom"), "./custom"},
+	}
+}
 
 func normalizeUploadMountPath(sourcePath string) (cleanMountPath, cleanMountPrefix string) {
 	trimmed := strings.TrimSpace(sourcePath)
@@ -95,13 +146,60 @@ func resolveSafeSubPath(baseDir, relPath string) (string, bool) {
 	return absTarget, true
 }
 
-// 初始化总路由
-func InitRouters(addr string) error {
+func serveSingleWebFile(src webAssetSource, relPath string) gin.HandlerFunc {
+	cleanRel := strings.TrimPrefix(path.Clean("/"+relPath), "/")
+	return func(c *gin.Context) {
+		if src.diskDir != "" {
+			if safePath, ok := resolveSafeSubPath(src.diskDir, cleanRel); ok {
+				if st, err := os.Stat(safePath); err == nil && !st.IsDir() {
+					c.File(safePath)
+					return
+				}
+			}
+		}
+		if src.embedFS != nil {
+			data, err := fs.ReadFile(src.embedFS, cleanRel)
+			if err == nil {
+				if ct := mime.TypeByExtension(path.Ext(cleanRel)); ct != "" {
+					c.Header("Content-Type", ct)
+				}
+				http.ServeContent(c.Writer, c.Request, path.Base(cleanRel), time.Time{}, bytes.NewReader(data))
+				return
+			}
+		}
+		c.Status(http.StatusNotFound)
+	}
+}
+
+func mountWebSubDir(r *gin.Engine, routePrefix string, src webAssetSource, subDir string) {
+	if src.diskDir != "" {
+		diskSub := filepath.Join(src.diskDir, subDir)
+		if st, err := os.Stat(diskSub); err == nil && st.IsDir() {
+			r.Static(routePrefix, diskSub)
+			return
+		}
+	}
+	if src.embedFS != nil {
+		if sub, err := fs.Sub(src.embedFS, subDir); err == nil {
+			r.StaticFS(routePrefix, http.FS(sub))
+			return
+		}
+	}
+	if src.diskDir != "" {
+		r.Static(routePrefix, filepath.Join(src.diskDir, subDir))
+	}
+}
+
+// BuildEngine 构建并返回配置完成的 Gin 引擎（支持磁盘与内嵌双源静态资源）。
+func BuildEngine() (*gin.Engine, webAssetSource) {
 	router := gin.Default()
 	configureTrustedProxies(router)
 
 	// 先计算上传目录挂载路径，供静态安全/缓存头中间件复用
-	sourcePath := strings.TrimSpace(global.Config.GetValueString("base", "source_path"))
+	sourcePath := ""
+	if global.Config != nil {
+		sourcePath = strings.TrimSpace(global.Config.GetValueString("base", "source_path"))
+	}
 	if sourcePath == "" {
 		sourcePath = "./uploads"
 	}
@@ -116,17 +214,31 @@ func InitRouters(addr string) error {
 	panel.Init(routerGroup)
 	openness.Init(routerGroup)
 
-	// WEB文件服务
+	// WEB 文件服务（优先外部 web 目录，不存在时无缝回退内置 dist/ 资源）
+	webSrc := resolveWebAssetSource()
 	{
-		webPath := "./web"
-		indexHandler := serveIndexHTML(webPath)
+		indexHandler := serveIndexHTMLFromSource(webSrc)
 		router.GET("/", indexHandler)
 		router.HEAD("/", indexHandler)
 		router.GET("/index.html", indexHandler)
 		router.HEAD("/index.html", indexHandler)
-		router.StaticFile("/sw.js", webPath+"/sw.js")
-		router.StaticFile("/service-worker.js", webPath+"/service-worker.js")
-		router.Static("/assets", webPath+"/assets")
+
+		for _, singleFile := range []string{
+			"sw.js",
+			"service-worker.js",
+			"favicon.ico",
+			"favicon.svg",
+			"favicon-black.svg",
+			"logo.png",
+		} {
+			h := serveSingleWebFile(webSrc, singleFile)
+			router.GET("/"+singleFile, h)
+			router.HEAD("/"+singleFile, h)
+		}
+
+		mountWebSubDir(router, "/assets", webSrc, "assets")
+		mountWebSubDir(router, "/static", webSrc, "static")
+
 		router.GET("/custom/*filepath", func(c *gin.Context) {
 			reqPath := c.Param("filepath")
 			cleanRel := strings.TrimPrefix(path.Clean("/"+reqPath), "/")
@@ -134,14 +246,15 @@ func InitRouters(addr string) error {
 				c.Status(http.StatusNotFound)
 				return
 			}
-			customRoot := filepath.Join(webPath, "custom")
-			if safePath, ok := resolveSafeSubPath(customRoot, cleanRel); ok {
-				if st, err := os.Stat(safePath); err == nil && !st.IsDir() {
-					if strings.HasSuffix(strings.ToLower(safePath), ".svg") {
-						c.Header("Content-Security-Policy", svgSandboxCSPHeader)
+			for _, customRoot := range webSrc.customDirs {
+				if safePath, ok := resolveSafeSubPath(customRoot, cleanRel); ok {
+					if st, err := os.Stat(safePath); err == nil && !st.IsDir() {
+						if strings.HasSuffix(strings.ToLower(safePath), ".svg") {
+							c.Header("Content-Security-Policy", svgSandboxCSPHeader)
+						}
+						c.File(safePath)
+						return
 					}
-					c.File(safePath)
-					return
 				}
 			}
 			switch cleanRel {
@@ -153,15 +266,68 @@ func InitRouters(addr string) error {
 				c.Status(http.StatusNotFound)
 			}
 		})
-		router.StaticFile("/favicon.ico", webPath+"/favicon.ico")
-		router.StaticFile("/favicon.svg", webPath+"/favicon.svg")
 	}
 
 	// 上传的文件
 	router.Static(mountPath, sourcePath)
+	return router, webSrc
+}
 
-	global.Logger.Info("AnGe-Panel is Started.  Listening and serving HTTP on ", addr)
-	return router.Run(addr)
+// 初始化总路由并启动带优雅退出（SIGINT/SIGTERM -> HTTP Shutdown -> SQLite WAL Checkpoint）的 HTTP 服务
+func InitRouters(addr string) error {
+	engine, webSrc := BuildEngine()
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("failed to listen on %s (check if the port is already in use or requires elevated privileges): %w", addr, err)
+	}
+
+	srv := &http.Server{
+		Handler:           engine,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	webMode := "embedded"
+	if webSrc.diskDir != "" {
+		webMode = "disk:" + webSrc.diskDir
+	}
+	if global.Logger != nil {
+		global.Logger.Infof("AnGe-Panel is started. Listening on %s (dataDir=%s, web=%s)", addr, global.DataDir, webMode)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	serveErrCh := make(chan error, 1)
+	go func() {
+		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			serveErrCh <- serveErr
+			return
+		}
+		serveErrCh <- nil
+	}()
+
+	select {
+	case serveErr := <-serveErrCh:
+		_ = database.CloseDatabase(global.Db)
+		return serveErr
+	case <-ctx.Done():
+		if global.Logger != nil {
+			global.Logger.Info("Shutdown signal received, draining HTTP connections and checkpointing database...")
+		}
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if shutdownErr := srv.Shutdown(shutdownCtx); shutdownErr != nil && global.Logger != nil {
+			global.Logger.Warnf("HTTP graceful shutdown warning: %v", shutdownErr)
+		}
+		if dbErr := database.CloseDatabase(global.Db); dbErr != nil && global.Logger != nil {
+			global.Logger.Warnf("Database close warning: %v", dbErr)
+		}
+		if global.Logger != nil {
+			_ = global.Logger.Sync()
+		}
+		return nil
+	}
 }
 
 type statusAwareCacheWriter struct {
@@ -199,17 +365,27 @@ func (w *statusAwareCacheWriter) Write(data []byte) (int, error) {
 }
 
 type cachedIndexSnapshot struct {
-	indexMod time.Time
-	indexSz  int64
-	hasCSS   bool
-	hasJS    bool
-	body     []byte
-	etag     string
+	fromEmbed bool
+	indexMod  time.Time
+	indexSz   int64
+	hasCSS    bool
+	hasJS     bool
+	body      []byte
+	etag      string
 }
 
-// serveIndexHTML 提供入口文档；若用户未放置 custom/index.css 或 custom/index.js，则按需剔除对应标签以避免首屏无效阻塞请求，
-// 并基于 mtime 缓存渲染字节与强 ETag 以支持 If-None-Match 304 协商缓存。
+// serveIndexHTML 保持向后兼容（供历史测试及外部磁盘目录模式调用）。
 func serveIndexHTML(webPath string) gin.HandlerFunc {
+	return serveIndexHTMLFromSource(webAssetSource{
+		diskDir:    webPath,
+		customDirs: []string{filepath.Join(webPath, "custom")},
+	})
+}
+
+// serveIndexHTMLFromSource 提供入口文档，支持磁盘目录与内嵌 embed.FS 双源；
+// 若用户未放置 custom/index.css 或 custom/index.js，则按需剔除对应标签以避免首屏无效阻塞请求，
+// 并基于内容生成强 ETag 支持 If-None-Match 304 协商缓存。
+func serveIndexHTMLFromSource(src webAssetSource) gin.HandlerFunc {
 	const (
 		customCSSLink = `<link rel="stylesheet" href="/custom/index.css">`
 		customJSTag   = `<script defer src="/custom/index.js"></script>`
@@ -219,27 +395,62 @@ func serveIndexHTML(webPath string) gin.HandlerFunc {
 		snap cachedIndexSnapshot
 	)
 
-	fileExists := func(p string) bool {
-		st, err := os.Stat(p)
-		return err == nil && !st.IsDir()
+	customFileExists := func(name string) bool {
+		for _, dir := range src.customDirs {
+			if st, err := os.Stat(filepath.Join(dir, name)); err == nil && !st.IsDir() {
+				return true
+			}
+		}
+		return false
 	}
 
 	return func(c *gin.Context) {
-		indexPath := filepath.Join(webPath, "index.html")
-		idxStat, err := os.Stat(indexPath)
-		if err != nil || idxStat.IsDir() {
+		hasCSS := customFileExists("index.css")
+		hasJS := customFileExists("index.js")
+
+		var (
+			fromEmbed bool
+			idxMod    time.Time
+			idxSz     int64
+			indexPath string
+		)
+		if src.diskDir != "" {
+			indexPath = filepath.Join(src.diskDir, "index.html")
+			if idxStat, err := os.Stat(indexPath); err == nil && !idxStat.IsDir() {
+				idxMod = idxStat.ModTime()
+				idxSz = idxStat.Size()
+			} else if src.embedFS != nil {
+				fromEmbed = true
+			} else {
+				c.Status(http.StatusNotFound)
+				return
+			}
+		} else if src.embedFS != nil {
+			fromEmbed = true
+		} else {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		hasCSS := fileExists(filepath.Join(webPath, "custom", "index.css"))
-		hasJS := fileExists(filepath.Join(webPath, "custom", "index.js"))
 
 		mu.RLock()
 		cur := snap
 		mu.RUnlock()
 
-		if len(cur.body) == 0 || !cur.indexMod.Equal(idxStat.ModTime()) || cur.indexSz != idxStat.Size() || cur.hasCSS != hasCSS || cur.hasJS != hasJS {
-			raw, readErr := os.ReadFile(indexPath)
+		needRebuild := len(cur.body) == 0 || cur.fromEmbed != fromEmbed || cur.hasCSS != hasCSS || cur.hasJS != hasJS
+		if !fromEmbed {
+			needRebuild = needRebuild || !cur.indexMod.Equal(idxMod) || cur.indexSz != idxSz
+		}
+
+		if needRebuild {
+			var (
+				raw     []byte
+				readErr error
+			)
+			if fromEmbed {
+				raw, readErr = fs.ReadFile(src.embedFS, "index.html")
+			} else {
+				raw, readErr = os.ReadFile(indexPath)
+			}
 			if readErr != nil {
 				c.Status(http.StatusNotFound)
 				return
@@ -255,12 +466,13 @@ func serveIndexHTML(webPath string) gin.HandlerFunc {
 			sum := sha256.Sum256(body)
 			etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 			nextSnap := cachedIndexSnapshot{
-				indexMod: idxStat.ModTime(),
-				indexSz:  idxStat.Size(),
-				hasCSS:   hasCSS,
-				hasJS:    hasJS,
-				body:     body,
-				etag:     etag,
+				fromEmbed: fromEmbed,
+				indexMod:  idxMod,
+				indexSz:   idxSz,
+				hasCSS:    hasCSS,
+				hasJS:     hasJS,
+				body:      body,
+				etag:      etag,
 			}
 			mu.Lock()
 			snap = nextSnap
@@ -327,7 +539,7 @@ func staticCacheControl(uploadMountPrefix string) gin.HandlerFunc {
 				nosniff:        true,
 				svgSandboxCSP:  strings.HasSuffix(strings.ToLower(p), ".svg"),
 			}
-		case p == "/favicon.ico" || p == "/favicon.svg":
+		case p == "/favicon.ico" || p == "/favicon.svg" || p == "/favicon-black.svg" || p == "/logo.png":
 			c.Writer = &statusAwareCacheWriter{
 				ResponseWriter: c.Writer,
 				cacheControl:   "public, max-age=3600",

@@ -11,6 +11,7 @@ export interface BrowserBookmarkParseResult {
   groups: IconGroup[]
   totalItems: number
   skippedNonWebLinks: number
+  skippedDuplicateDomains: number
   sourceBrowser: 'safari' | 'chromium' | 'generic'
 }
 
@@ -34,23 +35,35 @@ const ROOT_CONTAINER_NAMES = new Set([
   'favorites',
   'favorites bar',
   'other favorites',
+  'mobile favorites',
   'bookmarks',
   '书签栏',
   '书签工具栏',
   '书签菜单',
   '其他书签',
   '移动设备书签',
+  '书签',
   '收藏夹',
   '收藏夹栏',
   '其他收藏夹',
+  '移动设备收藏夹',
+  '个人收藏',
+  '个人收藏栏',
+  '常用个人收藏',
+  '喜好项目',
   '書籤列',
   '書籤工具列',
   '書籤選單',
   '其他書籤',
   '行動裝置書籤',
+  '書籤',
   '我的最愛',
   '我的最愛列',
   '其他我的最愛',
+  '行動裝置我的最愛',
+  '個人收藏',
+  '個人收藏列',
+  '喜好項目',
 ])
 
 function stripUtf8Bom(raw: string): string {
@@ -130,6 +143,25 @@ function normalizeFolderSegment(raw: string, readingListTitle: string): string {
   return trimmed
 }
 
+function extractBookmarkDomainKey(safeUrl: string): string {
+  try {
+    const parsed = new URL(safeUrl)
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
+    if (!host)
+      return ''
+    const port = parsed.port
+    const isDefaultPort = !port
+      || (parsed.protocol === 'http:' && port === '80')
+      || (parsed.protocol === 'https:' && port === '443')
+    if (isDefaultPort)
+      return host
+    return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`
+  }
+  catch {
+    return ''
+  }
+}
+
 function resolveGroupTitle(folderPath: string[], options: BrowserBookmarkParseOptions): string {
   const cleaned = folderPath
     .map(seg => normalizeFolderSegment(seg, options.readingListTitle))
@@ -138,23 +170,25 @@ function resolveGroupTitle(folderPath: string[], options: BrowserBookmarkParseOp
   if (cleaned.length === 0)
     return options.defaultGroupTitle
 
-  // 若存在子文件夹且首层为浏览器默认容器（如 书签栏 / 收藏夹栏 / Favorites），剥离顶层容器名以保留真实分组名
+  // 剥离浏览器顶层容器（如 书签栏 / 收藏夹栏 / 个人收藏 / Favorites）后，仅保留一级目录，二级及以下子目录全部合并至该一级目录
   let effective = cleaned
   while (effective.length > 1 && ROOT_CONTAINER_NAMES.has(effective[0].toLowerCase()))
     effective = effective.slice(1)
 
-  const joined = effective.join(' / ').trim()
-  if (!joined)
+  const firstLevel = (effective[0] || '').trim()
+  if (!firstLevel)
     return options.defaultGroupTitle
-  return Array.from(joined).slice(0, 50).join('')
+  return Array.from(firstLevel).slice(0, 50).join('')
 }
 
 function createGroupCollector(options: BrowserBookmarkParseOptions) {
   const groupType = options.groupType || 'website'
   const groupOrder: string[] = []
   const groupMap = new Map<string, Icon[]>()
+  const seenDomains = new Set<string>()
   let totalItems = 0
   let skippedNonWebLinks = 0
+  let skippedDuplicateDomains = 0
 
   function addBookmark(folderPath: string[], rawUrl: string | null | undefined, rawTitle: string | null | undefined, rawIcon?: string | null) {
     const safeUrl = sanitizeBookmarkUrl(rawUrl)
@@ -162,6 +196,14 @@ function createGroupCollector(options: BrowserBookmarkParseOptions) {
       if ((rawUrl || '').trim())
         skippedNonWebLinks++
       return
+    }
+    const domainKey = extractBookmarkDomainKey(safeUrl)
+    if (domainKey) {
+      if (seenDomains.has(domainKey)) {
+        skippedDuplicateDomains++
+        return
+      }
+      seenDomains.add(domainKey)
     }
     const groupTitle = resolveGroupTitle(folderPath, options)
     const title = Array.from(((rawTitle || '').trim() || extractFallbackTitle(safeUrl))).slice(0, 120).join('')
@@ -206,6 +248,7 @@ function createGroupCollector(options: BrowserBookmarkParseOptions) {
       groups,
       totalItems,
       skippedNonWebLinks,
+      skippedDuplicateDomains,
       sourceBrowser,
     }
   }

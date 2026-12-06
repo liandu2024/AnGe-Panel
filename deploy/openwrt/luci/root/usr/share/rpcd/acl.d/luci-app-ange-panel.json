@@ -1,0 +1,14 @@
+{
+	"luci-app-ange-panel": {
+		"description": "Grant UCI and procd service status access for AnGe-Panel",
+		"read": {
+			"ubus": {
+				"service": [ "list" ]
+			},
+			"uci": [ "ange-panel" ]
+		},
+		"write": {
+			"uci": [ "ange-panel" ]
+		}
+	}
+}

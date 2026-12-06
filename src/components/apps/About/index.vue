@@ -1,9 +1,71 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { get as getAboutInfo } from '@/api/system/about'
 import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
+import srcOpenWrt from '@/assets/about_image/openwrt.svg'
+import srcLinux from '@/assets/about_image/linux-color.svg'
+import srcLinuxLight from '@/assets/about_image/linux-color-light.svg'
+import srcDocker from '@/assets/about_image/docker.svg'
 
-const versionName = '2.25'
+const versionName = ref('2.26')
+const runtimeEnv = ref('')
+const osRelease = ref('')
+const archLabel = ref('')
+
+const thisDeviceVersion = computed(() =>
+  [osRelease.value.trim(), archLabel.value.trim()].filter(Boolean).join(' · '),
+)
+
+const platformCards = computed(() => {
+  const cur = runtimeEnv.value.trim().toLowerCase()
+  return [
+    {
+      key: 'openwrt',
+      name: 'OpenWrt',
+      icon: srcOpenWrt,
+      iconDark: srcOpenWrt,
+      requirement: 'OpenWrt 21+ · x64 / arm64',
+      active: cur === 'openwrt',
+    },
+    {
+      key: 'linux',
+      name: 'Linux',
+      icon: srcLinux,
+      iconDark: srcLinuxLight,
+      requirement: 'Ubuntu / Debian · x64 / arm64',
+      active: cur === 'linux',
+    },
+    {
+      key: 'docker',
+      name: 'Docker',
+      icon: srcDocker,
+      iconDark: srcDocker,
+      requirement: 'Linux · x64 / arm64',
+      active: cur === 'docker',
+    },
+  ]
+})
+
+onMounted(async () => {
+  try {
+    const res = await getAboutInfo()
+    if (res.code === 0 && res.data) {
+      if (res.data.versionName)
+        versionName.value = res.data.versionName.trim()
+      if (res.data.runtimeEnv)
+        runtimeEnv.value = res.data.runtimeEnv.trim().toLowerCase()
+      if (res.data.osRelease)
+        osRelease.value = res.data.osRelease.trim()
+      if (res.data.archLabel || res.data.goArch)
+        archLabel.value = (res.data.archLabel || res.data.goArch || '').trim()
+    }
+  }
+  catch {
+    // 静默兜底：保留静态版本号与平台卡片展示
+  }
+})
 </script>
 
 <template>
@@ -43,6 +105,39 @@ const versionName = '2.25'
         >
           {{ $t('apps.about.checkUpdate') }}
         </a>
+      </div>
+    </div>
+
+    <div class="sp-platform-grid" role="list" :aria-label="$t('apps.about.runtimeEditions')">
+      <div
+        v-for="card in platformCards"
+        :key="card.key"
+        role="listitem"
+        class="sp-platform-card"
+        :class="{ 'is-active': card.active }"
+        :title="card.active && thisDeviceVersion ? `${card.name} ${$t('apps.about.thisDeviceLabel')}${thisDeviceVersion}` : `${card.name} · ${card.requirement}`"
+      >
+        <img
+          :src="card.icon"
+          :alt="card.name"
+          class="sp-platform-icon sp-platform-icon-light"
+        >
+        <img
+          :src="card.iconDark"
+          :alt="card.name"
+          class="sp-platform-icon sp-platform-icon-dark"
+        >
+        <div class="sp-platform-body">
+          <div class="sp-platform-head">
+            <span class="sp-platform-name">{{ card.name }}</span>
+            <span v-if="card.active && thisDeviceVersion" class="sp-platform-local">
+              {{ $t('apps.about.thisDeviceLabel') }}<span class="sp-platform-local-val">{{ thisDeviceVersion }}</span>
+            </span>
+          </div>
+          <div class="sp-platform-req">
+            {{ card.requirement }}
+          </div>
+        </div>
       </div>
     </div>
 
@@ -117,7 +212,7 @@ const versionName = '2.25'
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 8px;
+  padding: 16px 0;
   text-align: center;
 }
 
@@ -159,6 +254,124 @@ const versionName = '2.25'
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
+}
+
+.sp-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.sp-platform-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+  text-align: left;
+  min-width: 0;
+  user-select: none;
+  transition:
+    border-color var(--sp-dur-fast) var(--sp-ease),
+    background-color var(--sp-dur-fast) var(--sp-ease),
+    box-shadow var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-platform-card.is-active {
+  background-color: var(--sp-surface);
+  border-color: color-mix(in srgb, var(--sp-ink) 28%, transparent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.sp-platform-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  object-fit: contain;
+  display: block;
+  transition: filter var(--sp-dur-fast) var(--sp-ease), opacity var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-platform-icon-dark {
+  display: none;
+}
+
+:global(html.dark) .sp-platform-icon-light {
+  display: none;
+}
+
+:global(html.dark) .sp-platform-icon-dark {
+  display: block;
+}
+
+.sp-platform-card:not(.is-active) .sp-platform-icon {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.sp-platform-card.is-active .sp-platform-icon {
+  filter: none;
+  opacity: 1;
+}
+
+.sp-platform-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.sp-platform-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-platform-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--sp-ink);
+  flex-shrink: 0;
+}
+
+.sp-platform-local {
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--sp-ink-muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-platform-local-val {
+  color: var(--sp-ink);
+  font-weight: 400;
+}
+
+.sp-platform-req {
+  font-size: 10.5px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--sp-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .sp-platform-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sp-about-divider {

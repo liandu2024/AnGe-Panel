@@ -3,6 +3,7 @@ package initialize
 import (
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"sun-panel/global"
 	"sun-panel/initialize/cUserToken"
@@ -18,21 +19,30 @@ import (
 	"sun-panel/models"
 	"sun-panel/structs"
 
-	"log"
-
 	"github.com/gin-gonic/gin"
 )
 
 var DB_DRIVER = database.SQLITE
 
-// var RUNCODE = "debug"
-// var ISDOCER = "" // 是否为docker模式
-
 func InitApp() error {
+	// 1. 先解析命令行与环境变量（支持 -version / -data-dir / -port / -host / -web-dir / -log-file）
+	opts, err := ParseRuntimeFlags(flag.CommandLine, os.Args[1:])
+	if err != nil {
+		return err
+	}
+	if err := ApplyRuntimeOptions(opts); err != nil {
+		return err
+	}
+
 	Logo()
 	gin.SetMode(global.RUNCODE) // GIN 运行模式
 
-	// 日志
+	// 2. 处理独立一次性管理命令（-config / -password-reset），支持搭配 -data-dir
+	if opts.GenConfig || opts.ResetPassword {
+		runMaintenanceCommand(opts)
+	}
+
+	// 3. 日志初始化（已生效 -data-dir 与 -log-file）
 	if logger, err := runlog.InitRunlog(global.RUNCODE, "running.log"); err != nil {
 		log.Panicln("Log initialization error", err)
 		panic(err)
@@ -40,28 +50,26 @@ func InitApp() error {
 		global.Logger = logger
 	}
 
-	// 命令行运行
-	CommandRun()
-
-	// 配置初始化
+	// 4. 配置初始化
 	{
-		if config, err := config.ConfigInit(); err != nil {
+		if cfg, err := config.ConfigInit(); err != nil {
 			global.Logger.Errorln("Configuration initialization error", err)
 			return err
 		} else {
-			global.Config = config
+			global.Config = cfg
 		}
 	}
 
-	// 多语言初始化
+	// 5. 多语言初始化
 	lang.LangInit("zh-cn") // en-us
 
+	// 6. 数据库初始化
 	if err := DatabaseConnect(); err != nil {
 		global.Logger.Errorln("Database initialization error", err)
 		return err
 	}
 
-	// Redis 连接
+	// 7. Redis 连接
 	{
 		// 判断是否有使用redis的驱动，没有将不连接
 		cacheDrive := global.Config.GetValueString("base", "cache_drive")
@@ -78,17 +86,14 @@ func InitApp() error {
 			if err != nil {
 				log.Panicln("Redis initialization error", err)
 				panic(err)
-				// return err
 			}
 			global.RedisDb = rdb
 		}
 	}
 
-	// 初始化用户token
+	// 8. 初始化用户 token 与系统缓存
 	global.UserToken = userToken.InitUserToken()
 	global.CUserToken = cUserToken.InitCUserToken()
-
-	// 其他的初始化
 	global.VerifyCodeCachePool = other.InitVerifyCodeCachePool()
 	global.SystemSetting = systemSettingCache.InItSystemSettingCache()
 
@@ -111,6 +116,7 @@ func DatabaseConnect() error {
 	} else {
 		dbClientInfo = &database.SQLiteConfig{
 			Filename: global.Config.GetValueStringOrDefault("sqlite", "file_path"),
+			SeedDir:  global.SeedDir,
 		}
 	}
 
@@ -128,7 +134,7 @@ func DatabaseConnect() error {
 	}
 
 	// Seed uploads from template if uploads directory is missing
-	database.EnsureSeedUploads()
+	database.EnsureSeedUploads(global.SeedDir)
 
 	if err := database.NotFoundAndCreateUser(global.Db); err != nil {
 		log.Println("Default admin creation error", err)
@@ -140,29 +146,28 @@ func DatabaseConnect() error {
 	return nil
 }
 
-// 命令行运行
-func CommandRun() {
-	var (
-		cfg bool
-		pwd bool
-	)
-
-	flag.BoolVar(&cfg, "config", false, "Generate configuration file")
-	flag.BoolVar(&pwd, "password-reset", false, "Reset the password of the first user")
-
-	flag.Parse()
-
-	if cfg {
-		// 生成配置文件
+func runMaintenanceCommand(opts RuntimeOptions) {
+	if opts.GenConfig {
 		fmt.Println("Generating configuration file")
-		cmn.AssetsTakeFileToPath("conf.example.ini", "conf/conf.example.ini")
-		cmn.AssetsTakeFileToPath("conf.example.ini", "conf/conf.ini")
+		if err := cmn.AssetsTakeFileToPath("conf.example.ini", "conf/conf.example.ini"); err != nil {
+			fmt.Println("ERROR", err.Error())
+			os.Exit(1)
+		}
+		if err := cmn.AssetsTakeFileToPath("conf.example.ini", "conf/conf.ini"); err != nil {
+			fmt.Println("ERROR", err.Error())
+			os.Exit(1)
+		}
 		fmt.Println("The configuration file has been created  conf/conf.ini ", "Please modify according to your own needs")
-		os.Exit(0) // 务必退出
-	} else if pwd {
-		// 重置密码
+		os.Exit(0)
+	}
 
-		// 配置初始化
+	if opts.ResetPassword {
+		// 初始化仅 stdout 日志，避免 ConfigInit 中 global.Logger 为 nil
+		global.LogToFile = false
+		if logger, err := runlog.InitRunlog(global.RUNCODE, "running.log"); err == nil {
+			global.Logger = logger
+		}
+
 		cfg, err := config.ConfigInit()
 		if err != nil {
 			fmt.Println("ERROR", err.Error())
@@ -174,6 +179,8 @@ func CommandRun() {
 			fmt.Println("ERROR", err.Error())
 			os.Exit(1)
 		}
+		defer database.CloseDatabase(global.Db)
+
 		userInfo := models.User{}
 		if err := global.Db.Where("role=?", 1).Order("id").First(&userInfo).Error; err != nil {
 			fmt.Println("ERROR", err.Error())
@@ -191,7 +198,6 @@ func CommandRun() {
 			Password: hashedPassword,
 			Token:    "",
 		}
-		// 重置第一个管理员的密码
 		if err := global.Db.Select("Password", "Token").Where("id=?", userInfo.ID).Updates(&updateInfo).Error; err != nil {
 			fmt.Println("ERROR", err.Error())
 			os.Exit(1)
@@ -200,11 +206,8 @@ func CommandRun() {
 		fmt.Println("The password has been successfully reset. Here is the account information")
 		fmt.Println("Username ", userInfo.Username)
 		fmt.Println("Password ", newPassword)
-		os.Exit(0) // 务必退出
-	} else {
-		return
+		os.Exit(0)
 	}
-	os.Exit(0) // 务必退出
 }
 
 func Logo() {
@@ -218,5 +221,4 @@ func Logo() {
 	fmt.Println("Version:", versionInfo.Version)
 	fmt.Println("Welcome to the AnGe-Panel.")
 	fmt.Println("Project address:", "https://github.com/liandu2024/AnGe-Panel")
-
 }

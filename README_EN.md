@@ -208,6 +208,64 @@ docker run -d --name ange-panel --restart=unless-stopped \
   ghcr.io/liandu2024/ange-panel:latest
 ```
 
+> Tip: Customize the port via `-p 8080:3005` in bridge mode, or pass `-e ANGE_PORT=8080` when using `--network host`.
+
+---
+
+## 🐧 Native Linux Deployment (Custom Port Supported)
+
+Zero-dependency pure-Go static single binary (frontend assets embedded) for **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** across `amd64`, `arm64`, `armv7`, `386`, and `riscv64`.
+
+```bash
+# Interactive install (prompts for custom port & data directory; defaults to 3005 & /opt/ange-panel)
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh
+
+# Non-interactive install with custom port & data directory
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/ange-panel
+
+# Change port anytime / Lossless upgrade / Uninstall (keeps data by default)
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
+```
+
+---
+
+## 📡 OpenWrt Router Deployment (procd + UCI + `.ipk` + LuCI)
+
+Optimized for OpenWrt 21.02–24.10+ / Snapshot (`opkg` & `apk`), ImmortalWrt, and iStoreOS:
+- Pure-Go `CGO_ENABLED=0` static binary compatible with OpenWrt musl libc;
+- Flash-friendly: logs go to RAM ring buffer (`logread -e ange-panel`) by default with zero local log file writes;
+- Graceful `SIGTERM` shutdown with SQLite `WAL checkpoint(TRUNCATE)`.
+
+```sh
+# One-line install (recommended for OpenWrt 25.x apk and 21.02–24.10 opkg)
+wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-openwrt.sh
+sh /tmp/install-openwrt.sh --port 8080 --data-dir /etc/ange-panel
+
+# Or install .ipk packages from GitHub Releases (OpenWrt 21.02–24.10 opkg)
+opkg install ange-panel_*_*.ipk luci-app-ange-panel_*_all.ipk
+
+# Change custom port via UCI (or in LuCI under Services -> AnGe-Panel)
+uci set ange-panel.main.port='8080' && uci commit ange-panel && /etc/init.d/ange-panel restart
+```
+
+---
+
+## ⚙️ CLI Flags & Environment Variables
+
+Port precedence (highest to lowest): **`-port` > `ANGE_PORT` > `conf/conf.ini` (`http_port`) > `3005`**.
+
+| Flag | Env Var | Description | Default |
+| :--- | :--- | :--- | :--- |
+| `-port` | `ANGE_PORT` | Custom HTTP listen port (1–65535) | `3005` (or `conf.ini`) |
+| `-host` | `ANGE_HOST` | Custom bind IP/host (e.g. `127.0.0.1`, `192.168.1.1`) | empty (all interfaces) |
+| `-data-dir` | `ANGE_DATA_DIR` | Data root storing `conf/`, `database/`, `uploads/`, `runtime/` | current working dir |
+| `-web-dir` | `ANGE_WEB_DIR` | Optional external frontend directory overriding embedded assets | `./web` or embedded |
+| `-log-file` | `ANGE_LOG_FILE` | Enable rotating file log (`false` = stdout only) | `true` (`false` in service units) |
+| `-version` | — | Print version and architecture and exit | — |
+| `-password-reset` | — | Reset first admin password (works with `-data-dir`) | — |
+
 ---
 
 ## 🔐 First Login

@@ -7,7 +7,7 @@ import type { IconGroup, ImportJsonResult } from '@/utils/jsonImportExport'
 import { ConfigVersionLowError, FormatError, importJsonString, normalizeImportedExtraLinks, normalizeImportedUrl } from '@/utils/jsonImportExport'
 import type { BrowserBookmarkParseResult } from '@/utils/browserBookmarks'
 import { BrowserBookmarkFormatError, isChromiumBookmarksJson, parseBrowserBookmarksHtml, parseChromiumBookmarksJson } from '@/utils/browserBookmarks'
-import type { BackupZipImportResult, ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
+import type { BackupZipImportResult, ImportGroupResult, ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
 import { exportBackupZip, importAppend, importBackupZip, importOverwrite } from '@/api/panel/itemIcon'
 import { usePanelState } from '@/store'
 import { bytesToSize } from '@/utils/cmn'
@@ -27,7 +27,7 @@ const importRoundModalShow = ref(false)
 const loading = ref(false)
 const exportLoading = ref(false)
 const uploadLoading = ref(false)
-const version = ref(import.meta.env.VITE_APP_VERSION || '2.25')
+const version = ref(import.meta.env.VITE_APP_VERSION || '2.26')
 
 const importObj = ref<ImportJsonResult | null>(null)
 const pendingZipFile = ref<File | null>(null)
@@ -94,23 +94,23 @@ function buildImportGroupsPayloadFromList(groups: IconGroup[] | undefined, overr
   })
 }
 
-async function submitGroupsImport(payload: ImportOverwriteGroupPayload[] | null): Promise<string | null> {
+async function submitGroupsImport(payload: ImportOverwriteGroupPayload[] | null): Promise<{ errMsg: string | null; stats?: ImportGroupResult }> {
   if (!payload)
-    return t('apps.exportImport.errorConfigFileFormat')
+    return { errMsg: t('apps.exportImport.errorConfigFileFormat') }
 
   try {
-    // 覆盖与追加均走后端单事务原子接口：覆盖完整替换，追加按原分组顺序顺延在现有各分类末尾，绝不穿插乱序
+    // 覆盖与追加均走后端单事务原子接口：覆盖完整替换，追加按完整域名跳过已有站点并合并同名分组
     const res = importMode.value === 'overwrite'
-      ? await importOverwrite(payload)
-      : await importAppend(payload)
+      ? await importOverwrite<ImportGroupResult>(payload)
+      : await importAppend<ImportGroupResult>(payload)
     if (res.code !== 0)
-      return res.msg || t('common.failed')
-    return null
+      return { errMsg: res.msg || t('common.failed') }
+    return { errMsg: null, stats: res.data }
   }
   catch (error) {
     if (error instanceof Error)
-      return `${t('common.failed')}: ${error.message}`
-    return t('common.unknownError')
+      return { errMsg: `${t('common.failed')}: ${error.message}` }
+    return { errMsg: t('common.unknownError') }
   }
 }
 
@@ -142,6 +142,8 @@ function openBookmarkConfirmModal(parsed: BrowserBookmarkParseResult, fileName: 
   importWarning.value = []
   if (parsed.skippedNonWebLinks > 0)
     importWarning.value.push(t('apps.exportImport.bookmarkSkippedTip', { count: parsed.skippedNonWebLinks }))
+  if (parsed.skippedDuplicateDomains > 0)
+    importWarning.value.push(t('apps.exportImport.bookmarkDuplicateTip', { count: parsed.skippedDuplicateDomains }))
   importRoundModalShow.value = true
 }
 
@@ -316,15 +318,32 @@ async function handleStartImport() {
         panelState.bumpGroupsVersion()
       if (stats?.styleRestored)
         await panelState.updatePanelConfigByCloud()
-      if (stats && (stats.groups > 0 || stats.files > 0 || stats.styleRestored)) {
-        const key = stats.styleRestored
-          ? 'apps.exportImport.zipImportSummaryWithStyle'
-          : 'apps.exportImport.zipImportSummary'
-        ms.success(t(key, {
-          groups: stats.groups,
-          items: stats.items,
-          files: stats.files,
-        }))
+      if (stats && (stats.groups > 0 || stats.files > 0 || stats.styleRestored || (stats.skippedItems || 0) > 0)) {
+        const skipped = stats.skippedItems || 0
+        if (stats.items === 0 && stats.files === 0 && !stats.styleRestored && skipped > 0) {
+          ms.success(t('apps.exportImport.importAllSkipped', { skipped }))
+        }
+        else if (skipped > 0) {
+          const key = stats.styleRestored
+            ? 'apps.exportImport.zipImportSummaryWithStyleAndSkipped'
+            : 'apps.exportImport.zipImportSummaryWithSkipped'
+          ms.success(t(key, {
+            groups: stats.groups,
+            items: stats.items,
+            skipped,
+            files: stats.files,
+          }))
+        }
+        else {
+          const key = stats.styleRestored
+            ? 'apps.exportImport.zipImportSummaryWithStyle'
+            : 'apps.exportImport.zipImportSummary'
+          ms.success(t(key, {
+            groups: stats.groups,
+            items: stats.items,
+            files: stats.files,
+          }))
+        }
       }
       else {
         ms.success(t('common.importSuccess'))
@@ -339,7 +358,7 @@ async function handleStartImport() {
         return
       }
       const payload = buildImportGroupsPayloadFromList(parsed.groups, bookmarkTargetType.value)
-      const errMsg = await submitGroupsImport(payload)
+      const { errMsg, stats } = await submitGroupsImport(payload)
       if (errMsg !== null) {
         ms.error(`${t('common.failed')}: ${errMsg}`)
         return
@@ -347,20 +366,52 @@ async function handleStartImport() {
       importRoundModalShow.value = false
       pendingBookmarkResult.value = null
       panelState.bumpGroupsVersion()
-      ms.success(t('apps.exportImport.bookmarkImportSuccess', {
-        groups: parsed.groups.length,
-        items: parsed.totalItems,
-      }))
+      const importedGroups = stats?.groups ?? parsed.groups.length
+      const importedItems = stats?.items ?? parsed.totalItems
+      const totalSkipped = (stats?.skippedItems || 0) + (parsed.skippedDuplicateDomains || 0)
+      if (importedItems === 0 && totalSkipped > 0) {
+        ms.success(t('apps.exportImport.importAllSkipped', { skipped: totalSkipped }))
+      }
+      else if (totalSkipped > 0) {
+        ms.success(t('apps.exportImport.bookmarkImportSuccessWithSkipped', {
+          groups: importedGroups,
+          items: importedItems,
+          skipped: totalSkipped,
+        }))
+      }
+      else {
+        ms.success(t('apps.exportImport.bookmarkImportSuccess', {
+          groups: importedGroups,
+          items: importedItems,
+        }))
+      }
       return
     }
 
     if (checkedItems.value.includes('icons')) {
       const payload = buildImportGroupsPayloadFromList(importObj.value?.geticons())
-      const errMsg = await submitGroupsImport(payload)
+      const { errMsg, stats } = await submitGroupsImport(payload)
       if (errMsg !== null) {
         ms.error(`${t('common.failed')}: ${errMsg}`)
         return
       }
+      importRoundModalShow.value = false
+      panelState.bumpGroupsVersion()
+      const skipped = stats?.skippedItems || 0
+      if ((stats?.items || 0) === 0 && skipped > 0) {
+        ms.success(t('apps.exportImport.importAllSkipped', { skipped }))
+      }
+      else if (skipped > 0) {
+        ms.success(t('apps.exportImport.importSuccessWithSkipped', {
+          groups: stats?.groups || 0,
+          items: stats?.items || 0,
+          skipped,
+        }))
+      }
+      else {
+        ms.success(t('common.importSuccess'))
+      }
+      return
     }
     importRoundModalShow.value = false
     panelState.bumpGroupsVersion()
@@ -401,6 +452,7 @@ async function handleStartImport() {
         </span>
         <span>{{ $t('apps.exportImport.tipLine3Suffix') }}</span>
       </div>
+      <div>{{ $t('apps.exportImport.tipLine4') }}</div>
     </div>
 
     <div class="sp-io-grid">
@@ -640,8 +692,8 @@ async function handleStartImport() {
   flex-direction: row;
   align-items: flex-start;
   text-align: left;
-  padding: 14px 16px !important;
-  gap: 12px;
+  padding: 14px 12px !important;
+  gap: 10px;
 }
 
 .sp-io-card-body {

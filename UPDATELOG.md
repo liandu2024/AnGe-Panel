@@ -1,6 +1,25 @@
 # 更新说明
 > 老用户版本升级需要看升级说明，并且一定提前备份好重要数据。新用户可以直接使用最新版本。
 
+## v2.26
+> 支持 Docker、原生 Linux 与 OpenWrt 无损升级，保留数据目录（`/data` 或 `-data-dir`）即可。
+
+- **原生 Linux 与 OpenWrt 全面支持，新增自定义端口号**：
+  - 切换为纯 Go SQLite 驱动（`CGO_ENABLED=0` 零动态依赖静态构建）并改用 Go 原生 `go:embed` 打包前端与配置模板，单二进制开箱即运行；
+  - 新增 `-port` / `ANGE_PORT`、`-host` / `ANGE_HOST`、`-data-dir` / `ANGE_DATA_DIR`、`-web-dir` / `ANGE_WEB_DIR`、`-log-file` / `ANGE_LOG_FILE` 与 `-version` 参数，支持自定义监听端口、5MB 日志轮转、闪存友好模式（关闭本地日志文件）及优雅停机 SQLite WAL checkpoint；
+  - 提供 Linux `systemd` 一键安装脚本（`scripts/install-linux.sh`）与 OpenWrt `procd` / `UCI` / `.ipk` / LuCI 管理界面及一键安装脚本（`scripts/install-openwrt.sh`），Release 自动发布多架构 Linux 压缩包与 OpenWrt `.ipk` 软件包。
+- **书签与备份导入增强（一级目录合并 + 按完整域名去重）**：
+  - Safari / Chrome / Edge 浏览器收藏夹（`.html`）导入支持保留一级目录，二、三级及以下子目录自动合并至所属一级目录；
+  - 追加导入统一按完整域名（含非默认端口，忽略路径/参数差异）自动跳过已有重复站点，复用同名同分类分组且不产生空分组；
+  - 完善「导出与导入」说明列表与「追加导入」单行对齐文案。
+- **添加 / 修改项目新增一键「格式化」快捷按钮**：
+  - 「地址」右侧新增「格式化」按钮，可将长链接一键精简为站点根地址（如 `https://www.bbc.com/zhongwen/...` → `https://www.bbc.com`）；
+  - 「简短说明」与「更多链接」每行地址右侧均新增「格式化」按钮，自动提取主域名并首字母大写回填对应名称（如 `https://fast.com/zh/cn` → `Fast.com`、`https://speed.cloudflare.com/` → `Cloudflare.com`）。
+- **「系统应用 / 关于」升级为一行三列平台详情卡片**：
+  - 同行展示 `OpenWrt`、`Linux`、`Docker` 三大部署平台图标、支持系统与架构信息，当前运行平台自动高亮并显示本机系统版本与架构（如 `本机：25.12.5 · arm64`）；
+  - 卡片圆角全面跟随面板全局圆角设定，暗色模式自动适配浅色平台图标。
+- 版本更新为 2.26。
+
 ## v2.25
 > 支持 Docker 无损升级，保留 `/data` 即可。
 

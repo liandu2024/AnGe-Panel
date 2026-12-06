@@ -460,6 +460,56 @@ export function extractDomainParts(rawUrl?: string): { prefix: string; domain: s
   return { prefix, domain }
 }
 
+/**
+ * 提取链接主域名（含顶级后缀）并首字母大写，用于回填链接简短名称：
+ * - https://fast.com/zh/cn -> "Fast.com"
+ * - https://speed.cloudflare.com/ -> "Cloudflare.com"
+ * - https://www.speedcheck.org/ -> "Speedcheck.org"
+ * - https://news.bbc.co.uk/ -> "Bbc.co.uk"
+ */
+export function extractPrimaryDomainLabel(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim()
+  if (!trimmed)
+    return ''
+
+  const normalized = normalizeNavigationUrl(trimmed)
+  if (!normalized || normalized.startsWith('/'))
+    return ''
+
+  let host = ''
+  try {
+    const parsed = new URL(normalized)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+      return ''
+    host = parsed.hostname.toLowerCase()
+  }
+  catch {
+    return ''
+  }
+
+  host = host.replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+  if (!host)
+    return ''
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':'))
+    return host
+
+  const parts = host.split('.').filter(Boolean)
+  if (parts.length === 0)
+    return ''
+  if (parts.length === 1)
+    return capitalizeFirst(parts[0])
+
+  let tldLen = 1
+  if (parts.length >= 3) {
+    const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`
+    if (MULTI_PART_TLDS.has(lastTwo))
+      tldLen = 2
+  }
+
+  const domainIdx = Math.max(0, parts.length - tldLen - 1)
+  return capitalizeFirst(parts.slice(domainIdx).join('.'))
+}
+
 const DEFAULT_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, viewport-fit=cover'
 
 // 移动端登录或路由切换后复原浏览器最佳 1.0 视口缩放，防止输入框残留放大状态

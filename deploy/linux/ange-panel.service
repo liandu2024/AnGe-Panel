@@ -1,0 +1,20 @@
+[Unit]
+Description=AnGe-Panel - Modern Website Navigation & Bookmarks Panel
+Documentation=https://github.com/liandu2024/AnGe-Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="ANGE_DATA_DIR=/opt/ange-panel"
+Environment="ANGE_LOG_FILE=false"
+EnvironmentFile=-/etc/default/ange-panel
+ExecStart=/usr/local/bin/ange-panel
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+LimitNOFILE=65535
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

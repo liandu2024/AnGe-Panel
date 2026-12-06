@@ -7,7 +7,7 @@ import IconEditor from './IconEditor.vue'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { edit, getSiteFavicon } from '@/api/panel/itemIcon'
 import { getList as getGroupList } from '@/api/panel/itemIconGroup'
-import { capitalizeFirst, extractDomainParts, isSafeNavigationUrl, normalizeNavigationUrl } from '@/utils/cmn'
+import { capitalizeFirst, extractDomainParts, extractPrimaryDomainLabel, isSafeNavigationUrl, normalizeNavigationUrl } from '@/utils/cmn'
 import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 
@@ -182,6 +182,21 @@ const currentGroupTypeText = computed(() => (currentGroupType.value === 'webpage
 const domainParts = computed(() => extractDomainParts(model.value.url))
 const capitalizedDomainPrefix = computed(() => capitalizeFirst(domainParts.value.prefix))
 const capitalizedDomainName = computed(() => capitalizeFirst(domainParts.value.domain))
+const formattedRootUrl = computed(() => {
+  const normalized = normalizeNavigationUrl(model.value.url)
+  if (!normalized || !/^https?:\/\//i.test(normalized))
+    return ''
+  try {
+    const parsed = new URL(normalized)
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.host)
+      return ''
+    return parsed.origin
+  }
+  catch {
+    return ''
+  }
+})
+const formattedMainLinkName = computed(() => extractPrimaryDomainLabel(model.value.url))
 const hasNoteContent = computed(() => (model.value.note || '').trim().length > 0)
 const draggableExtraLinks = computed<ExtraLinkDraft[]>({
   get: () => (Array.isArray(model.value.extraLinks) ? (model.value.extraLinks as ExtraLinkDraft[]) : []),
@@ -226,6 +241,33 @@ function handleModalTabKeyDown(e: KeyboardEvent) {
     const btns = listEl?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
     btns?.[nextIdx]?.focus()
   })
+}
+
+function formatUrlToRoot() {
+  const rootUrl = formattedRootUrl.value
+  if (!rootUrl)
+    return
+  model.value.url = rootUrl
+  urlServerError.value = ''
+}
+
+function formatMainLinkLabel() {
+  const label = formattedMainLinkName.value
+  if (!label)
+    return
+  model.value.urlTitle = label.slice(0, 30)
+}
+
+function getFormattedLinkName(rawUrl?: string): string {
+  return extractPrimaryDomainLabel(rawUrl)
+}
+
+function formatExtraLinkLabel(link: ExtraLinkDraft) {
+  const label = extractPrimaryDomainLabel(link.url)
+  if (!label)
+    return
+  link.title = label.slice(0, 30)
+  clearExtraLinkError(link)
 }
 
 function fillTitleWithDomainPrefix() {
@@ -628,17 +670,27 @@ watch(() => props.visible, (newValue) => {
             :validation-status="urlServerError ? 'error' : undefined"
             :feedback="urlServerError || undefined"
           >
-            <NInput
-              ref="urlInputRef"
-              v-model:value="model.url"
-              type="text"
-              clearable
-              :maxlength="1000"
-              :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
-              placeholder="https://example.com"
-              @update:value="urlServerError = ''"
-              @blur="handleUrlBlur"
-            />
+            <NInputGroup>
+              <NInput
+                ref="urlInputRef"
+                v-model:value="model.url"
+                type="text"
+                clearable
+                :maxlength="1000"
+                :input-props="{ type: 'url', inputmode: 'url', autocorrect: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'next' }"
+                placeholder="https://example.com"
+                @update:value="urlServerError = ''"
+                @blur="handleUrlBlur"
+              />
+              <NButton
+                :disabled="!formattedRootUrl"
+                :title="formattedRootUrl ? $t('iconItem.formatUrlTip', { value: formattedRootUrl }) : $t('iconItem.formatUrlEmptyTip')"
+                @mousedown.prevent
+                @click="formatUrlToRoot"
+              >
+                {{ $t('iconItem.formatUrl') }}
+              </NButton>
+            </NInputGroup>
           </NFormItem>
 
           <NFormItem path="title" :label="$t('common.title')">
@@ -673,13 +725,23 @@ watch(() => props.visible, (newValue) => {
 
           <div class="sp-edit-row-2">
             <NFormItem path="urlTitle" :label="$t('iconItem.mainLinkLabel')">
-              <NInput
-                v-model:value="model.urlTitle"
-                type="text"
-                clearable
-                :maxlength="30"
-                :placeholder="$t('panelHome.defaultLink')"
-              />
+              <NInputGroup>
+                <NInput
+                  v-model:value="model.urlTitle"
+                  type="text"
+                  clearable
+                  :maxlength="30"
+                  :placeholder="$t('panelHome.defaultLink')"
+                />
+                <NButton
+                  :disabled="!formattedMainLinkName"
+                  :title="formattedMainLinkName ? $t('iconItem.formatLinkNameTip', { value: formattedMainLinkName }) : $t('iconItem.formatUrlEmptyTip')"
+                  @mousedown.prevent
+                  @click="formatMainLinkLabel"
+                >
+                  {{ $t('iconItem.formatUrl') }}
+                </NButton>
+              </NInputGroup>
             </NFormItem>
 
             <NFormItem path="openMethod" :label="$t('iconItem.openMethod')">
@@ -744,26 +806,36 @@ watch(() => props.visible, (newValue) => {
                   class="sp-extra-link-label"
                   @update:value="clearExtraLinkError(link)"
                 />
-                <NInput
-                  :ref="(el: unknown) => setExtraLinkUrlRef(link._uid, el)"
-                  v-model:value="link.url"
-                  size="small"
-                  clearable
-                  :maxlength="1000"
-                  :status="getExtraLinkError(link) ? 'error' : undefined"
-                  :input-props="{
-                    'type': 'url',
-                    'inputmode': 'url',
-                    'autocorrect': 'off',
-                    'autocapitalize': 'none',
-                    'spellcheck': false,
-                    'aria-invalid': getExtraLinkError(link) ? 'true' : undefined,
-                  }"
-                  placeholder="https://..."
-                  class="flex-1 min-w-0"
-                  @update:value="clearExtraLinkError(link)"
-                  @blur="handleExtraLinkUrlBlur(idx)"
-                />
+                <NInputGroup class="flex-1 min-w-0">
+                  <NInput
+                    :ref="(el: unknown) => setExtraLinkUrlRef(link._uid, el)"
+                    v-model:value="link.url"
+                    size="small"
+                    clearable
+                    :maxlength="1000"
+                    :status="getExtraLinkError(link) ? 'error' : undefined"
+                    :input-props="{
+                      'type': 'url',
+                      'inputmode': 'url',
+                      'autocorrect': 'off',
+                      'autocapitalize': 'none',
+                      'spellcheck': false,
+                      'aria-invalid': getExtraLinkError(link) ? 'true' : undefined,
+                    }"
+                    placeholder="https://..."
+                    @update:value="clearExtraLinkError(link)"
+                    @blur="handleExtraLinkUrlBlur(idx)"
+                  />
+                  <NButton
+                    size="small"
+                    :disabled="!getFormattedLinkName(link.url)"
+                    :title="getFormattedLinkName(link.url) ? $t('iconItem.formatLinkNameTip', { value: getFormattedLinkName(link.url) }) : $t('iconItem.formatUrlEmptyTip')"
+                    @mousedown.prevent
+                    @click="formatExtraLinkLabel(link)"
+                  >
+                    {{ $t('iconItem.formatUrl') }}
+                  </NButton>
+                </NInputGroup>
                 <button
                   type="button"
                   class="sp-extra-link-del"

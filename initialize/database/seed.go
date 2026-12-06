@@ -72,11 +72,18 @@ func copyDir(src, dst string) error {
 	})
 }
 
-// EnsureSeedUploads copies ./seed/uploads to ./uploads when uploads is missing OR effectively empty.
+// EnsureSeedUploads copies <seedDir>/uploads to ./uploads when uploads is missing OR effectively empty.
 // We treat a directory with only ".gitkeep" as empty. This avoids a common pitfall where
 // systemd ExecStartPre creates uploads/ and prevents seeding.
-func EnsureSeedUploads() {
-	seed := filepath.Join("seed", "uploads")
+func EnsureSeedUploads(seedDirs ...string) {
+	seedBase := "seed"
+	for _, d := range seedDirs {
+		if d != "" {
+			seedBase = d
+			break
+		}
+	}
+	seed := filepath.Join(seedBase, "uploads")
 	if ok, _ := cmn.PathExists(seed); !ok {
 		return
 	}
