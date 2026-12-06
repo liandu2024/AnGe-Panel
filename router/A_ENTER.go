@@ -311,6 +311,29 @@ func InitRouters(addr string) error {
 	case serveErr := <-serveErrCh:
 		_ = database.CloseDatabase(global.Db)
 		return serveErr
+	case newExe := <-global.SelfRestartCh:
+		if global.Logger != nil {
+			global.Logger.Infof("Self-update restart requested, draining HTTP connections and re-execing %s...", newExe)
+		}
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if shutdownErr := srv.Shutdown(shutdownCtx); shutdownErr != nil && global.Logger != nil {
+			global.Logger.Warnf("HTTP graceful shutdown warning before restart: %v", shutdownErr)
+		}
+		if dbErr := database.CloseDatabase(global.Db); dbErr != nil && global.Logger != nil {
+			global.Logger.Warnf("Database close warning before restart: %v", dbErr)
+		}
+		if global.Logger != nil {
+			_ = global.Logger.Sync()
+		}
+		if execErr := execSelfBinary(newExe); execErr != nil {
+			if global.Logger != nil {
+				global.Logger.Errorf("In-place exec restart failed (%v); exiting with code 1 for service manager respawn", execErr)
+				_ = global.Logger.Sync()
+			}
+			os.Exit(1)
+		}
+		return nil
 	case <-ctx.Done():
 		if global.Logger != nil {
 			global.Logger.Info("Shutdown signal received, draining HTTP connections and checkpointing database...")

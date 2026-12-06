@@ -186,11 +186,12 @@ func (a *About) Get(c *gin.Context) {
 	version := cmn.GetSysVersionInfo()
 	env := detectRuntimeEnv()
 	apiReturn.SuccessData(c, gin.H{
-		"versionName": strings.TrimSpace(version.Version),
-		"versionCode": version.Version_code,
-		"runtimeEnv":  env,
-		"osRelease":   detectOSRelease(env),
-		"goArch":      runtime.GOARCH,
-		"archLabel":   formatArchLabel(runtime.GOARCH),
+		"versionName":   strings.TrimSpace(version.Version),
+		"versionCode":   version.Version_code,
+		"runtimeEnv":    env,
+		"osRelease":     detectOSRelease(env),
+		"goArch":        runtime.GOARCH,
+		"archLabel":     formatArchLabel(runtime.GOARCH),
+		"canSelfUpdate": canSelfUpdateFor(env, runtime.GOARCH),
 	})
 }

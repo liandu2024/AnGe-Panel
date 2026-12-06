@@ -7,10 +7,42 @@ export interface AboutInfo {
   osRelease?: string
   goArch?: string
   archLabel?: string
+  canSelfUpdate?: boolean
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  canSelfUpdate: boolean
+  runtimeEnv: string
+  releaseNotes: string
+  releaseUrl: string
+  publishedAt: string
+  assetName: string
+  assetSize: number
+}
+
+export interface UpdateApplyResult {
+  currentVersion: string
+  targetVersion: string
+  restarting: boolean
 }
 
 export function get<T = AboutInfo>() {
   return post<T>({
     url: '/about',
+  })
+}
+
+export function checkUpdate<T = UpdateCheckResult>() {
+  return post<T>({
+    url: '/system/update/check',
+  })
+}
+
+export function applyUpdate<T = UpdateApplyResult>() {
+  return post<T>({
+    url: '/system/update/apply',
   })
 }

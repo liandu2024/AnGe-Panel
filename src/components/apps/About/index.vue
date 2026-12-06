@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { get as getAboutInfo } from '@/api/system/about'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { NButton, NModal, useMessage } from 'naive-ui'
+import { useI18n } from 'vue-i18n'
+import type { UpdateCheckResult } from '@/api/system/about'
+import { applyUpdate, checkUpdate, get as getAboutInfo } from '@/api/system/about'
+import { useAuthStore } from '@/store'
 import srcGithub from '@/assets/about_image/github.png'
 import srcTelegram from '@/assets/about_image/telegram.svg'
 import srcMarket from '@/assets/about_image/market.svg'
@@ -9,13 +13,38 @@ import srcLinux from '@/assets/about_image/linux-color.svg'
 import srcLinuxLight from '@/assets/about_image/linux-color-light.svg'
 import srcDocker from '@/assets/about_image/docker.svg'
 
-const versionName = ref('2.26')
+interface ParsedNoteLine {
+  kind: 'quote' | 'item' | 'subitem' | 'text'
+  lead?: string
+  body: string
+}
+
+const { t } = useI18n()
+const ms = useMessage()
+const authStore = useAuthStore()
+
+const versionName = ref('2.27')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')
+const canSelfUpdate = ref(false)
+
+const checkingUpdate = ref(false)
+const updateModalShow = ref(false)
+const updateInfo = ref<UpdateCheckResult | null>(null)
+const updating = ref(false)
+const updateStage = ref<'idle' | 'downloading' | 'restarting'>('idle')
+
+let pollTimer: ReturnType<typeof setTimeout> | null = null
+
+const isAdmin = computed(() => Number(authStore.userInfo?.role) === 1)
 
 const thisDeviceVersion = computed(() =>
   [osRelease.value.trim(), archLabel.value.trim()].filter(Boolean).join(' · '),
+)
+
+const canExecuteSelfUpdate = computed(() =>
+  Boolean(updateInfo.value?.canSelfUpdate && isAdmin.value),
 )
 
 const platformCards = computed(() => {
@@ -48,6 +77,179 @@ const platformCards = computed(() => {
   ]
 })
 
+function stripInlineMarkdown(raw: string): string {
+  return raw
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .trim()
+}
+
+const parsedReleaseLines = computed<ParsedNoteLine[]>(() => {
+  const raw = (updateInfo.value?.releaseNotes || '').replace(/\r\n/g, '\n').trim()
+  if (!raw)
+    return []
+  const out: ParsedNoteLine[] = []
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed)
+      continue
+    // 跳过与版本标题重复的 "## vX.XX"
+    if (/^#{1,3}\s+v?\d/i.test(trimmed))
+      continue
+    if (trimmed.startsWith('>')) {
+      const body = stripInlineMarkdown(trimmed.replace(/^>\s*/, ''))
+      if (body)
+        out.push({ kind: 'quote', body })
+      continue
+    }
+    const subMatch = line.match(/^\s{2,}[-*]\s+(.*)$/)
+    if (subMatch) {
+      const body = stripInlineMarkdown(subMatch[1])
+      if (body)
+        out.push({ kind: 'subitem', body })
+      continue
+    }
+    const itemMatch = trimmed.match(/^[-*]\s+(.*)$/)
+    if (itemMatch) {
+      const content = itemMatch[1].trim()
+      const boldLead = content.match(/^\*\*([^*]+)\*\*[：:]?\s*(.*)$/)
+      if (boldLead) {
+        out.push({
+          kind: 'item',
+          lead: boldLead[1].trim(),
+          body: stripInlineMarkdown(boldLead[2] || ''),
+        })
+      }
+      else {
+        const body = stripInlineMarkdown(content)
+        if (body)
+          out.push({ kind: 'item', body })
+      }
+      continue
+    }
+    const body = stripInlineMarkdown(trimmed.replace(/^#+\s*/, ''))
+    if (body)
+      out.push({ kind: 'text', body })
+  }
+  return out
+})
+
+const formattedAssetSize = computed(() => {
+  const sz = updateInfo.value?.assetSize || 0
+  if (sz <= 0)
+    return ''
+  return `${(sz / (1024 * 1024)).toFixed(1)} MB`
+})
+
+function clearPollTimer() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function handleCheckUpdate() {
+  if (checkingUpdate.value)
+    return
+  checkingUpdate.value = true
+  try {
+    const res = await checkUpdate()
+    if (res.code !== 0 || !res.data) {
+      ms.error(res.msg || t('apps.about.checkUpdateFailed'))
+      return
+    }
+    const data = res.data
+    if (data.currentVersion)
+      versionName.value = data.currentVersion.trim()
+    if (!data.hasUpdate) {
+      ms.success(t('apps.about.alreadyLatest', { version: data.currentVersion || versionName.value }))
+      return
+    }
+    updateInfo.value = data
+    updateStage.value = 'idle'
+    updating.value = false
+    updateModalShow.value = true
+  }
+  catch (err: any) {
+    ms.error(err?.message || t('apps.about.checkUpdateFailed'))
+  }
+  finally {
+    checkingUpdate.value = false
+  }
+}
+
+function startReconnectPoll(targetVersion: string) {
+  clearPollTimer()
+  let attempts = 0
+  let sawDisconnect = false
+  const maxAttempts = 25
+
+  const tick = async () => {
+    attempts += 1
+    try {
+      const res = await getAboutInfo()
+      if (res.code === 0 && res.data) {
+        const curVer = (res.data.versionName || '').trim()
+        if (curVer === targetVersion || (sawDisconnect && curVer)) {
+          ms.success(t('apps.about.updateSuccessReload', { version: curVer || targetVersion }))
+          pollTimer = setTimeout(() => {
+            window.location.reload()
+          }, 700)
+          return
+        }
+      }
+    }
+    catch {
+      sawDisconnect = true
+    }
+
+    if (attempts >= maxAttempts) {
+      updating.value = false
+      updateStage.value = 'idle'
+      ms.warning(t('apps.about.updateReconnectHint'))
+      return
+    }
+    pollTimer = setTimeout(tick, 1200)
+  }
+
+  pollTimer = setTimeout(tick, 1500)
+}
+
+async function handleApplyUpdate() {
+  if (updating.value || !canExecuteSelfUpdate.value)
+    return
+  updating.value = true
+  updateStage.value = 'downloading'
+  try {
+    const res = await applyUpdate()
+    if (res.code !== 0 || !res.data?.restarting) {
+      updating.value = false
+      updateStage.value = 'idle'
+      ms.error(res.msg || t('apps.about.updateFailed'))
+      return
+    }
+    updateStage.value = 'restarting'
+    startReconnectPoll((res.data.targetVersion || updateInfo.value?.latestVersion || '').trim())
+  }
+  catch (err: any) {
+    updating.value = false
+    updateStage.value = 'idle'
+    ms.error(err?.message || t('apps.about.updateFailed'))
+  }
+}
+
+function handleCancelUpdate() {
+  if (updating.value)
+    return
+  updateModalShow.value = false
+}
+
+function handleOpenReleasePage() {
+  const url = updateInfo.value?.releaseUrl || 'https://github.com/liandu2024/AnGe-Panel/releases'
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 onMounted(async () => {
   try {
     const res = await getAboutInfo()
@@ -60,11 +262,16 @@ onMounted(async () => {
         osRelease.value = res.data.osRelease.trim()
       if (res.data.archLabel || res.data.goArch)
         archLabel.value = (res.data.archLabel || res.data.goArch || '').trim()
+      canSelfUpdate.value = Boolean(res.data.canSelfUpdate)
     }
   }
   catch {
     // 静默兜底：保留静态版本号与平台卡片展示
   }
+})
+
+onUnmounted(() => {
+  clearPollTimer()
 })
 </script>
 
@@ -97,14 +304,14 @@ onMounted(async () => {
         >
           v{{ versionName }}
         </a>
-        <a
-          href="https://github.com/liandu2024/AnGe-Panel/releases"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="sp-about-link text-xs"
+        <button
+          type="button"
+          class="sp-about-check-btn text-xs"
+          :disabled="checkingUpdate"
+          @click="handleCheckUpdate"
         >
-          {{ $t('apps.about.checkUpdate') }}
-        </a>
+          {{ checkingUpdate ? $t('apps.about.checkingUpdate') : $t('apps.about.checkUpdate') }}
+        </button>
       </div>
     </div>
 
@@ -204,6 +411,91 @@ onMounted(async () => {
         Icons by igoutu.cn
       </a>
     </div>
+
+    <NModal
+      v-model:show="updateModalShow"
+      preset="card"
+      transform-origin="center"
+      size="small"
+      class="sp-modal-card sp-update-modal"
+      :title="$t('apps.about.updateModalTitle')"
+      :mask-closable="!updating"
+      :close-on-esc="!updating"
+      :closable="!updating"
+      style="width: 460px; max-width: calc(100vw - 32px);"
+    >
+      <div v-if="updateInfo" class="sp-update-dialog-body">
+        <div class="sp-update-ver-row">
+          <div class="sp-update-ver-pair">
+            <span class="sp-update-ver-tag is-current font-mono-tabular">v{{ updateInfo.currentVersion }}</span>
+            <span class="sp-update-ver-arrow" aria-hidden="true">→</span>
+            <span class="sp-update-ver-tag is-next font-mono-tabular">v{{ updateInfo.latestVersion }}</span>
+          </div>
+          <span v-if="formattedAssetSize" class="sp-update-size font-mono-tabular">{{ formattedAssetSize }}</span>
+        </div>
+
+        <div class="sp-update-notes-label">
+          {{ $t('apps.about.updateNotesTitle') }}
+        </div>
+        <div class="sp-update-notes-box">
+          <template v-if="parsedReleaseLines.length > 0">
+            <div
+              v-for="(item, idx) in parsedReleaseLines"
+              :key="idx"
+              class="sp-update-note-line"
+              :class="`is-${item.kind}`"
+            >
+              <span v-if="item.kind === 'item'" class="sp-update-note-dot" aria-hidden="true" />
+              <span v-else-if="item.kind === 'subitem'" class="sp-update-note-dash" aria-hidden="true">–</span>
+              <span class="sp-update-note-text">
+                <strong v-if="item.lead" class="sp-update-note-lead">{{ item.lead }}{{ item.body ? '：' : '' }}</strong>{{ item.body }}
+              </span>
+            </div>
+          </template>
+          <div v-else class="sp-update-note-empty">
+            {{ $t('apps.about.noReleaseNotes') }}
+          </div>
+        </div>
+
+        <div v-if="updateStage !== 'idle'" class="sp-update-status-tip">
+          {{ updateStage === 'restarting' ? $t('apps.about.restartingAfterUpdate') : $t('apps.about.updatingHint') }}
+        </div>
+        <div v-else-if="!canExecuteSelfUpdate" class="sp-update-env-tip">
+          {{ $t('apps.about.dockerUpdateHint') }}
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="sp-update-actions">
+          <NButton
+            v-if="canExecuteSelfUpdate"
+            type="primary"
+            size="small"
+            :loading="updating"
+            :disabled="updating"
+            @click="handleApplyUpdate"
+          >
+            {{ updating ? $t('apps.about.updatingNow') : $t('apps.about.updateNow') }}
+          </NButton>
+          <NButton
+            v-else
+            type="primary"
+            size="small"
+            @click="handleOpenReleasePage"
+          >
+            {{ $t('apps.about.viewReleasePage') }}
+          </NButton>
+          <NButton
+            size="small"
+            secondary
+            :disabled="updating"
+            @click="handleCancelUpdate"
+          >
+            {{ $t('common.cancel') }}
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 
@@ -254,6 +546,27 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
+}
+
+.sp-about-check-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--sp-ui-radius-xs);
+  color: var(--sp-ink-secondary);
+  cursor: pointer;
+  line-height: 1.4;
+  transition: color var(--sp-dur-fast) var(--sp-ease), background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-about-check-btn:hover:not(:disabled) {
+  color: var(--sp-accent);
+  background-color: var(--sp-subtle);
+}
+
+.sp-about-check-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .sp-platform-grid {
@@ -456,5 +769,151 @@ onMounted(async () => {
 
 .sp-about-link:hover {
   color: var(--sp-accent);
+}
+
+.sp-update-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.sp-update-ver-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+}
+
+.sp-update-ver-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sp-update-ver-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--sp-ui-radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.sp-update-ver-tag.is-current {
+  background-color: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink-secondary);
+}
+
+.sp-update-ver-tag.is-next {
+  background-color: var(--sp-accent-tint);
+  border: 1px solid var(--sp-accent-ring);
+  color: var(--sp-accent);
+}
+
+.sp-update-ver-arrow {
+  color: var(--sp-ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sp-update-size {
+  font-size: 11.5px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-update-notes-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sp-ink);
+}
+
+.sp-update-notes-box {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: var(--sp-ui-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sp-update-note-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--sp-ink-secondary);
+}
+
+.sp-update-note-line.is-quote {
+  color: var(--sp-ink-muted);
+  font-size: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--sp-border);
+}
+
+.sp-update-note-line.is-subitem {
+  padding-left: 12px;
+  font-size: 12px;
+}
+
+.sp-update-note-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--sp-accent);
+  margin-top: 7px;
+  flex-shrink: 0;
+}
+
+.sp-update-note-dash {
+  color: var(--sp-ink-muted);
+  flex-shrink: 0;
+}
+
+.sp-update-note-text {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.sp-update-note-lead {
+  color: var(--sp-ink);
+  font-weight: 600;
+}
+
+.sp-update-note-empty {
+  font-size: 12.5px;
+  color: var(--sp-ink-muted);
+}
+
+.sp-update-status-tip {
+  padding: 8px 10px;
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sp-update-env-tip {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sp-ink-muted);
+}
+
+.sp-update-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

@@ -30,7 +30,20 @@ var (
 	ListenHost    string
 	ListenPort    string
 	LogToFile     = true
+
+	// SelfRestartCh 用于自更新原子替换二进制后通知主 HTTP 服务优雅停机并原地 exec 重启。
+	SelfRestartCh = make(chan string, 1)
 )
+
+// RequestSelfRestart 非阻塞投递原地热重启请求；若已有重启请求排队则返回 false。
+func RequestSelfRestart(exePath string) bool {
+	select {
+	case SelfRestartCh <- exePath:
+		return true
+	default:
+		return false
+	}
+}
 
 // var Log *cmn.LogStruct
 
