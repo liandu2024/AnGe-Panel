@@ -90,9 +90,9 @@ jobs:
           ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_riscv64 --arch riscv64_riscv64         --out release-assets
           ./deploy/openwrt/build-ipk.sh --luci --version "$VERSION" --out release-assets
 
-          # Include browser extension package if present
+          # Include browser extension package if present (fixed name for /releases/latest/download/ange-panel-extension.zip)
           if [ -f "public/ange-panel-extension.zip" ]; then
-            cp "public/ange-panel-extension.zip" "release-assets/ange-panel-extension_${VERSION}.zip"
+            cp "public/ange-panel-extension.zip" "release-assets/ange-panel-extension.zip"
           fi
 
           (cd release-assets && shopt -s nullglob && sha256sum *.tar.gz *.ipk *.zip > SHA256SUMS.txt)

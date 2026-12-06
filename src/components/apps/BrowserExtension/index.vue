@@ -17,6 +17,7 @@ type DetectState =
 const BRIDGE_CHANNEL = 'ange-panel-extension-bridge'
 const BRIDGE_VERSION = 1
 const GITHUB_RELEASES_URL = 'https://github.com/liandu2024/AnGe-Panel/releases'
+const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/liandu2024/AnGe-Panel/releases/latest/download/ange-panel-extension.zip'
 
 const ms = useMessage()
 const authStore = useAuthStore()
@@ -266,7 +267,9 @@ function handleBridgeMessage(event: MessageEvent) {
 
 function handleDownloadPackage() {
   const link = document.createElement('a')
-  link.href = '/ange-panel-extension.zip'
+  link.href = GITHUB_EXTENSION_DOWNLOAD_URL
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
   link.download = 'ange-panel-extension.zip'
   document.body.appendChild(link)
   link.click()

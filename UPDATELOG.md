@@ -1,6 +1,13 @@
 # 更新说明
 > 老用户版本升级需要看升级说明，并且一定提前备份好重要数据。新用户可以直接使用最新版本。
 
+## v2.29
+> Linux 与 OpenWrt 用户可在「系统设置 / 关于」点击「检查新版本」直接一键原地热升级；Docker 用户拉取最新镜像保留 `/data` 即可无损升级。
+
+- **浏览器插件下载切换为 GitHub 最新正式版直链**：
+  - 「系统设置 / 浏览器插件」中的「下载安装包 (.zip)」按钮改为直连 GitHub Releases 最新版固定下载地址（`releases/latest/download/ange-panel-extension.zip`），同时 GitHub Release 同步发布标准 `ange-panel-extension.zip` 附件并纳入 `SHA256SUMS.txt` 校验。
+- 版本更新为 2.29。
+
 ## v2.28
 > Linux 与 OpenWrt 用户可在「系统设置 / 关于」点击「检查新版本」直接一键原地热升级；Docker 用户拉取最新镜像保留 `/data` 即可无损升级。
 
