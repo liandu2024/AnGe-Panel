@@ -294,7 +294,6 @@
       "inputAriaLabel": "{name} 自定义名称",
       "itemCount": "{count} 项",
       "originalPrefix": "原：{name}",
-      "previewTitle": "首页切换菜单预览",
       "resetAll": "全部恢复默认",
       "resetOne": "恢复默认",
       "singleSlotHint": "当前所有项目仅包含 1 个主链接。在首页任意网站或网页收藏的编辑弹窗中添加「附加链接」后，此处会自动检测并列出第 2、第 3 … 链接。",

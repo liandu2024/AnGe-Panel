@@ -9,7 +9,6 @@ import {
   LINK_SLOT_NAME_MAX_LENGTH,
   computeLinkSlotStats,
   getDefaultLinkSlotLabel,
-  resolveLinkSlotLabel,
   sanitizeLinkSlotNames,
 } from '@/utils/linkSlots'
 import { t } from '@/locales'
@@ -19,7 +18,6 @@ interface SlotRowView {
   key: string
   defaultLabel: string
   metaLabel: string
-  effectiveLabel: string
   itemCount: number
   isCustom: boolean
 }
@@ -62,7 +60,6 @@ const slotRows = computed<SlotRowView[]>(() => {
       key,
       defaultLabel,
       metaLabel: isCustom ? t('apps.linkSlotManage.originalPrefix', { name: defaultLabel }) : baseMeta,
-      effectiveLabel: resolveLinkSlotLabel(slot, names, t),
       itemCount: slotItemCounts.value[slot] ?? 0,
       isCustom,
     })
@@ -241,28 +238,29 @@ onBeforeUnmount(() => {
           :class="{ 'is-custom': row.isCustom }"
         >
           <div class="sp-ls-meta">
-            <span class="sp-ls-icon-box" aria-hidden="true">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class="sp-ls-net-svg"
-              >
-                <rect x="9" y="3" width="6" height="5" rx="1.2" />
-                <rect x="3" y="16" width="6" height="5" rx="1.2" />
-                <rect x="15" y="16" width="6" height="5" rx="1.2" />
-                <path d="M12 8v4" />
-                <path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
-              </svg>
-              <span
-                v-if="row.slot > 0"
-                class="sp-ls-slot-badge font-mono-tabular"
-                :class="{ 'is-accent': row.isCustom }"
-              >
-                {{ row.slot + 1 }}
+            <span class="sp-ls-icon-slot" aria-hidden="true">
+              <span class="sp-ls-icon-wrap">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="sp-ls-net-svg"
+                >
+                  <rect x="9" y="3" width="6" height="5" rx="1.2" />
+                  <rect x="3" y="16" width="6" height="5" rx="1.2" />
+                  <rect x="15" y="16" width="6" height="5" rx="1.2" />
+                  <path d="M12 8v4" />
+                  <path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
+                </svg>
+                <span
+                  v-if="row.slot > 0"
+                  class="sp-ls-slot-badge font-mono-tabular"
+                >
+                  {{ row.slot + 1 }}
+                </span>
               </span>
             </span>
 
@@ -314,59 +312,6 @@ onBeforeUnmount(() => {
       <div v-if="maxLinkCount <= 1" class="sp-ls-single-hint">
         <SvgIcon icon="lucide:info" class="sp-ls-single-hint-icon" />
         <span>{{ $t('apps.linkSlotManage.singleSlotHint') }}</span>
-      </div>
-
-      <!-- 首页切换菜单预览 -->
-      <div class="sp-ls-preview">
-        <div class="sp-ls-preview-title">
-          {{ $t('apps.linkSlotManage.previewTitle') }}
-        </div>
-        <div class="sp-ls-preview-chips">
-          <span
-            v-for="row in slotRows"
-            :key="`preview-${row.key}`"
-            class="sp-ls-preview-chip"
-            :class="{ 'is-active': row.slot === 0 }"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="sp-ls-preview-svg"
-              aria-hidden="true"
-            >
-              <rect x="9" y="3" width="6" height="5" rx="1.2" />
-              <rect x="3" y="16" width="6" height="5" rx="1.2" />
-              <rect x="15" y="16" width="6" height="5" rx="1.2" />
-              <path d="M12 8v4" />
-              <path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
-            </svg>
-            <span
-              v-if="row.slot > 0"
-              class="sp-ls-preview-num font-mono-tabular"
-              :class="{ 'is-accent': row.isCustom }"
-            >
-              {{ row.slot + 1 }}
-            </span>
-            <span class="sp-ls-preview-label">{{ row.effectiveLabel }}</span>
-            <svg
-              v-if="row.slot === 0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="sp-ls-preview-check"
-              aria-hidden="true"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </span>
-        </div>
       </div>
     </template>
 
@@ -463,7 +408,7 @@ onBeforeUnmount(() => {
 
 .sp-ls-row {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr) 68px auto;
+  grid-template-columns: 174px minmax(0, 1fr) 68px auto;
   align-items: center;
   gap: 12px;
   padding: 11px 14px;
@@ -479,7 +424,6 @@ onBeforeUnmount(() => {
   background-color: var(--sp-subtle);
 }
 
-.sp-ls-row:hover .sp-ls-icon-box,
 .sp-ls-row:hover .sp-ls-count-tag {
   background-color: var(--sp-surface);
 }
@@ -491,14 +435,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.sp-ls-icon-box {
+.sp-ls-icon-slot {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sp-ink);
+}
+
+.sp-ls-icon-wrap {
   position: relative;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--sp-ui-radius-xs);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
-  color: var(--sp-ink-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -508,35 +456,31 @@ onBeforeUnmount(() => {
 .sp-ls-net-svg {
   width: 15px;
   height: 15px;
+  flex-shrink: 0;
+  opacity: 0.88;
 }
 
 .sp-ls-slot-badge {
   position: absolute;
-  top: -5px;
   right: -5px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--sp-ui-radius-pill);
-  border: 1px solid var(--sp-border-strong);
-  background-color: var(--sp-surface);
-  color: var(--sp-ink-secondary);
+  bottom: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background-color: var(--sp-accent);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
   box-sizing: border-box;
 }
 
-.sp-ls-slot-badge.is-accent {
-  border-color: var(--sp-accent);
-  background-color: var(--sp-accent);
-  color: #ffffff;
-}
-
-:global(.dark) .sp-ls-slot-badge.is-accent {
+:global(.dark) .sp-ls-slot-badge {
   color: #0a0d12;
 }
 
@@ -623,92 +567,6 @@ onBeforeUnmount(() => {
   font-size: 15px;
   color: var(--sp-ink-muted);
   margin-top: 1px;
-  flex-shrink: 0;
-}
-
-.sp-ls-preview {
-  padding-top: 14px;
-  border-top: 1px solid var(--sp-border);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sp-ls-preview-title {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--sp-ink-secondary);
-}
-
-.sp-ls-preview-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sp-ls-preview-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: var(--sp-ui-radius-xs);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-surface);
-  color: var(--sp-ink-secondary);
-  font-size: 12px;
-  line-height: 1;
-  max-width: 196px;
-}
-
-.sp-ls-preview-chip.is-active {
-  border-color: var(--sp-accent);
-  background-color: var(--sp-accent-tint);
-  color: var(--sp-accent);
-  font-weight: 600;
-}
-
-.sp-ls-preview-svg {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-  opacity: 0.86;
-}
-
-.sp-ls-preview-num {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--sp-ui-radius-pill);
-  background-color: var(--sp-subtle);
-  color: var(--sp-ink-secondary);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.sp-ls-preview-num.is-accent {
-  background-color: var(--sp-accent);
-  color: #ffffff;
-}
-
-:global(.dark) .sp-ls-preview-num.is-accent {
-  color: #0a0d12;
-}
-
-.sp-ls-preview-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sp-ls-preview-check {
-  width: 13px;
-  height: 13px;
   flex-shrink: 0;
 }
 

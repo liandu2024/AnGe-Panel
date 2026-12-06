@@ -648,7 +648,6 @@ onBeforeUnmount(() => {
             :max="90"
             :step="1"
             unit="%"
-            compact
             @update:value="(v: number) => handleUpdateMaskPercent('backgroundMaskLight', v)"
           />
           <SliderStepperRow
@@ -658,7 +657,6 @@ onBeforeUnmount(() => {
             :max="90"
             :step="1"
             unit="%"
-            compact
             @update:value="(v: number) => handleUpdateMaskPercent('backgroundMaskDark', v)"
           />
         </div>
@@ -989,7 +987,6 @@ onBeforeUnmount(() => {
           :max="SPACING_MAX_PX"
           :step="1"
           unit="px"
-          compact
           @update:value="(v: number) => handleSpacingChange(item.key, v)"
         />
       </div>

@@ -294,7 +294,6 @@
       "inputAriaLabel": "{name} 自訂名稱",
       "itemCount": "{count} 項",
       "originalPrefix": "原：{name}",
-      "previewTitle": "首頁切換選單預覽",
       "resetAll": "全部恢復預設",
       "resetOne": "恢復預設",
       "singleSlotHint": "目前所有項目僅包含 1 個主連結。在首頁任意網站或網頁收藏的編輯視窗中新增「附加連結」後，此處會自動偵測並列出第 2、第 3 … 連結。",
