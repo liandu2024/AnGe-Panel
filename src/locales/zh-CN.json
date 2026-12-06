@@ -285,6 +285,21 @@
       "visibilityShared": "公开",
       "visibilitySharedHint": "未登录用户也可以看到此分组及其中项目"
     },
+    "linkSlotManage": {
+      "appName": "多链接管理",
+      "customBadge": "已自定义",
+      "desc": "根据网站导航与网页收藏的链接数量自动生成；自定义名称后，首页切换菜单将同步显示，留空则恢复默认。",
+      "detectedCount": "已检测到 {count} 个链接",
+      "footerHint": "修改后将同步至云端，首页多链接菜单即时生效",
+      "inputAriaLabel": "{name} 自定义名称",
+      "itemCount": "{count} 项",
+      "originalPrefix": "原：{name}",
+      "previewTitle": "首页切换菜单预览",
+      "resetAll": "全部恢复默认",
+      "resetOne": "恢复默认",
+      "singleSlotHint": "当前所有项目仅包含 1 个主链接。在首页任意网站或网页收藏的编辑弹窗中添加「附加链接」后，此处会自动检测并列出第 2、第 3 … 链接。",
+      "slotPrimaryLabel": "第 1 链接"
+    },
     "themeLanguage": {
       "appName": "主题与语言",
       "languageDesc": "切换界面显示语言，选择后立即生效",

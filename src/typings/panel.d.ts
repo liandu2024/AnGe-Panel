@@ -181,6 +181,9 @@ declare namespace Panel {
         webpageListGapPx?: number
         iconRowGapPx?: number
         iconColGapPx?: number
+
+        // Custom names for global multi-link slots (0-based slot index -> display name)
+        linkSlotNames?: Record<string, string>
     }
 
     interface userConfig {

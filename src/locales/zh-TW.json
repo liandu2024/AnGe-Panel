@@ -285,6 +285,21 @@
       "visibilityShared": "公開",
       "visibilitySharedHint": "未登入使用者也可以看到此分組及其中項目"
     },
+    "linkSlotManage": {
+      "appName": "多連結管理",
+      "customBadge": "已自訂",
+      "desc": "依網站導航與網頁收藏的連結數量自動產生；自訂名稱後，首頁切換選單將同步顯示，留空則恢復預設。",
+      "detectedCount": "已偵測到 {count} 個連結",
+      "footerHint": "修改後將同步至雲端，首頁多連結選單即時生效",
+      "inputAriaLabel": "{name} 自訂名稱",
+      "itemCount": "{count} 項",
+      "originalPrefix": "原：{name}",
+      "previewTitle": "首頁切換選單預覽",
+      "resetAll": "全部恢復預設",
+      "resetOne": "恢復預設",
+      "singleSlotHint": "目前所有項目僅包含 1 個主連結。在首頁任意網站或網頁收藏的編輯視窗中新增「附加連結」後，此處會自動偵測並列出第 2、第 3 … 連結。",
+      "slotPrimaryLabel": "第 1 連結"
+    },
     "themeLanguage": {
       "appName": "主題與語言",
       "languageDesc": "切換介面顯示語言，選擇後立即生效",

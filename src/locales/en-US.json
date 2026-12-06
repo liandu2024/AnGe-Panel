@@ -285,6 +285,21 @@
       "visibilityShared": "Public",
       "visibilitySharedHint": "Visible to visitors who are not signed in"
     },
+    "linkSlotManage": {
+      "appName": "Multi-Link Manager",
+      "customBadge": "Custom",
+      "desc": "Dynamically detected from all websites and webpages; custom names sync to the home link switcher immediately. Leave blank to use the default name.",
+      "detectedCount": "{count} links detected",
+      "footerHint": "Changes sync to the cloud and update the home switcher immediately",
+      "inputAriaLabel": "Custom name for {name}",
+      "itemCount": "{count} items",
+      "originalPrefix": "Orig: {name}",
+      "previewTitle": "Home Switcher Preview",
+      "resetAll": "Reset All",
+      "resetOne": "Reset",
+      "singleSlotHint": "All current items only have 1 primary link. Add extra links to any item from the edit dialog and slots 2, 3, ... will appear here automatically.",
+      "slotPrimaryLabel": "1st link"
+    },
     "themeLanguage": {
       "appName": "Theme & Language",
       "languageDesc": "Choose the interface language; applies immediately",

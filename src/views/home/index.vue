@@ -11,6 +11,7 @@ import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/
 import { copyToClipboard, isImeComposing, isSafeNavigationUrl, resetMobileViewportScale, sanitizeFooterHtml, setTitle, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
 import { renderLanguageOptionIcon } from '@/utils/choiceIcons'
 import { languageOptions } from '@/utils/defaultData'
+import { computeGroupsMaxLinkCount, getItemExtraUrls, resolveLinkSlotLabel } from '@/utils/linkSlots'
 import type { Language } from '@/store/modules/app/helper'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { resolveBackgroundImageSrc } from '@/store/modules/panel/helper'
@@ -870,19 +871,13 @@ const globalMaxLinkCount = computed(() =>
 const canSwitchNetwork = computed(() => globalMaxLinkCount.value > 1)
 
 function getLinkSlotLabel(slot: number): string {
-  if (slot <= 0)
-    return t('panelHome.linkSlotDefault')
-  if (slot === 1)
-    return t('panelHome.linkSlotSecond')
-  if (slot === 2)
-    return t('panelHome.linkSlotThird')
-  return t('panelHome.linkSlotNth', { index: slot + 1 })
+  return resolveLinkSlotLabel(slot, panelState.panelConfig.linkSlotNames, t)
 }
 
 const currentNetworkLabel = computed(() => {
   if (activeLinkSlot.value > 0 && activeLinkSlot.value < globalMaxLinkCount.value)
     return getLinkSlotLabel(activeLinkSlot.value)
-  return t('panelHome.linkSlotDefault')
+  return getLinkSlotLabel(0)
 })
 
 const currentNetworkTitle = computed(() => t('panelHome.networkPrefix', { mode: currentNetworkLabel.value }))
@@ -904,7 +899,7 @@ const networkDropdownOptions = computed(() => {
         },
         [
           renderNetworkSvg(opt.key, 15),
-          h('span', { class: 'flex-1' }, opt.text),
+          h('span', { class: 'flex-1 truncate max-w-[180px]' }, opt.text),
           active ? renderCheckSvg(14) : null,
         ],
       )
@@ -918,36 +913,6 @@ function handleSelectLinkSlot(key: string | number) {
     return
   activeLinkSlot.value = num
   saveActiveLinkSlot(num)
-}
-
-function getItemExtraUrls(item?: Panel.ItemInfo | null): string[] {
-  if (!item)
-    return []
-  const extraUrls: string[] = []
-  if (Array.isArray(item.extraLinks)) {
-    for (const lk of item.extraLinks) {
-      const u = (lk?.url || '').trim()
-      if (u)
-        extraUrls.push(u)
-    }
-  }
-  else if (item.lanUrl && item.lanUrl.trim()) {
-    extraUrls.push(item.lanUrl.trim())
-  }
-  return extraUrls
-}
-
-function computeGroupsMaxLinkCount(groupList: ItemGroup[]): number {
-  let maxCount = 1
-  for (const g of groupList) {
-    for (const item of g.items || []) {
-      const baseCount = (item.url || '').trim() ? 1 : 0
-      const total = baseCount + getItemExtraUrls(item).length
-      if (total > maxCount)
-        maxCount = total
-    }
-  }
-  return maxCount
 }
 
 function reconcileActiveLinkSlot() {
