@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "AnGe-Panel",
+    "description": "擴充功能顯示名稱"
+  },
+  "extDescription": {
+    "message": "一鍵收藏目前網頁至自託管 AnGe-Panel 網站導覽或網頁收藏，並支援依目錄同步瀏覽器書籤。",
+    "description": "擴充功能簡短介紹（Chrome 商店限制 132 字元內）"
+  },
+  "actionTitle": {
+    "message": "AnGe-Panel",
+    "description": "工具列圖示懸停提示"
+  },
+  "commandOpenPopup": {
+    "message": "開啟 AnGe-Panel 快捷收藏彈窗",
+    "description": "快捷鍵說明"
+  }
+}

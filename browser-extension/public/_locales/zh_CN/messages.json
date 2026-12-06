@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "AnGe-Panel",
+    "description": "扩展显示名称"
+  },
+  "extDescription": {
+    "message": "一键收藏当前网页到自托管 AnGe-Panel 网站导航或网页收藏，并支持按目录同步浏览器书签。",
+    "description": "扩展简短介绍（Chrome 商店限制 132 字符内）"
+  },
+  "actionTitle": {
+    "message": "AnGe-Panel",
+    "description": "工具栏图标悬停提示"
+  },
+  "commandOpenPopup": {
+    "message": "打开 AnGe-Panel 快捷收藏弹窗",
+    "description": "快捷键说明"
+  }
+}

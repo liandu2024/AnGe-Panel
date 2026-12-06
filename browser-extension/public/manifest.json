@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "AnGe-Panel",
+  "default_locale": "en",
+  "name": "__MSG_extName__",
   "version": "1.0.0",
-  "description": "一键收藏当前网页到 AnGe-Panel 网站导航或网页收藏，并支持按一级目录合并同步浏览器书签。",
+  "description": "__MSG_extDescription__",
+  "homepage_url": "https://github.com/liandu2024/AnGe-Panel",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -10,7 +12,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "AnGe-Panel",
+    "default_title": "__MSG_actionTitle__",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -48,7 +50,7 @@
         "default": "Alt+S",
         "mac": "Alt+S"
       },
-      "description": "打开 AnGe-Panel 快捷收藏弹窗"
+      "description": "__MSG_commandOpenPopup__"
     }
   }
 }

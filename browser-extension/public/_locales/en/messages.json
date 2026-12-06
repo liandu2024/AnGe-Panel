@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "AnGe-Panel",
+    "description": "Extension display name"
+  },
+  "extDescription": {
+    "message": "Quickly save active pages to your self-hosted AnGe-Panel navigation or bookmarks, and sync browser bookmark folders.",
+    "description": "Extension short description (max 132 chars for Chrome Web Store)"
+  },
+  "actionTitle": {
+    "message": "AnGe-Panel",
+    "description": "Toolbar button tooltip"
+  },
+  "commandOpenPopup": {
+    "message": "Open AnGe-Panel quick save popup",
+    "description": "Keyboard shortcut description"
+  }
+}
