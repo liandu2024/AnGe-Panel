@@ -197,13 +197,17 @@ An open-source **Manifest V3** companion extension built for self-hosted AnGe-Pa
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="./browser-extension/store-assets/screenshot-1-quick-add-1280x800.png" width="100%" alt="AnGe-Panel Extension Quick Add" /><br />
-      <sub>One-Click Quick Add (Website Nav / Webpages, Auto Favicon & Duplicate Detection)</sub>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-quick-add-en.png" width="100%" alt="AnGe-Panel Extension Quick Add (Light)" /><br />
+      <sub>Quick Add (Website Nav / Webpages + Auto Favicon)</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="./browser-extension/store-assets/screenshot-2-sync-bookmarks-1280x800.png" width="100%" alt="AnGe-Panel Extension Bookmark Sync" /><br />
-      <sub>Folder-by-Folder Bookmark Sync (Auto-Merged Subfolders & Smart Deduplication)</sub>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-duplicate-dark-en.png" width="100%" alt="AnGe-Panel Extension Duplicate Check (Dark)" /><br />
+      <sub>Smart Deduplication (Dark Sync + Inline Group Hint)</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-sync-bookmarks-en.png" width="100%" alt="AnGe-Panel Extension Sync Bookmarks" /><br />
+      <sub>Sync Bookmarks (Auto-Merged Folders & Skip Existing)</sub>
     </td>
   </tr>
 </table>
