@@ -1,0 +1,1 @@
+import{p as t}from"./index-c0656ff1.js";function s(){return t({url:"/about"})}function a(){return t({url:"/system/update/check"})}function n(){return t({url:"/system/update/apply"})}function r(){return t({url:"/system/extension/latest"})}export{s as a,n as b,a as c,r as g};

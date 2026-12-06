@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, useMessage } from 'naive-ui'
 import { SvgIcon } from '@/components/common'
+import { getLatestExtensionRelease } from '@/api/system/about'
+import type { ExtensionReleaseInfo } from '@/api/system/about'
 import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { t } from '@/locales'
 import chromeIcon from '@/assets/browser_svg/chrome.svg'
@@ -29,6 +31,9 @@ const extensionVersion = ref('')
 const connectedOrigin = ref('')
 const connectedUsername = ref('')
 const connecting = ref(false)
+const releaseLoading = ref(false)
+const extensionRelease = ref<ExtensionReleaseInfo | null>(null)
+let releaseFetchPromise: Promise<void> | null = null
 
 let pendingPingId = ''
 let pendingPingTimer: ReturnType<typeof setTimeout> | null = null
@@ -44,6 +49,67 @@ const currentUserDisplay = computed(() =>
   || authStore.userInfo?.username
   || '',
 )
+
+function parseSemverParts(raw: string): number[] {
+  const cleaned = raw.trim().replace(/^v/i, '').split(/[-+]/)[0] || ''
+  if (!cleaned)
+    return []
+  return cleaned.split('.').map((part) => {
+    const num = Number.parseInt(part, 10)
+    return Number.isFinite(num) ? num : 0
+  })
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = parseSemverParts(a)
+  const pb = parseSemverParts(b)
+  const len = Math.max(pa.length, pb.length)
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0
+    const vb = pb[i] || 0
+    if (va !== vb)
+      return va > vb ? 1 : -1
+  }
+  return 0
+}
+
+function formatAssetSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0)
+    return ''
+  if (bytes >= 1024 * 1024)
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+const latestDownloadUrl = computed(() =>
+  extensionRelease.value?.downloadUrl?.trim() || GITHUB_EXTENSION_DOWNLOAD_URL,
+)
+
+const latestReleaseUrl = computed(() =>
+  extensionRelease.value?.releaseUrl?.trim() || GITHUB_RELEASES_URL,
+)
+
+const latestAssetName = computed(() =>
+  extensionRelease.value?.assetName?.trim() || 'ange-panel-extension.zip',
+)
+
+const latestReleaseBadge = computed(() => {
+  const rel = extensionRelease.value
+  if (!rel || !rel.tagName)
+    return ''
+  const sizeLabel = formatAssetSize(rel.assetSize)
+  return sizeLabel ? `${rel.tagName} · ${sizeLabel}` : rel.tagName
+})
+
+const hasNewerExtensionUpdate = computed(() => {
+  const rel = extensionRelease.value
+  const installed = extensionVersion.value.trim()
+  if (!rel || !installed || !rel.tagName || !rel.version)
+    return false
+  if (!/^ext(ension)?-/i.test(rel.tagName.trim()))
+    return false
+  return compareSemver(rel.version, installed) > 0
+})
 
 const statusTitle = computed(() => {
   switch (detectState.value) {
@@ -265,19 +331,45 @@ function handleBridgeMessage(event: MessageEvent) {
   }
 }
 
-function handleDownloadPackage() {
+function loadLatestExtensionRelease(): Promise<void> {
+  if (releaseFetchPromise)
+    return releaseFetchPromise
+  releaseLoading.value = true
+  releaseFetchPromise = getLatestExtensionRelease()
+    .then(({ code, data }) => {
+      if (code === 0 && data && data.downloadUrl) {
+        extensionRelease.value = data
+      }
+    })
+    .catch(() => {
+      // 网络异常时保持 GitHub latest 默认兜底直链
+    })
+    .finally(() => {
+      releaseLoading.value = false
+      releaseFetchPromise = null
+    })
+  return releaseFetchPromise
+}
+
+async function handleDownloadPackage() {
+  if (!extensionRelease.value && releaseFetchPromise) {
+    await Promise.race([
+      releaseFetchPromise,
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ])
+  }
   const link = document.createElement('a')
-  link.href = GITHUB_EXTENSION_DOWNLOAD_URL
+  link.href = latestDownloadUrl.value
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
-  link.download = 'ange-panel-extension.zip'
+  link.download = latestAssetName.value
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
 }
 
 function handleOpenGithubReleases() {
-  window.open(GITHUB_RELEASES_URL, '_blank', 'noopener,noreferrer')
+  window.open(latestReleaseUrl.value, '_blank', 'noopener,noreferrer')
 }
 
 function handleReloadPage() {
@@ -303,6 +395,7 @@ async function copyExtensionPageUrl(url: string) {
 onMounted(() => {
   window.addEventListener('message', handleBridgeMessage)
   detectExtension(true)
+  loadLatestExtensionRelease()
 })
 
 onUnmounted(() => {
@@ -417,6 +510,15 @@ onUnmounted(() => {
           <div class="sp-ext-status-meta">
             <div class="sp-ext-status-title-row">
               <span class="sp-ext-card-title">{{ $t('apps.browserExtension.downloadCardTitle') }}</span>
+              <span v-if="latestReleaseBadge" class="sp-ext-version-chip tabular-nums">
+                {{ latestReleaseBadge }}
+              </span>
+              <span v-else-if="releaseLoading" class="sp-ext-browser-pill">
+                {{ $t('apps.browserExtension.checkingLatestRelease') }}
+              </span>
+              <span v-if="hasNewerExtensionUpdate" class="sp-ext-update-chip">
+                {{ $t('apps.browserExtension.newVersionAvailable') }}
+              </span>
               <span class="sp-ext-browser-pill">
                 <img :src="edgeIcon" class="sp-ext-browser-icon" alt="">
                 <span>Edge</span>
@@ -640,6 +742,15 @@ onUnmounted(() => {
   border-radius: var(--sp-ui-radius-xs);
   background-color: var(--sp-accent-tint);
   color: var(--sp-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sp-ext-update-chip {
+  padding: 1px 8px;
+  border-radius: var(--sp-ui-radius-xs);
+  background-color: rgba(21, 128, 61, 0.14);
+  color: var(--sp-emerald);
   font-size: 11px;
   font-weight: 600;
 }

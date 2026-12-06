@@ -1,0 +1,58 @@
+name: Release Browser Extension
+
+on:
+  push:
+    tags:
+      - "ext-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Extension release tag (e.g. ext-v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, test and pack browser extension
+        working-directory: browser-extension
+        run: |
+          npx --yes pnpm@12 install --frozen-lockfile
+          npx --yes pnpm@12 type-check
+          npx --yes pnpm@12 test
+          npx --yes pnpm@12 pack:zip
+
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          fi
+          mkdir -p ext-release-assets
+          cp public/ange-panel-extension.zip ext-release-assets/ange-panel-extension.zip
+          (cd ext-release-assets && sha256sum ange-panel-extension.zip > SHA256SUMS.txt)
+          ls -lh ext-release-assets
+
+      - name: Publish Extension Release (does not override panel latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: Browser Extension ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          make_latest: "false"
+          generate_release_notes: true
+          files: |
+            ext-release-assets/ange-panel-extension.zip
+            ext-release-assets/SHA256SUMS.txt
