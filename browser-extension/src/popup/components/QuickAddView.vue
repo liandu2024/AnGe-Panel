@@ -307,6 +307,14 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
     <section class="section-block">
       <div class="label-row">
         <span class="field-label">{{ t('currentPage') }}</span>
+        <span
+          v-if="isDuplicate"
+          class="dup-inline-hint"
+          role="status"
+          :title="duplicateHintText"
+        >
+          {{ duplicateHintText }}
+        </span>
       </div>
 
       <button
@@ -494,12 +502,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
       </div>
     </section>
 
-    <!-- 重复位置提示 / 报错提示（清爽纯文字，不加卡片外框） -->
+    <!-- 报错提示（清爽纯文字，不加卡片外框） -->
     <p v-if="submitErrorText" class="feedback-line is-error" role="alert">
       {{ submitErrorText }}
-    </p>
-    <p v-else-if="isDuplicate" class="feedback-line is-dup" role="status">
-      {{ duplicateHintText }}
     </p>
 
     <!-- 6. 底部主按钮（重复时保持原名称并置灰不可点击） -->
@@ -545,6 +550,19 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   font-weight: 500;
   line-height: 1.4;
   color: var(--sp-ink-secondary);
+  flex-shrink: 0;
+}
+
+.dup-inline-hint {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--sp-field-warn);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .url-line {
@@ -824,16 +842,12 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   color: var(--sp-ink-muted);
 }
 
-/* 重复提示与报错（清爽纯文字行） */
+/* 报错提示（清爽纯文字行） */
 .feedback-line {
   margin: -4px 0 -2px;
   font-size: 12.5px;
   line-height: 1.45;
   word-break: break-word;
-}
-
-.feedback-line.is-dup {
-  color: var(--sp-field-warn);
 }
 
 .feedback-line.is-error {
