@@ -23,7 +23,7 @@ const { t } = useI18n()
 const ms = useMessage()
 const authStore = useAuthStore()
 
-const versionName = ref('2.30')
+const versionName = ref('2.31')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')

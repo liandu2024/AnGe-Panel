@@ -64,20 +64,31 @@ func (a UsersApi) Create(c *gin.Context) {
 		Role:      param.Role,
 	}
 
-	// 验证账号是否存在
-	if _, err := mUser.CheckUsernameExist(param.Username); err != nil {
+	errUsernameExists := errors.New("username exists")
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var activeCount int64
+		if err := tx.Model(&models.User{}).Where("username = ?", mUser.Username).Count(&activeCount).Error; err != nil {
+			return err
+		}
+		if activeCount > 0 {
+			return errUsernameExists
+		}
+		// 清理历史软删除残留的同名记录，避免触发 user.username 唯一约束冲突
+		if err := tx.Unscoped().Where("username = ? AND deleted_at IS NOT NULL", mUser.Username).Delete(&models.User{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&mUser).Error
+	})
+	if errors.Is(txErr, errUsernameExists) {
 		apiReturn.Error(c, "该账号已存在")
 		return
 	}
-
-	userInfo, err := mUser.CreateOne()
-
-	if err != nil {
-		apiReturn.ErrorDatabase(c, err.Error())
+	if txErr != nil {
+		apiReturn.ErrorDatabase(c, txErr.Error())
 		return
 	}
 
-	apiReturn.SuccessData(c, gin.H{"userId": userInfo.ID})
+	apiReturn.SuccessData(c, gin.H{"userId": mUser.ID})
 }
 
 func (a UsersApi) Deletes(c *gin.Context) {
@@ -132,7 +143,7 @@ func (a UsersApi) Deletes(c *gin.Context) {
 			}
 		}
 
-		if err := tx.Where("id in ?", param.UserIds).Delete(&models.User{}).Error; err != nil {
+		if err := tx.Unscoped().Where("id in ?", param.UserIds).Delete(&models.User{}).Error; err != nil {
 			return err
 		}
 
@@ -224,6 +235,11 @@ func (a UsersApi) Update(c *gin.Context) {
 		}
 		if conflictCount > 0 {
 			return errUsernameExists
+		}
+
+		// 清理历史软删除残留的同名记录，避免改名时触发 user.username 唯一约束冲突
+		if err := tx.Unscoped().Where("username = ? AND deleted_at IS NOT NULL AND id != ?", param.Username, param.ID).Delete(&models.User{}).Error; err != nil {
+			return err
 		}
 
 		// 事务内校验，防止并发降级导致系统失去全部启用状态管理员

@@ -179,6 +179,11 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		db = db.Set("gorm:table_options", "ENGINE=InnoDB")
 	}
 
+	// 清理历史软删除残留的 user 记录，避免与 user.username 唯一索引冲突导致无法重建同名账号
+	if db.Migrator().HasTable(&models.User{}) {
+		_ = db.Unscoped().Where("deleted_at IS NOT NULL").Delete(&models.User{}).Error
+	}
+
 	// 在为 UserConfig.user_id 建唯一索引前，安全清理历史可能残留的重复 user_id 行（保留最新一条）
 	if db.Migrator().HasTable(&models.UserConfig{}) {
 		if driver == SQLITE {

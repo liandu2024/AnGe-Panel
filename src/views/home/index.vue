@@ -4720,7 +4720,7 @@ onUnmounted(() => {
 .sp-empty-add-tile {
   width: 60px;
   height: 60px;
-  margin: 0 auto;
+  margin: 0;
   border-radius: var(--sp-ui-radius);
   border: none;
   background-color: var(--sp-icon-surface-bg);
