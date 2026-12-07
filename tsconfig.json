@@ -19,5 +19,5 @@
     },
     "types": ["vite/client", "node", "naive-ui/volar"]
   },
-  "exclude": ["node_modules", "dist", "service", "browser-extension"]
+  "exclude": ["node_modules", "dist", "service", "browser-extension", "worker"]
 }

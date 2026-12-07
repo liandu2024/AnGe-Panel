@@ -230,15 +230,16 @@ An open-source **Manifest V3** companion extension built for self-hosted AnGe-Pa
 
 ---
 
-## 🚀 Three-Platform Deployment (Docker / Linux / OpenWrt)
+## 🚀 Four-Platform Deployment (Docker / Linux / OpenWrt / Cloudflare Workers)
 
-AnGe-Panel natively supports **Docker**, **Linux static binaries**, and **OpenWrt routers**, all with custom ports and lossless upgrades:
+AnGe-Panel natively supports **Docker**, **Linux static binaries**, **OpenWrt routers**, and **Cloudflare Workers Free**:
 
 | Platform | Target Environments | Architectures | Install Method | Upgrade Path |
 | :--- | :--- | :--- | :--- | :--- |
 | **Docker** (Recommended) | NAS / VPS / Synology / fnOS / Homelab | `amd64` / `arm64` | `docker run` / `docker-compose.yml` | Pull latest image keeping `/data` |
 | **Native Linux** | Ubuntu / Debian / CentOS / Alpine / Armbian / PVE | `amd64` / `arm64` / `armv7` / `386` / `riscv64` | One-line script (systemd, zero-dep Go binary) | **In-app one-click hot upgrade** or `--upgrade` |
 | **OpenWrt Router** | OpenWrt 21.02–25.x / ImmortalWrt / iStoreOS | `x86_64` / `aarch64` / `armv7` / `i386` / `riscv64` | One-line script (`opkg`/`apk`) or `.ipk` + LuCI | **In-app one-click hot upgrade** or `--upgrade` |
+| **Cloudflare Workers** | Serverless / Free tier (Workers + D1 + KV + R2) | Edge Serverless | Dashboard Git Builds or Wrangler CLI | Git push auto-deploy or `wrangler deploy` |
 
 ### 🐳 1. Docker Deployment (Recommended)
 
@@ -306,6 +307,30 @@ uci set ange-panel.main.port='8080' && uci commit ange-panel && /etc/init.d/ange
 
 ---
 
+<a id="cloudflare-workers-free"></a>
+
+### ☁️ 4. Cloudflare Workers Free Deployment (Serverless)
+
+Run AnGe-Panel on **Cloudflare Workers Free** backed by **D1 + KV + R2 + Static Assets** with zero VPS cost (only `/api/*` and `/uploads/*` hit the Worker; static frontend files are served directly without consuming Worker request quota):
+
+- **Option A (Recommended — Cloudflare Dashboard Git Builds)**: Create D1 (`ange-panel`), KV (`ange-panel-kv`), and R2 (`ange-panel-uploads`), connect your fork in Workers & Pages with build variables `NODE_VERSION=22` and `SKIP_DEPENDENCY_INSTALL=true`, and set runtime secrets (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_SECRET`).
+- **Option B (Local Wrangler CLI)**:
+
+```bash
+pnpm --dir worker install
+cp wrangler.toml.example wrangler.toml
+# Create resources and fill D1 database_id + KV id into wrangler.toml (do not commit real IDs)
+pnpm --dir worker exec wrangler d1 create ange-panel
+pnpm --dir worker exec wrangler kv namespace create ange-panel-kv
+pnpm --dir worker exec wrangler r2 bucket create ange-panel-uploads
+pnpm --dir worker exec wrangler d1 migrations apply ange-panel --remote --config ../wrangler.toml
+pnpm --dir worker exec wrangler deploy --config ../wrangler.toml
+```
+
+> Full walkthrough (Chinese), Dashboard Git Build commands, Free-plan limits, and troubleshooting: [DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md).
+
+---
+
 ## ⚙️ CLI Flags & Environment Variables
 
 Port precedence (highest to lowest): **`-port` > `ANGE_PORT` > `conf/conf.ini` (`http_port`) > `3005`**.
@@ -338,6 +363,7 @@ Open `http://[YOUR_SERVER_IP]:3005` in your browser:
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
 - [Browser Extension Guide (browser-extension/README.md)](./browser-extension/README.md)
+- [Cloudflare Workers Free Deployment Guide (DEPLOY_CLOUDFLARE.md)](./DEPLOY_CLOUDFLARE.md)
 - [Changelog (UPDATELOG.md)](./UPDATELOG.md)
 
 ---

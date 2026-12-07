@@ -232,15 +232,16 @@
 
 ---
 
-## 🚀 三平台部署指南（Docker / Linux / OpenWrt）
+## 🚀 四平台部署指南（Docker / Linux / OpenWrt / Cloudflare Workers）
 
-AnGe-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制** 与 **OpenWrt 路由器** 三种部署形态，全部支持自定义监听端口与无损升级：
+AnGe-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制**、**OpenWrt 路由器** 与 **Cloudflare Workers 免费版** 四种部署形态：
 
 | 部署平台 | 适用环境 | 支持架构 | 部署方式 | 升级方式 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Docker**（推荐） | NAS / 云服务器 / 群晖 / 飞牛 / 极空间 | `amd64` / `arm64` | `docker run` / `docker-compose.yml` | 保留 `/data` 卷拉取新镜像无损升级 |
 | **Linux 原生** | Ubuntu / Debian / CentOS / Alpine / Armbian / PVE | `amd64` / `arm64` / `armv7` / `386` / `riscv64` | 一键安装脚本（systemd，纯 Go 零依赖单二进制） | **站内一键原地热升级** 或 `--upgrade` |
 | **OpenWrt 路由器** | OpenWrt 21.02–25.x / ImmortalWrt / iStoreOS | `x86_64` / `aarch64` / `armv7` / `i386` / `riscv64` | 一键脚本（兼容 `opkg`/`apk`）或 `.ipk` + LuCI 界面 | **站内一键原地热升级** 或 `--upgrade` |
+| **Cloudflare Workers** | 零服务器 / 免费版 Workers + D1 + KV + R2 | Serverless（边缘节点） | Dashboard 连接 Git 自动构建 或 Wrangler CLI | Git 推送自动部署 或 `wrangler deploy` |
 
 ### 🐳 1. Docker 部署（推荐）
 
@@ -353,6 +354,30 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ---
 
+<a id="cloudflare-workers-free"></a>
+
+### ☁️ 4. Cloudflare Workers 免费版部署（无服务器）
+
+无需自备 VPS，基于 **Cloudflare Workers + D1 + KV + R2 + Static Assets** 即可在免费版额度内完整运行 AnGe-Panel（仅 `/api/*` 与 `/uploads/*` 计入 Worker 请求，静态前端直出不占免费额度）：
+
+- **方式 A（推荐，Cloudflare Dashboard 连接 Git 自动部署）**：在 Cloudflare 控制台提前创建 D1（`ange-panel`）、KV（`ange-panel-kv`）、R2（`ange-panel-uploads`），导入仓库并配置构建变量 `NODE_VERSION=22`、`SKIP_DEPENDENCY_INSTALL=true`，配置运行时密钥 `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `SESSION_SECRET` 即可自动构建发布。
+- **方式 B（本地 Wrangler CLI 部署）**：
+
+```bash
+pnpm --dir worker install
+cp wrangler.toml.example wrangler.toml
+# 创建资源并将 D1 database_id 与 KV id 填入 wrangler.toml（勿提交真实 ID）
+pnpm --dir worker exec wrangler d1 create ange-panel
+pnpm --dir worker exec wrangler kv namespace create ange-panel-kv
+pnpm --dir worker exec wrangler r2 bucket create ange-panel-uploads
+pnpm --dir worker exec wrangler d1 migrations apply ange-panel --remote --config ../wrangler.toml
+pnpm --dir worker exec wrangler deploy --config ../wrangler.toml
+```
+
+> 完整步骤、Dashboard Git 构建命令模板、免费版限额说明与常见问题排查详见 [DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md)。
+
+---
+
 ## ⚙️ 命令行参数与环境变量参考
 
 自定义监听端口优先级（由高到低）：**`-port` 参数 > `ANGE_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3005`**。
@@ -387,6 +412,7 @@ sh /tmp/install-openwrt.sh --upgrade
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
 - [浏览器扩展文档（browser-extension/README.md）](./browser-extension/README.md)
+- [Cloudflare Workers 免费版部署教程（DEPLOY_CLOUDFLARE.md）](./DEPLOY_CLOUDFLARE.md)
 - [完整更新日志（UPDATELOG.md）](./UPDATELOG.md)
 
 ---

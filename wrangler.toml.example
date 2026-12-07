@@ -1,0 +1,40 @@
+# AnGe-Panel Stage 1 — Cloudflare Workers.
+# Copy to wrangler.toml and replace the placeholder D1 database_id and KV id
+# with the ids from `wrangler d1 create` and `wrangler kv namespace create`.
+# Do not put ADMIN_PASSWORD, SESSION_SECRET, or RESEND_API_KEY in this file.
+name = "ange-panel"
+main = "worker/src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Only API and uploaded objects invoke the Worker. Other paths are static
+# assets and do not count as Worker requests on the Free plan.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = [ "/api/*", "/uploads/*" ]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ange-panel"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "worker/migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "ange-panel-uploads"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000000000000000000000000000"
+
+# Optional runtime vars (prefer `wrangler secret` for passwords and API keys):
+# ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET, RESEND_API_KEY, RESEND_FROM
+# If ADMIN_USERNAME and ADMIN_PASSWORD are both unset, the first init creates admin/admin.
+# RESEND_API_KEY is optional. When it is unset, email is not sent.
+
+[[rules]]
+type = "Text"
+globs = ["**/*.sql"]
+fallthrough = true
