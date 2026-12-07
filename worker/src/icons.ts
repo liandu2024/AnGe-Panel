@@ -9,6 +9,8 @@ type AppHono = import('hono').Hono<{ Bindings: Env, Variables: AppVariables }>
 const HTML_LIMIT = 512 * 1024
 const IMAGE_LIMIT = 1024 * 1024
 const FETCH_TIMEOUT_MS = 5000
+const MAX_REDIRECTS = 5
+const FETCH_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"
 
 function doFetch(env: Env) {
@@ -19,7 +21,7 @@ function lookup(env: Env) {
   return env.DNS_LOOKUP ?? defaultDnsLookup
 }
 
-async function readLimited(response: Response, max: number) {
+async function readLimited(response: Response, max: number, truncateOnLimit = false) {
   const reader = response.body?.getReader()
   if (!reader)
     return new Uint8Array()
@@ -31,9 +33,20 @@ async function readLimited(response: Response, max: number) {
       break
     if (!value)
       continue
-    total += value.byteLength
-    if (total > max)
+    if (total + value.byteLength > max) {
+      if (truncateOnLimit) {
+        const remaining = max - total
+        if (remaining > 0) {
+          chunks.push(value.slice(0, remaining))
+          total += remaining
+        }
+        await reader.cancel().catch(() => {})
+        break
+      }
+      await reader.cancel().catch(() => {})
       throw new Error('response too large')
+    }
+    total += value.byteLength
     chunks.push(value)
   }
   const out = new Uint8Array(total)
@@ -45,26 +58,81 @@ async function readLimited(response: Response, max: number) {
   return out
 }
 
-async function safeFetch(env: Env, rawUrl: string, accept: string, maxBytes: number) {
-  const checked = await assertSafeTargetURL(rawUrl, lookup(env))
-  if (!checked.ok)
-    throw new Error(checked.reason)
-  const response = await doFetch(env)(checked.url.toString(), {
-    headers: { accept, 'user-agent': 'AnGe-Panel/2.34' },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
-  if (response.status >= 300 && response.status < 400)
-    throw new Error('redirect blocked')
-  if (!response.ok)
-    throw new Error(`upstream ${response.status}`)
-  const bytes = await readLimited(response, maxBytes)
-  return { bytes, contentType: response.headers.get('content-type') || '', url: checked.url }
+async function safeFetch(
+  env: Env,
+  rawUrl: string,
+  accept: string,
+  maxBytes: number,
+  options?: { truncateOnLimit?: boolean },
+) {
+  let currentUrl = rawUrl
+  for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
+    const checked = await assertSafeTargetURL(currentUrl, lookup(env))
+    if (!checked.ok)
+      throw new Error(checked.reason)
+    const response = await doFetch(env)(checked.url.toString(), {
+      headers: { accept, 'user-agent': FETCH_USER_AGENT },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location')
+      if (!location || hops === MAX_REDIRECTS)
+        throw new Error('redirect blocked')
+      currentUrl = new URL(location, checked.url).toString()
+      continue
+    }
+    if (!response.ok)
+      throw new Error(`upstream ${response.status}`)
+    const bytes = await readLimited(response, maxBytes, options?.truncateOnLimit)
+    return { bytes, contentType: response.headers.get('content-type') || '', url: checked.url }
+  }
+  throw new Error('redirect blocked')
+}
+
+function detectImageInfo(bytes: Uint8Array, rawContentType: string): { ext: string, contentType: string } | null {
+  if (bytes.byteLength === 0)
+    return null
+  const ct = rawContentType.toLowerCase().split(';')[0].trim()
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47)
+    return { ext: 'png', contentType: 'image/png' }
+  if (bytes.length >= 3 && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF)
+    return { ext: 'jpg', contentType: 'image/jpeg' }
+  if (bytes.length >= 6 && new TextDecoder().decode(bytes.slice(0, 6)).startsWith('GIF8'))
+    return { ext: 'gif', contentType: 'image/gif' }
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP')
+    return { ext: 'webp', contentType: 'image/webp' }
+  if (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && (bytes[2] === 1 || bytes[2] === 2) && bytes[3] === 0)
+    return { ext: 'ico', contentType: 'image/x-icon' }
+  const headText = new TextDecoder().decode(bytes.slice(0, Math.min(bytes.length, 4096))).trim().toLowerCase()
+  if (headText.includes('<svg')) {
+    const fullText = new TextDecoder().decode(bytes).toLowerCase()
+    if (fullText.includes('<script') || fullText.includes('javascript:') || fullText.includes('onload=') || fullText.includes('onerror='))
+      return null
+    return { ext: 'svg', contentType: 'image/svg+xml' }
+  }
+  if (ct.includes('html') || headText.startsWith('<!doctype') || headText.startsWith('<html'))
+    return null
+  if (ct.startsWith('image/')) {
+    if (ct.includes('icon'))
+      return { ext: 'ico', contentType: 'image/x-icon' }
+    if (ct.includes('webp'))
+      return { ext: 'webp', contentType: 'image/webp' }
+    if (ct.includes('jpeg') || ct.includes('jpg'))
+      return { ext: 'jpg', contentType: 'image/jpeg' }
+    if (ct.includes('gif'))
+      return { ext: 'gif', contentType: 'image/gif' }
+    return { ext: 'png', contentType: ct }
+  }
+  return null
 }
 
 function resolveHref(href: string, base: URL) {
   try {
-    return new URL(href, base).toString()
+    const resolved = new URL(href, base)
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
+      return ''
+    return resolved.toString()
   }
   catch {
     return ''
@@ -108,8 +176,9 @@ export async function extractPageMeta(html: string, base: URL) {
     }
   }
   title = title.replace(/\s+/g, ' ').trim().slice(0, 100)
-  if (icons.length === 0)
-    icons.push({ url: new URL('/favicon.ico', base).toString(), rel: 'icon' })
+  const defaultFavicon = new URL('/favicon.ico', base).toString()
+  if (!icons.some(icon => icon.url === defaultFavicon))
+    icons.push({ url: defaultFavicon, rel: 'icon' })
   return { title, icons }
 }
 
@@ -117,9 +186,91 @@ function normalizeSiteUrl(raw: string) {
   const trimmed = raw.trim()
   if (!trimmed)
     return ''
-  if (/^https?:\/\//i.test(trimmed))
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed))
     return trimmed
   return `https://${trimmed}`
+}
+
+interface FetchedCandidate {
+  bytes: Uint8Array
+  ext: string
+  contentType: string
+  source: string
+  label: string
+}
+
+async function fetchSiteMetaAndIcons(env: Env, rawUrl: string, maxIcons: number) {
+  const target = normalizeSiteUrl(rawUrl)
+  const initialCheck = await assertSafeTargetURL(target, lookup(env))
+  if (!initialCheck.ok)
+    throw new Error(initialCheck.reason)
+
+  let finalUrl = initialCheck.url
+  let pageTitle = ''
+  let candidateSources: Array<{ url: string, rel: string }> = [
+    { url: new URL('/favicon.ico', finalUrl).toString(), rel: 'icon' },
+  ]
+
+  try {
+    const page = await safeFetch(
+      env,
+      finalUrl.toString(),
+      'text/html,application/xhtml+xml,*/*;q=0.8',
+      HTML_LIMIT,
+      { truncateOnLimit: true },
+    )
+    finalUrl = page.url
+    const meta = await extractPageMeta(new TextDecoder().decode(page.bytes), page.url)
+    pageTitle = meta.title
+    candidateSources = meta.icons
+  }
+  catch {
+    // HTML fetch may fail (e.g. WAF/403/timeout); still attempt direct favicon & fallback service.
+  }
+
+  const fetched: FetchedCandidate[] = []
+  for (const icon of candidateSources.slice(0, 8)) {
+    if (fetched.length >= maxIcons)
+      break
+    try {
+      const image = await safeFetch(env, icon.url, 'image/*,*/*;q=0.8', IMAGE_LIMIT)
+      const detected = detectImageInfo(image.bytes, image.contentType)
+      if (!detected)
+        continue
+      fetched.push({
+        bytes: image.bytes,
+        ext: detected.ext,
+        contentType: detected.contentType,
+        source: icon.url,
+        label: icon.rel,
+      })
+    }
+    catch {
+      // skip candidate that cannot be fetched
+    }
+  }
+
+  if (fetched.length === 0) {
+    const fallbackUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(finalUrl.hostname)}&sz=128`
+    try {
+      const image = await safeFetch(env, fallbackUrl, 'image/*,*/*;q=0.8', IMAGE_LIMIT)
+      const detected = detectImageInfo(image.bytes, image.contentType)
+      if (detected) {
+        fetched.push({
+          bytes: image.bytes,
+          ext: detected.ext,
+          contentType: detected.contentType,
+          source: fallbackUrl,
+          label: 'favicon',
+        })
+      }
+    }
+    catch {
+      // ignore fallback failure
+    }
+  }
+
+  return { finalUrl, pageTitle, fetched }
 }
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -141,19 +292,15 @@ export function registerIconRoutes(app: AppHono) {
   app.post('/api/panel/itemIcon/getSiteFavicon', requireLogin, async (c) => {
     try {
       const body = await c.req.json() as { url?: string }
-      const target = String(body.url ?? '').trim()
-      const page = await safeFetch(c.env, target, 'text/html', HTML_LIMIT)
-      const meta = await extractPageMeta(new TextDecoder().decode(page.bytes), page.url)
+      const { finalUrl, pageTitle, fetched } = await fetchSiteMetaAndIcons(c.env, String(body.url ?? ''), 1)
       let iconUrl = ''
-      if (meta.icons[0]) {
-        const image = await safeFetch(c.env, meta.icons[0].url, 'image/*', IMAGE_LIMIT)
-        const ext = image.contentType.includes('svg') ? '.svg' : '.png'
-        const saved = await putPublicBytes(c.env, c.get('user').id, image.bytes, ext, page.url.hostname, 'icon')
+      if (fetched[0]) {
+        const saved = await putPublicBytes(c.env, c.get('user').id, fetched[0].bytes, `.${fetched[0].ext}`, finalUrl.hostname, 'icon')
         iconUrl = saved.publicUrl
       }
-      if (!iconUrl && !meta.title)
+      if (!iconUrl && !pageTitle)
         return errorMsg(c, 'acquisition failed')
-      return ok(c, { iconUrl, pageTitle: meta.title })
+      return ok(c, { iconUrl, pageTitle })
     }
     catch {
       return errorMsg(c, 'acquisition failed: invalid url')
@@ -163,40 +310,33 @@ export function registerIconRoutes(app: AppHono) {
   app.post('/api/panel/icon/site/candidates', requireLogin, async (c) => {
     try {
       const body = await c.req.json() as { url?: string }
-      const target = normalizeSiteUrl(String(body.url ?? ''))
-      const page = await safeFetch(c.env, target, 'text/html', HTML_LIMIT)
-      const meta = await extractPageMeta(new TextDecoder().decode(page.bytes), page.url)
+      const { finalUrl, pageTitle, fetched } = await fetchSiteMetaAndIcons(c.env, String(body.url ?? ''), 8)
       const items = []
-      for (const icon of meta.icons.slice(0, 8)) {
-        try {
-          const image = await safeFetch(c.env, icon.url, 'image/*', IMAGE_LIMIT)
-          const id = randomHex(8)
-          const ext = image.contentType.includes('svg') ? 'svg' : 'png'
-          await c.env.KV.put(`site:preview:${id}`, JSON.stringify({
-            owner: c.get('user').id,
-            data: bytesToBase64(image.bytes),
-            contentType: image.contentType || (ext === 'svg' ? 'image/svg+xml' : 'image/png'),
-            ext,
-            host: page.url.hostname,
-            label: icon.rel,
-          }), { expirationTtl: 1200 })
-          items.push({
-            id,
-            host: page.url.hostname,
-            label: icon.rel,
-            source: icon.url,
-            ext,
-            sizeBytes: image.bytes.byteLength,
-            previewUrl: `/api/panel/icon/site/preview/${id}`,
-            downloaded: false,
-            localSrc: '',
-          })
-        }
-        catch {
-          // degrade: skip a candidate that cannot be fetched
-        }
+      for (const candidate of fetched) {
+        const id = randomHex(8)
+        await c.env.KV.put(`site:preview:${id}`, JSON.stringify({
+          owner: c.get('user').id,
+          data: bytesToBase64(candidate.bytes),
+          contentType: candidate.contentType,
+          ext: candidate.ext,
+          host: finalUrl.hostname,
+          label: candidate.label,
+        }), { expirationTtl: 1200 })
+        items.push({
+          id,
+          host: finalUrl.hostname,
+          label: candidate.label,
+          source: candidate.source,
+          ext: candidate.ext,
+          sizeBytes: candidate.bytes.byteLength,
+          previewUrl: `/api/panel/icon/site/preview/${id}`,
+          downloaded: false,
+          localSrc: '',
+        })
       }
-      return ok(c, { url: page.url.toString(), host: page.url.hostname, pageTitle: meta.title, items })
+      if (items.length === 0 && !pageTitle)
+        return errorMsg(c, 'acquisition failed')
+      return ok(c, { url: finalUrl.toString(), host: finalUrl.hostname, pageTitle, items })
     }
     catch (error) {
       return errorMsg(c, error instanceof Error && error.message === 'scheme' ? '请输入有效的 http:// 或 https:// 网址' : 'acquisition failed')

@@ -49,6 +49,11 @@ function inCidr(ip: string, cidr: string) {
 
 export function isBlockedIp(ip: string) {
   const value = ip.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  if (value.startsWith('::ffff:')) {
+    const mapped = value.slice('::ffff:'.length)
+    if (mapped.includes('.'))
+      return IPV4_BLOCKS.some(block => inCidr(mapped, block))
+  }
   if (value.includes('.'))
     return IPV4_BLOCKS.some(block => inCidr(value, block))
   if (value === '::1' || value === '::')
@@ -90,7 +95,73 @@ export async function assertSafeTargetURL(raw: string, lookup: (host: string) =>
   return { ok: true, url: parsed }
 }
 
+const DNS_TIMEOUT_MS = 3000
+const DNS_CACHE_TTL_MS = 60_000
+const dnsCache = new Map<string, { addresses: string[], expiresAt: number }>()
+
+interface DohAnswer {
+  type?: number
+  data?: string
+}
+
+interface DohResponse {
+  Status?: number
+  Answer?: DohAnswer[]
+}
+
+async function queryDohRecord(host: string, rrtype: 'A' | 'AAAA', fetcher: typeof fetch): Promise<string[]> {
+  const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${rrtype}`
+  const response = await fetcher(url, {
+    headers: { accept: 'application/dns-json' },
+    signal: AbortSignal.timeout(DNS_TIMEOUT_MS),
+  })
+  if (!response.ok)
+    throw new Error(`doh ${response.status}`)
+  const body = await response.json() as DohResponse
+  if (body.Status !== 0 && body.Status !== 3)
+    throw new Error(`doh status ${body.Status}`)
+  const expectedType = rrtype === 'A' ? 1 : 28
+  return (body.Answer ?? [])
+    .filter(item => item.type === expectedType && typeof item.data === 'string' && item.data.trim() !== '')
+    .map(item => item.data!.trim())
+}
+
+export async function dohDnsLookup(host: string, fetcher: typeof fetch = fetch): Promise<string[]> {
+  const key = host.trim().toLowerCase()
+  const cached = dnsCache.get(key)
+  if (cached && cached.expiresAt > Date.now())
+    return cached.addresses
+
+  const [aResult, aaaaResult] = await Promise.allSettled([
+    queryDohRecord(key, 'A', fetcher),
+    queryDohRecord(key, 'AAAA', fetcher),
+  ])
+  const addresses: string[] = []
+  if (aResult.status === 'fulfilled')
+    addresses.push(...aResult.value)
+  if (aaaaResult.status === 'fulfilled')
+    addresses.push(...aaaaResult.value)
+
+  if (addresses.length > 0) {
+    if (dnsCache.size > 256)
+      dnsCache.clear()
+    dnsCache.set(key, { addresses, expiresAt: Date.now() + DNS_CACHE_TTL_MS })
+    return addresses
+  }
+  if (aResult.status === 'rejected' && aaaaResult.status === 'rejected')
+    throw aResult.reason
+  return []
+}
+
 export async function defaultDnsLookup(host: string) {
+  try {
+    const doh = await dohDnsLookup(host)
+    if (doh.length > 0)
+      return doh
+  }
+  catch {
+    // Fallback to node:dns/promises when available (e.g. local Node.js runtime).
+  }
   const proc = (globalThis as unknown as { process?: { getBuiltinModule?: (name: string) => { lookup?: (host: string, opts: { all: boolean }) => Promise<Array<{ address: string }>> } } }).process
   const dns = proc?.getBuiltinModule?.('node:dns/promises')
   if (!dns?.lookup)

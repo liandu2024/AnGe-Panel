@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { assertSafeTargetURL } from '../src/ssrf'
+import { assertSafeTargetURL, dohDnsLookup, isBlockedIp } from '../src/ssrf'
 import { callApi, createTestApp, createTestEnv } from './helpers'
 
 const html = `<!doctype html><html><head>
@@ -142,5 +142,77 @@ describe('site, iconify, and igoutu icons', () => {
     })
     expect(igDownload.json.code).toBe(0)
     expect(igDownload.json.data.src.startsWith('/uploads/')).toBe(true)
+  })
+
+  test('resolves DNS via DoH, follows safe redirects, truncates large HTML, and blocks unsafe redirects', async () => {
+    expect(isBlockedIp('::ffff:127.0.0.1')).toBe(true)
+    expect(isBlockedIp('::ffff:192.168.1.5')).toBe(true)
+    expect(isBlockedIp('::ffff:93.184.216.34')).toBe(false)
+
+    const dohAddrs = await dohDnsLookup('doh-test.example', (async (url: string) => {
+      const isA = String(url).includes('type=A&') || String(url).endsWith('type=A')
+      return new Response(JSON.stringify({
+        Status: 0,
+        Answer: isA ? [{ type: 1, data: '93.184.216.34' }] : [{ type: 28, data: '2606:2800:220:1:248:1893:25c8:1946' }],
+      }), { status: 200, headers: { 'content-type': 'application/dns-json' } })
+    }) as unknown as typeof fetch)
+    expect(dohAddrs).toContain('93.184.216.34')
+
+    const fetchedUrls: string[] = []
+    const png = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    const bigHtml = `<!doctype html><html><head><title>Redirected Site</title><link rel="icon" href="/logo.png"></head><body>${'x'.repeat(600 * 1024)}</body></html>`
+    const env = createTestEnv({
+      DNS_LOOKUP: async (host) => {
+        if (host === 'evil-internal.example')
+          return ['10.0.0.5']
+        return ['93.184.216.34']
+      },
+      ICON_FETCH: (async (url: string) => {
+        const target = String(url)
+        fetchedUrls.push(target)
+        if (target === 'https://redirect.example/')
+          return new Response('', { status: 301, headers: { location: 'https://www.redirect.example/' } })
+        if (target === 'https://www.redirect.example/')
+          return new Response(bigHtml, { status: 200, headers: { 'content-type': 'text/html' } })
+        if (target === 'https://www.redirect.example/logo.png')
+          return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } })
+        if (target === 'https://ssrf-redirect.example/')
+          return new Response('', { status: 302, headers: { location: 'http://127.0.0.1/secret' } })
+        if (target === 'https://waf-blocked.example/')
+          return new Response('Forbidden', { status: 403 })
+        if (target.startsWith('https://www.google.com/s2/favicons'))
+          return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } })
+        return new Response('not found', { status: 404 })
+      }) as unknown as typeof fetch,
+    })
+    const app = createTestApp()
+    const login = await callApi(app, env, '/api/login', { body: { username: 'admin', password: 'admin' } })
+    const token = login.json.data.token as string
+
+    // 1. Safe redirect + >512KB HTML succeeds
+    const redirected = await callApi(app, env, '/api/panel/icon/site/candidates', {
+      token,
+      body: { url: 'redirect.example' },
+    })
+    expect(redirected.json.code).toBe(0)
+    expect(redirected.json.data.pageTitle).toBe('Redirected Site')
+    expect(redirected.json.data.items.length).toBe(1)
+
+    // 2. WAF 403 still recovers an icon via fallback
+    const wafRes = await callApi(app, env, '/api/panel/icon/site/candidates', {
+      token,
+      body: { url: 'waf-blocked.example' },
+    })
+    expect(wafRes.json.code).toBe(0)
+    expect(wafRes.json.data.items.length).toBe(1)
+
+    // 3. Redirect to private IP is blocked and never requested
+    const ssrfRes = await callApi(app, env, '/api/panel/itemIcon/getSiteFavicon', {
+      token,
+      body: { url: 'https://ssrf-redirect.example/' },
+    })
+    expect(ssrfRes.json.code).toBe(0)
+    expect(ssrfRes.json.data.pageTitle).toBe('')
+    expect(fetchedUrls).not.toContain('http://127.0.0.1/secret')
   })
 })
