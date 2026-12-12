@@ -1,0 +1,9 @@
+services:
+  ange-panel:
+    image: ghcr.io/liandu2024/ange-panel:v2.25
+    container_name: ange-panel
+    volumes:
+      - ./data:/data
+    ports:
+      - "3005:3005"
+    restart: unless-stopped

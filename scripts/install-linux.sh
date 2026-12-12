@@ -1,0 +1,479 @@
+#!/bin/sh
+set -eu
+
+# AnGe-Panel Linux 一键安装 / 升级 / 修改端口 / 卸载脚本
+# 支持 systemd (Ubuntu/Debian/CentOS/Rocky/Fedora/Arch/Armbian/飞牛/PVE 等) 与 OpenRC (Alpine)
+# 用法示例:
+#   curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/ange-panel
+#   sudo sh install-linux.sh --set-port 8888
+#   sudo sh install-linux.sh --upgrade
+#   sudo sh install-linux.sh --uninstall
+
+REPO="${ANGE_REPO:-liandu2024/AnGe-Panel}"
+GH_PROXY="${GH_PROXY:-}"
+BIN_PATH="/usr/local/bin/ange-panel"
+ENV_FILE="/etc/default/ange-panel"
+SYSTEMD_UNIT="/etc/systemd/system/ange-panel.service"
+OPENRC_INIT="/etc/init.d/ange-panel"
+
+ACTION="install"
+PORT=""
+HOST=""
+DATA_DIR=""
+VERSION="latest"
+LOCAL_BIN=""
+NON_INTERACTIVE=0
+PURGE=0
+PORT_EXPLICIT=0
+DATA_DIR_EXPLICIT=0
+
+log_info() { printf '[AnGe-Panel] %s\n' "$*"; }
+log_warn() { printf '[AnGe-Panel][WARN] %s\n' "$*" >&2; }
+log_err()  { printf '[AnGe-Panel][ERROR] %s\n' "$*" >&2; }
+
+usage() {
+	cat <<'EOF'
+AnGe-Panel Linux Installer & Manager
+
+Usage:
+  install-linux.sh [OPTIONS]
+
+Actions (default: install):
+  --upgrade                 Upgrade binary in-place (preserves data dir & custom port)
+  --set-port <port>         Change listen port (1-65535) and restart service
+  --uninstall               Remove service and binary (keeps data dir by default)
+  --purge                   With --uninstall, also remove data directory
+
+Options:
+  --port <port>             Custom HTTP listen port (default: 3005)
+  --host <addr>             Custom bind host (default: empty, listens on all interfaces)
+  --data-dir <dir>          Data directory (default: /opt/ange-panel)
+  --version <ver|latest>    Release tag/version to install (default: latest)
+  --gh-proxy <url>          Optional GitHub mirror prefix (or set GH_PROXY env)
+  --local-bin <path>        Install from a local prebuilt ange-panel binary
+  --non-interactive         Disable interactive prompts
+  -h, --help                Show this help
+EOF
+}
+
+is_valid_port() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+normalize_proxy() {
+	p="${1:-}"
+	[ -n "$p" ] || { printf ''; return; }
+	case "$p" in
+		*/) printf '%s' "$p" ;;
+		*)  printf '%s/' "$p" ;;
+	esac
+}
+
+require_root() {
+	if [ "$(id -u)" -ne 0 ]; then
+		log_err "请使用 root 权限运行本脚本（例如在命令前加 sudo）。"
+		exit 1
+	fi
+}
+
+detect_arch() {
+	m="$(uname -m)"
+	case "$m" in
+		x86_64|amd64)   printf 'amd64' ;;
+		aarch64|arm64)  printf 'arm64' ;;
+		armv7l|armv7*)  printf 'armv7' ;;
+		i386|i686)      printf '386' ;;
+		riscv64)        printf 'riscv64' ;;
+		*)
+			log_err "暂不支持的 CPU 架构: ${m}"
+			exit 1
+			;;
+	esac
+}
+
+has_cmd() {
+	command -v "$1" >/dev/null 2>&1
+}
+
+http_get_text() {
+	url="$1"
+	if has_cmd curl; then
+		curl -fsSL --connect-timeout 15 --max-time 60 "$url"
+	elif has_cmd wget; then
+		wget -qO- --timeout=30 "$url"
+	else
+		log_err "未找到 curl 或 wget，请先安装其中之一。"
+		exit 1
+	fi
+}
+
+http_download() {
+	url="$1"
+	dst="$2"
+	if has_cmd curl; then
+		curl -fSL --connect-timeout 15 --retry 2 -o "$dst" "$url"
+	elif has_cmd wget; then
+		wget -q --timeout=30 -O "$dst" "$url"
+	else
+		log_err "未找到 curl 或 wget，请先安装其中之一。"
+		exit 1
+	fi
+}
+
+sha256_file() {
+	f="$1"
+	if has_cmd sha256sum; then
+		sha256sum "$f" | awk '{print $1}'
+	elif has_cmd shasum; then
+		shasum -a 256 "$f" | awk '{print $1}'
+	else
+		printf ''
+	fi
+}
+
+is_port_in_use() {
+	p="$1"
+	if has_cmd ss; then
+		ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\.)${p}$"
+		return $?
+	elif has_cmd netstat; then
+		netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\.)${p}$"
+		return $?
+	fi
+	return 1
+}
+
+detect_lan_ip() {
+	if has_cmd hostname; then
+		ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+		[ -n "${ip:-}" ] && { printf '%s' "$ip"; return; }
+	fi
+	if has_cmd ip; then
+		ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')"
+		[ -n "${ip:-}" ] && { printf '%s' "$ip"; return; }
+	fi
+	printf '<服务器IP>'
+}
+
+load_existing_env() {
+	if [ -f "$ENV_FILE" ]; then
+		while IFS='=' read -r k v; do
+			case "$k" in
+				''|\#*) continue ;;
+				ANGE_PORT)     [ -n "$PORT" ]     || PORT="$v" ;;
+				ANGE_HOST)     [ -n "$HOST" ]     || HOST="$v" ;;
+				ANGE_DATA_DIR) [ -n "$DATA_DIR" ] || DATA_DIR="$v" ;;
+			esac
+		done < "$ENV_FILE"
+	fi
+}
+
+resolve_version() {
+	if [ "$VERSION" != "latest" ]; then
+		printf '%s' "${VERSION#v}"
+		return
+	fi
+	api_url="https://api.github.com/repos/${REPO}/releases/latest"
+	tag="$(http_get_text "$api_url" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+	if [ -z "$tag" ]; then
+		log_err "无法从 GitHub 获取最新版本号，请使用 --version <版本号> 手动指定或设置 GH_PROXY。"
+		exit 1
+	fi
+	printf '%s' "${tag#v}"
+}
+
+write_env_file() {
+	mkdir -p "$(dirname "$ENV_FILE")"
+	cat > "$ENV_FILE" <<EOF
+# AnGe-Panel 运行环境配置
+# 修改后执行: systemctl restart ange-panel (或 rc-service ange-panel restart)
+# 若希望改由 ${DATA_DIR}/conf/conf.ini 中的 http_port 控制端口，将下方 ANGE_PORT 留空即可。
+ANGE_DATA_DIR=${DATA_DIR}
+ANGE_PORT=${PORT}
+ANGE_HOST=${HOST}
+ANGE_LOG_FILE=false
+EOF
+	chmod 0644 "$ENV_FILE"
+}
+
+detect_init_system() {
+	if has_cmd systemctl && [ -d /run/systemd/system ]; then
+		printf 'systemd'
+	elif has_cmd rc-service && [ -d /etc/init.d ]; then
+		printf 'openrc'
+	else
+		printf 'none'
+	fi
+}
+
+install_service_files() {
+	init_sys="$(detect_init_system)"
+	case "$init_sys" in
+		systemd)
+			cat > "$SYSTEMD_UNIT" <<EOF
+[Unit]
+Description=AnGe-Panel - Modern Website Navigation & Bookmarks Panel
+Documentation=https://github.com/${REPO}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="ANGE_DATA_DIR=${DATA_DIR}"
+Environment="ANGE_LOG_FILE=false"
+EnvironmentFile=-${ENV_FILE}
+ExecStart=${BIN_PATH}
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+LimitNOFILE=65535
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+			chmod 0644 "$SYSTEMD_UNIT"
+			systemctl daemon-reload
+			systemctl enable ange-panel >/dev/null 2>&1 || true
+			systemctl restart ange-panel
+			;;
+		openrc)
+			cat > "$OPENRC_INIT" <<EOF
+#!/sbin/openrc-run
+
+name="ange-panel"
+description="AnGe-Panel Web Navigation & Bookmarks Panel"
+command="${BIN_PATH}"
+command_background="yes"
+pidfile="/run/\${RC_SVCNAME}.pid"
+output_logger="logger -t ange-panel"
+error_logger="logger -t ange-panel -p daemon.err"
+
+depend() {
+	need net
+	after firewall
+}
+
+start_pre() {
+	if [ -f "${ENV_FILE}" ]; then
+		set -a
+		. "${ENV_FILE}"
+		set +a
+	fi
+	checkpath -d -m 0755 "\${ANGE_DATA_DIR:-/opt/ange-panel}"
+}
+EOF
+			chmod 0755 "$OPENRC_INIT"
+			rc-update add ange-panel default >/dev/null 2>&1 || true
+			rc-service ange-panel restart
+			;;
+		*)
+			log_warn "未检测到 systemd 或 OpenRC，已安装二进制至 ${BIN_PATH}，可手动运行："
+			log_warn "  ${BIN_PATH} -data-dir ${DATA_DIR} -port ${PORT}"
+			;;
+	esac
+}
+
+restart_service() {
+	init_sys="$(detect_init_system)"
+	case "$init_sys" in
+		systemd)
+			systemctl restart ange-panel
+			;;
+		openrc)
+			rc-service ange-panel restart
+			;;
+		*)
+			log_warn "未检测到 systemd/OpenRC，请手动重启 AnGe-Panel 进程以应用新配置。"
+			;;
+	esac
+}
+
+print_firewall_hint() {
+	p="$1"
+	if has_cmd ufw && ufw status 2>/dev/null | grep -qi "Status: active"; then
+		log_info "检测到 UFW 防火墙已开启，如需外部访问请放行端口：sudo ufw allow ${p}/tcp"
+	elif has_cmd firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+		log_info "检测到 firewalld 已开启，如需外部访问请放行端口：sudo firewall-cmd --permanent --add-port=${p}/tcp && sudo firewall-cmd --reload"
+	fi
+}
+
+install_binary() {
+	if [ -n "$LOCAL_BIN" ]; then
+		[ -f "$LOCAL_BIN" ] || { log_err "本地二进制不存在: ${LOCAL_BIN}"; exit 1; }
+		mkdir -p "$(dirname "$BIN_PATH")"
+		cp "$LOCAL_BIN" "${BIN_PATH}.tmp"
+		chmod 0755 "${BIN_PATH}.tmp"
+		mv -f "${BIN_PATH}.tmp" "$BIN_PATH"
+		log_info "已从本地文件安装二进制: ${BIN_PATH}"
+		return
+	fi
+
+	arch="$(detect_arch)"
+	ver="$(resolve_version)"
+	proxy_prefix="$(normalize_proxy "$GH_PROXY")"
+	tarball="ange-panel_${ver}_linux_${arch}.tar.gz"
+	base_url="${proxy_prefix}https://github.com/${REPO}/releases/download/v${ver}"
+
+	tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ange-install.XXXXXX")"
+	trap 'rm -f "${tmp_dir}/ange-panel" "${tmp_dir}/${tarball}" "${tmp_dir}/SHA256SUMS.txt" 2>/dev/null || true; rmdir "${tmp_dir}" 2>/dev/null || true' EXIT
+
+	log_info "正在下载 AnGe-Panel v${ver} (linux/${arch})..."
+	http_download "${base_url}/${tarball}" "${tmp_dir}/${tarball}"
+
+	if http_download "${base_url}/SHA256SUMS.txt" "${tmp_dir}/SHA256SUMS.txt" 2>/dev/null; then
+		expected="$(awk -v f="$tarball" '$2 == f || $2 == "*"f {print $1; exit}' "${tmp_dir}/SHA256SUMS.txt")"
+		actual="$(sha256_file "${tmp_dir}/${tarball}")"
+		if [ -n "$expected" ] && [ -n "$actual" ] && [ "$expected" != "$actual" ]; then
+			log_err "SHA256 校验失败！期望 ${expected}，实际 ${actual}"
+			exit 1
+		fi
+		[ -n "$expected" ] && log_info "SHA256 完整性校验通过。"
+	fi
+
+	tar -xzf "${tmp_dir}/${tarball}" -C "$tmp_dir"
+	if [ ! -f "${tmp_dir}/ange-panel" ]; then
+		log_err "压缩包中未找到 ange-panel 可执行文件。"
+		exit 1
+	fi
+
+	mkdir -p "$(dirname "$BIN_PATH")"
+	mv -f "${tmp_dir}/ange-panel" "${BIN_PATH}.tmp"
+	chmod 0755 "${BIN_PATH}.tmp"
+	mv -f "${BIN_PATH}.tmp" "$BIN_PATH"
+	log_info "已安装 AnGe-Panel v${ver} 至 ${BIN_PATH}"
+}
+
+prompt_if_interactive() {
+	if [ "$NON_INTERACTIVE" -eq 1 ] || [ ! -t 0 ]; then
+		return
+	fi
+	if [ "$PORT_EXPLICIT" -eq 0 ]; then
+		printf '请输入 Web 监听端口 [默认 %s]: ' "${PORT:-3005}"
+		read -r input_port || true
+		[ -n "${input_port:-}" ] && PORT="$input_port"
+	fi
+	if [ "$DATA_DIR_EXPLICIT" -eq 0 ]; then
+		printf '请输入数据存储目录 [默认 %s]: ' "${DATA_DIR:-/opt/ange-panel}"
+		read -r input_dir || true
+		[ -n "${input_dir:-}" ] && DATA_DIR="$input_dir"
+	fi
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--upgrade) ACTION="upgrade"; shift ;;
+		--set-port) ACTION="set-port"; PORT="${2:-}"; PORT_EXPLICIT=1; shift 2 ;;
+		--uninstall) ACTION="uninstall"; shift ;;
+		--purge) PURGE=1; shift ;;
+		--port) PORT="${2:-}"; PORT_EXPLICIT=1; shift 2 ;;
+		--host) HOST="${2:-}"; shift 2 ;;
+		--data-dir) DATA_DIR="${2:-}"; DATA_DIR_EXPLICIT=1; shift 2 ;;
+		--version) VERSION="${2:-latest}"; shift 2 ;;
+		--gh-proxy) GH_PROXY="${2:-}"; shift 2 ;;
+		--local-bin) LOCAL_BIN="${2:-}"; shift 2 ;;
+		--non-interactive) NON_INTERACTIVE=1; shift ;;
+		-h|--help) usage; exit 0 ;;
+		*) log_err "未知参数: $1"; usage; exit 1 ;;
+	esac
+done
+
+require_root
+
+case "$ACTION" in
+	uninstall)
+		load_existing_env
+		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		init_sys="$(detect_init_system)"
+		case "$init_sys" in
+			systemd)
+				systemctl stop ange-panel 2>/dev/null || true
+				systemctl disable ange-panel 2>/dev/null || true
+				rm -f "$SYSTEMD_UNIT"
+				systemctl daemon-reload 2>/dev/null || true
+				;;
+			openrc)
+				rc-service ange-panel stop 2>/dev/null || true
+				rc-update del ange-panel default 2>/dev/null || true
+				rm -f "$OPENRC_INIT"
+				;;
+		esac
+		rm -f "$BIN_PATH" "$ENV_FILE"
+		if [ "$PURGE" -eq 1 ]; then
+			log_warn "正在按 --purge 清除数据目录: ${DATA_DIR}"
+			[ -d "$DATA_DIR" ] && find "$DATA_DIR" -depth -exec rm -f {} + 2>/dev/null || true
+			[ -d "$DATA_DIR" ] && find "$DATA_DIR" -depth -type d -exec rmdir {} + 2>/dev/null || true
+		else
+			log_info "已卸载服务与二进制，数据目录已保留: ${DATA_DIR}"
+		fi
+		log_info "AnGe-Panel 卸载完成。"
+		;;
+
+	set-port)
+		if ! is_valid_port "$PORT"; then
+			log_err "端口号非法: '${PORT}'（须为 1–65535 整数）。"
+			exit 1
+		fi
+		load_existing_env
+		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		if is_port_in_use "$PORT"; then
+			log_warn "端口 ${PORT} 当前可能正被占用，请确认不与其他服务冲突。"
+		fi
+		write_env_file
+		restart_service
+		lan_ip="$(detect_lan_ip)"
+		log_info "监听端口已更新为 ${PORT} 并已重启服务。"
+		log_info "新访问地址: http://${lan_ip}:${PORT}"
+		print_firewall_hint "$PORT"
+		;;
+
+	upgrade)
+		load_existing_env
+		PORT="${PORT:-3005}"
+		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		if ! is_valid_port "$PORT"; then
+			log_err "当前配置的端口非法: '${PORT}'"
+			exit 1
+		fi
+		install_binary
+		write_env_file
+		install_service_files
+		lan_ip="$(detect_lan_ip)"
+		log_info "AnGe-Panel 无损升级完成（数据目录与端口 ${PORT} 均已保留）。"
+		log_info "访问地址: http://${lan_ip}:${PORT}"
+		;;
+
+	install)
+		load_existing_env
+		PORT="${PORT:-3005}"
+		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		prompt_if_interactive
+		if ! is_valid_port "$PORT"; then
+			log_err "端口号非法: '${PORT}'（须为 1–65535 整数）。"
+			exit 1
+		fi
+		if is_port_in_use "$PORT"; then
+			log_warn "端口 ${PORT} 当前似乎已被监听，安装继续但若被其他程序占用可能导致启动失败。"
+		fi
+		mkdir -p "$DATA_DIR"
+		install_binary
+		write_env_file
+		install_service_files
+		sleep 1
+		lan_ip="$(detect_lan_ip)"
+		log_info "=============================================="
+		log_info "AnGe-Panel 安装成功！"
+		log_info "访问地址:   http://${lan_ip}:${PORT}"
+		log_info "数据目录:   ${DATA_DIR}"
+		log_info "默认账号:   admin / admin（首次登录后请立即修改密码）"
+		log_info "修改端口:   sudo sh install-linux.sh --set-port <新端口>"
+		log_info "查看日志:   journalctl -u ange-panel -f"
+		log_info "重置密码:   sudo ${BIN_PATH} -data-dir ${DATA_DIR} -password-reset"
+		log_info "=============================================="
+		print_firewall_hint "$PORT"
+		;;
+esac
