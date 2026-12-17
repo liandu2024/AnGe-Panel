@@ -1,0 +1,47 @@
+AnGe-Panel Proprietary Software License
+
+Copyright (c) 2024-2026 AnGe-Panel (安格视界 / liandu2024). All rights reserved.
+
+1. Scope & Proprietary Rights
+AnGe-Panel (including its server binaries, web interface bundles, browser extensions,
+installation packages, and container images, collectively the "Software") is proprietary
+closed-source software. All intellectual property rights in the Software and its source
+code are exclusively owned by the Author unless expressly noted in THIRD_PARTY_LICENSES.md.
+
+2. Permitted Use (Free Download & Self-Hosted Installation)
+You are granted a non-exclusive, non-transferable, revocable license to:
+- Download official prebuilt releases, container images, and browser extension packages;
+- Install and run the Software for personal or internal self-hosted navigation use.
+
+3. Restrictions
+Without prior written permission from the Author, you may NOT:
+- Decompile, reverse engineer, disassemble, or attempt to extract source code from the Software;
+- Repackage, rebrand, resell, sublicense, rent, or redistribute the Software as a commercial
+  product or hosted service;
+- Remove or obscure copyright notices, brand marks, or third-party license attributions.
+
+4. Third-Party Open Source Components
+This Software builds upon Sun-Panel v1.3.0 (MIT License, Copyright (c) 2023 红烧猎人) and
+incorporates third-party open-source libraries and icon services. Full copyright notices and
+license texts are provided in THIRD_PARTY_LICENSES.md and inside the application's
+"Settings -> About -> Open Source Licenses" dialog.
+
+5. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+---
+
+AnGe-Panel 闭源软件许可协议（中文摘要）
+
+版权所有 (c) 2024-2026 AnGe-Panel（安格视界 / liandu2024）。保留所有权利。
+
+1. 本软件（含服务端二进制程序、前端资源包、Docker 镜像、OpenWrt 安装包及配套浏览器插件）为闭源商业软件，
+   源代码及新增独创部分之知识产权归作者所有。
+2. 允许用户自由下载官方发布的已编译安装包与镜像，用于个人或内部自托管部署与使用。
+3. 未经作者书面授权，禁止对本软件进行反编译、逆向工程、去除版权与第三方许可声明，或将本软件二次打包、
+   贴牌转售及作为商业托管服务对外收费。
+4. 本软件基于 MIT 协议的 Sun-Panel 开源版 v1.3.0 二次开发，并使用了多项开源组件。完整第三方版权声明与
+   开源协议原文详见同目录 THIRD_PARTY_LICENSES.md 及软件内「系统设置 → 关于 → 开源许可」。
