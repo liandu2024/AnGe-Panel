@@ -81,7 +81,7 @@ https://github.com/liandu2024/AnGe-Panel/issues
 
 ### 5. 数据删除与控制
 - 您可随时在扩展「设置」中断开或切换连接以清除会话数据，卸载扩展后浏览器将自动清除全部本地存储；
-- 扩展发起的所有网络请求均仅直连您自行配置的 AnGe-Panel 实例；官方安装包、校验和与许可协议发布于 https://github.com/liandu2024/AnGe-Panel。
+- 扩展发起的所有网络请求均仅直连您自行配置的 AnGe-Panel 实例；官方安装包、校验和与许可协议发布于 https://github.com/liandu2024/AnGe-Panel%E3%80%82
 
 ### 6. 联系方式
 如有隐私相关问题，请在 GitHub 提交 Issue：  
